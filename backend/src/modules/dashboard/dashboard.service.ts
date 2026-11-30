@@ -1,0 +1,398 @@
+import { dateOnly, decimal, iso } from '../../utils/http.js';
+import type { FamilyService } from '../families/family.service.js';
+import type { FamilyResponse } from '../families/families.types.js';
+import type { DashboardRepository } from './dashboard.repository.js';
+
+export type DashboardSummary = {
+  family: FamilyResponse;
+  memberCount: number;
+  overallScore: number | null;
+  pendingActions: number;
+  unreadNotifications: number;
+  documentCount: number;
+};
+
+export type UpcomingTask = {
+  id: string;
+  source: 'finding' | 'asset';
+  title: string;
+  detail: string;
+  dueDate: string | null;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW';
+  vaultGroupId: string | null;
+};
+
+export type RecentDocument = {
+  id: string;
+  fileName: string;
+  documentType: string | null;
+  uploadedAt: string | null;
+  expiryDate: string | null;
+  storageUrl: string;
+  isSharedWithFamily: boolean;
+};
+
+export type LegacyBeneficiary = {
+  id: string;
+  name: string;
+  relationship: string | null;
+  assetName: string;
+  percentageShare: number | null;
+};
+
+export type LegacyExecutor = {
+  id: string;
+  fullName: string;
+  relationship: string;
+  isVerified: boolean;
+};
+
+export type LegacyRoles = {
+  beneficiaries: LegacyBeneficiary[];
+  executors: LegacyExecutor[];
+};
+
+export type LegacySafeguard = {
+  id: string;
+  label: string;
+  met: boolean;
+};
+
+export type LegacyStatus = {
+  score: number | null;
+  armed: boolean;
+  reviewedAt: string | null;
+  safeguards: LegacySafeguard[];
+};
+
+export type HomeDashboard = {
+  summary: DashboardSummary;
+  tasks: UpcomingTask[];
+  documents: RecentDocument[];
+};
+
+export type VaultMetric = {
+  id: string;
+  title: string;
+  count: number;
+  assetCount: number;
+  documentCount: number;
+  totalValue: number | null;
+  attentionCount: number;
+};
+
+export class DashboardService {
+  constructor(
+    private readonly dashboard: DashboardRepository,
+    private readonly families: FamilyService,
+  ) {}
+
+  async home(actorId: string): Promise<HomeDashboard> {
+    const family = await this.families.currentFamily(actorId);
+    const [assets, documents, memberCount, unreadNotifications] = await Promise.all([
+      this.dashboard.vaultAssets(family.id),
+      this.dashboard.homeDocuments(family.id),
+      this.dashboard.memberCount(family.id),
+      this.dashboard.unreadCount(family.id, actorId),
+    ]);
+    const metrics = buildMetrics(assets, documents);
+    const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
+    return {
+      summary: {
+        family,
+        memberCount,
+        overallScore: scoreFromMetrics(metrics),
+        pendingActions,
+        unreadNotifications,
+        documentCount: documents.length,
+      },
+      tasks: attentionTasks(assets, documents),
+      documents: [...documents]
+        .sort((left, right) => (right.uploadedAt?.getTime() ?? 0) - (left.uploadedAt?.getTime() ?? 0))
+        .slice(0, 5)
+        .map((document) => ({
+          id: document.id,
+          fileName: document.fileName,
+          documentType: document.documentType,
+          uploadedAt: iso(document.uploadedAt),
+          expiryDate: dateOnly(document.expiryDate),
+          storageUrl: document.storageUrl,
+          isSharedWithFamily: document.isSharedWithFamily ?? false,
+        })),
+    };
+  }
+
+  async summary(actorId: string): Promise<DashboardSummary> {
+    const family = await this.families.currentFamily(actorId);
+    const [memberCount, documentCount, unreadNotifications, metrics] = await Promise.all([
+      this.dashboard.memberCount(family.id),
+      this.dashboard.documentCount(family.id),
+      this.dashboard.unreadCount(family.id, actorId),
+      this.metricsFor(family.id),
+    ]);
+    const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
+    const overallScore = scoreFromMetrics(metrics);
+    return {
+      family,
+      memberCount,
+      overallScore,
+      pendingActions,
+      unreadNotifications,
+      documentCount,
+    };
+  }
+
+  async legacyRoles(actorId: string): Promise<LegacyRoles> {
+    const family = await this.families.currentFamily(actorId);
+    const [nominees, executors] = await Promise.all([
+      this.dashboard.beneficiaries(family.id),
+      this.dashboard.executors(family.id),
+    ]);
+    return {
+      beneficiaries: nominees.map((nominee) => ({
+        id: nominee.id,
+        name: nominee.nomineeName?.trim() || nominee.nominee?.fullName || '',
+        relationship: nominee.relationship ?? nominee.nominee?.relationship ?? null,
+        assetName: nominee.asset.assetName,
+        percentageShare: decimal(nominee.percentageShare),
+      })),
+      executors: executors.map((member) => ({
+        id: member.id,
+        fullName: member.fullName,
+        relationship: member.relationship,
+        isVerified: member.isVerified,
+      })),
+    };
+  }
+
+  async legacyStatus(actorId: string): Promise<LegacyStatus> {
+    const family = await this.families.currentFamily(actorId);
+    const [assessment, rule, nominees, executors, documents, contacts] = await Promise.all([
+      this.dashboard.assessment(family.id),
+      this.dashboard.legacyRule(family.id),
+      this.dashboard.nomineeCount(family.id),
+      this.dashboard.executorCount(family.id),
+      this.dashboard.documentCount(family.id),
+      this.dashboard.emergencyContactCount(family.id),
+    ]);
+    const score = assessment ? decimal(assessment.overallScore) : null;
+    const reviewedAt = latestDate(assessment?.calculatedAt, rule?.updatedAt);
+    const safeguards: LegacySafeguard[] = [
+      { id: 'readiness', label: score == null ? 'Readiness score' : `Readiness ${Math.round(score)}%`, met: score != null },
+      { id: 'release', label: releaseLabel(rule?.status ?? null), met: rule?.status === 'ACTIVE' },
+      { id: 'nominees', label: nominees === 0 ? 'Nominees' : `${nominees} nominee${nominees === 1 ? '' : 's'} assigned`, met: nominees > 0 },
+      { id: 'executors', label: executors === 0 ? 'Executor' : `${executors} executor${executors === 1 ? '' : 's'} assigned`, met: executors > 0 },
+      { id: 'documents', label: documents === 0 ? 'Documents' : `${documents} document${documents === 1 ? '' : 's'} filed`, met: documents > 0 },
+      { id: 'contacts', label: contacts === 0 ? 'Emergency contact' : `${contacts} emergency contact${contacts === 1 ? '' : 's'}`, met: contacts > 0 },
+    ];
+    return { score, armed: rule?.status === 'ACTIVE', reviewedAt, safeguards };
+  }
+
+  async vaultMetrics(actorId: string): Promise<VaultMetric[]> {
+    const family = await this.families.currentFamily(actorId);
+    return this.metricsFor(family.id);
+  }
+
+  private async metricsFor(familyId: string): Promise<VaultMetric[]> {
+    const [assets, documents] = await Promise.all([
+      this.dashboard.vaultAssets(familyId),
+      this.dashboard.vaultDocuments(familyId),
+    ]);
+    return buildMetrics(assets, documents);
+  }
+
+}
+
+function buildMetrics(
+  assets: { id: string; assetType: string; estimatedValue: Parameters<typeof decimal>[0]; documentAvailable: boolean | null; assetStatus: string | null; renewalDate: Date | null; maturityDate: Date | null }[],
+  documents: { assetId: string | null; documentType: string | null; expiryDate: Date | null; storageUrl: string }[],
+): VaultMetric[] {
+  return VAULT_GROUPS.map((group) => {
+    const groupAssets = assets.filter((asset) => group.assets.includes(asset.assetType));
+    const assetIds = new Set(groupAssets.map((asset) => asset.id));
+    const groupDocuments = documents.filter((document) => group.documents.includes(document.documentType ?? 'OTHER') && (!document.assetId || !assetIds.has(document.assetId)));
+    const valued = groupAssets.map((asset) => decimal(asset.estimatedValue)).filter((value): value is number => value != null);
+    const assetAttention = groupAssets.filter((asset) => assetNeedsAttention(asset)).length;
+    const documentAttention = groupDocuments.filter((document) => documentNeedsAttention(document)).length;
+    return {
+      id: group.id,
+      title: group.title,
+      count: groupAssets.length + groupDocuments.length,
+      assetCount: groupAssets.length,
+      documentCount: groupDocuments.length,
+      totalValue: valued.length === 0 ? null : round(valued.reduce((sum, value) => sum + value, 0)),
+      attentionCount: assetAttention + documentAttention,
+    };
+  });
+}
+
+function scoreFromMetrics(metrics: VaultMetric[]): number {
+  const total = metrics.reduce((sum, metric) => sum + metric.count, 0);
+  if (total === 0) return 0;
+  const attention = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
+  return round(((total - attention) / total) * 100);
+}
+
+function attentionTasks(
+  assets: { id: string; assetName: string; assetType: string; assetStatus: string | null; renewalDate: Date | null; maturityDate: Date | null; documentAvailable: boolean | null }[],
+  documents: { id: string; fileName: string; documentType: string | null; assetId: string | null; storageUrl: string; expiryDate: Date | null }[],
+): UpcomingTask[] {
+  const assetIds = new Set(assets.map((asset) => asset.id));
+  const tasks: UpcomingTask[] = [];
+  for (const asset of assets) {
+    const reason = assetAttentionDetail(asset);
+    if (!reason) continue;
+    tasks.push({
+      id: asset.id,
+      source: 'asset',
+      title: asset.assetName,
+      detail: reason.detail,
+      dueDate: reason.dueDate,
+      severity: reason.severity,
+      vaultGroupId: vaultGroupIdForAsset(asset.assetType),
+    });
+  }
+  for (const document of documents) {
+    if (document.assetId && assetIds.has(document.assetId)) continue;
+    const reason = documentAttentionDetail(document);
+    if (!reason) continue;
+    tasks.push({
+      id: document.id,
+      source: 'asset',
+      title: document.fileName,
+      detail: reason.detail,
+      dueDate: reason.dueDate,
+      severity: reason.severity,
+      vaultGroupId: vaultGroupIdForDocument(document.documentType),
+    });
+  }
+  return tasks;
+}
+
+function releaseLabel(status: string | null): string {
+  if (status === 'ACTIVE') return 'Release protocol active';
+  if (status === 'PAUSED') return 'Release protocol paused';
+  if (status === 'DISABLED') return 'Release protocol disabled';
+  return 'Release rule';
+}
+
+function latestDate(left: Date | null | undefined, right: Date | null | undefined): string | null {
+  const dates = [left, right].filter((value): value is Date => value instanceof Date);
+  if (dates.length === 0) return null;
+  return new Date(Math.max(...dates.map((value) => value.getTime()))).toISOString();
+}
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function vaultGroupIdForAsset(assetType: string): string {
+  return VAULT_GROUPS.find((group) => group.assets.includes(assetType))?.id ?? 'other';
+}
+
+function vaultGroupIdForDocument(documentType: string | null): string {
+  const type = documentType ?? 'OTHER';
+  return VAULT_GROUPS.find((group) => group.documents.includes(type))?.id ?? 'other';
+}
+
+const VAULT_GROUPS: { id: string; title: string; assets: string[]; documents: string[] }[] = [
+  { id: 'bank', title: 'Bank accounts', assets: ['BANK_ACCOUNT'], documents: ['BANKING'] },
+  { id: 'insurance', title: 'Insurance', assets: ['INSURANCE'], documents: ['INSURANCE'] },
+  { id: 'property', title: 'Loans & property', assets: ['LOAN', 'PROPERTY'], documents: ['PROPERTY'] },
+  { id: 'vehicles', title: 'Vehicles', assets: [], documents: ['VEHICLE'] },
+  { id: 'identity', title: 'Identity', assets: [], documents: ['IDENTITY'] },
+  { id: 'legal', title: 'Legal', assets: [], documents: ['LEGAL'] },
+  { id: 'medical', title: 'Medical', assets: [], documents: ['MEDICAL'] },
+  { id: 'education', title: 'Education', assets: [], documents: ['EDUCATION'] },
+  { id: 'keys', title: 'Keys & valuables', assets: ['EMERGENCY_INFO', 'GOLD'], documents: [] },
+  { id: 'other', title: 'Other records', assets: ['INVESTMENT', 'DOCUMENT', 'OTHER'], documents: ['OTHER'] },
+];
+
+type AttentionDetail = {
+  kind: 'document' | 'expiry' | 'insurance';
+  detail: string;
+  badge: string;
+  dueDate: string | null;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW';
+};
+
+function documentNeedsAttention(document: { storageUrl: string; expiryDate: Date | null }): boolean {
+  return documentAttentionDetail(document) !== null;
+}
+
+function documentAttentionDetail(document: { storageUrl: string; expiryDate: Date | null }): AttentionDetail | null {
+  const storageUrl = document.storageUrl ?? '';
+  const hasFile = storageUrl.startsWith('local:') || /^https?:\/\//i.test(storageUrl);
+  if (!hasFile) {
+    return { kind: 'document', detail: 'File is missing', badge: 'No file', dueDate: null, severity: 'MEDIUM' };
+  }
+  if (document.expiryDate != null && daysUntil(document.expiryDate) <= 30) {
+    const days = daysUntil(document.expiryDate);
+    return {
+      kind: 'expiry',
+      detail: 'Document is expiring',
+      badge: days < 0 ? 'Expired' : `${days} days`,
+      dueDate: dateOnly(document.expiryDate),
+      severity: days <= 14 ? 'HIGH' : 'MEDIUM',
+    };
+  }
+  return null;
+}
+
+function assetNeedsAttention(asset: {
+  documentAvailable: boolean | null;
+  assetStatus: string | null;
+  renewalDate: Date | null;
+  maturityDate: Date | null;
+}): boolean {
+  return assetAttentionDetail(asset) !== null;
+}
+
+function assetAttentionDetail(asset: {
+  assetType?: string;
+  documentAvailable: boolean | null;
+  assetStatus: string | null;
+  renewalDate: Date | null;
+  maturityDate: Date | null;
+}): AttentionDetail | null {
+  if (asset.documentAvailable !== true) {
+    return { kind: 'document', detail: 'No document is filed', badge: 'No document', dueDate: null, severity: 'MEDIUM' };
+  }
+  if (asset.assetStatus === 'EXPIRED' || asset.assetStatus === 'INACTIVE') {
+    return {
+      kind: 'document',
+      detail: 'This record is not active',
+      badge: asset.assetStatus === 'EXPIRED' ? 'Expired' : 'Inactive',
+      dueDate: null,
+      severity: 'HIGH',
+    };
+  }
+  if (asset.renewalDate && daysUntil(asset.renewalDate) <= 30) {
+    const days = daysUntil(asset.renewalDate);
+    return {
+      kind: asset.assetType === 'INSURANCE' ? 'insurance' : 'expiry',
+      detail: 'Renewal is due',
+      badge: days < 0 ? 'Expired' : `${days} days`,
+      dueDate: dateOnly(asset.renewalDate),
+      severity: days <= 14 ? 'HIGH' : 'MEDIUM',
+    };
+  }
+  if (asset.maturityDate && daysUntil(asset.maturityDate) <= 30) {
+    const days = daysUntil(asset.maturityDate);
+    return {
+      kind: 'expiry',
+      detail: 'Maturity date is approaching',
+      badge: days < 0 ? 'Expired' : `${days} days`,
+      dueDate: dateOnly(asset.maturityDate),
+      severity: days <= 14 ? 'HIGH' : 'MEDIUM',
+    };
+  }
+  return null;
+}
+
+function daysUntil(date: Date): number {
+  const now = new Date();
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  return Math.round((end - start) / 86_400_000);
+}

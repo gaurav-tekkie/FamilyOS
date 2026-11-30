@@ -1,0 +1,746 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AssetSheet, type AssetDraft } from '@/components/vault/AssetSheet';
+import { DocumentSheet, type DocumentDraft } from '@/components/vault/DocumentSheet';
+import { NomineeSheet } from '@/components/vault/NomineeSheet';
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { VaultToast } from '@/components/vault/VaultToast';
+import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import * as assetApi from '@/lib/assets/api';
+import type { AssetNominee } from '@/lib/assets/api';
+import { assetDetail, assetMeta } from '@/lib/assets/present';
+import type { FinancialAsset } from '@/lib/assets/types';
+import { authErrorMessage } from '@/lib/auth/errors';
+import * as documentApi from '@/lib/documents/api';
+import { documentDetail, documentMeta, hasFile, needsAttention } from '@/lib/documents/present';
+import type { PickedFile, VaultDocument } from '@/lib/documents/types';
+import { documentTypeForAsset, vaultGroup } from '@/lib/vault/groups';
+import { optionalDate, quickAddChoices, type QuickAddChoice } from '@/lib/vault/quick-add';
+import type { AssetType } from '@/lib/assets/types';
+import type { DocumentCategory } from '@/lib/documents/types';
+
+export default function VaultCategoryScreen() {
+  const { id, choice } = useLocalSearchParams<{ id?: string; choice?: string }>();
+  const openedChoice = useRef(false);
+  const group = vaultGroup(typeof id === 'string' ? id : undefined);
+  const title = group?.title ?? 'Full vault';
+  const [assets, setAssets] = useState<FinancialAsset[]>([]);
+  const [documents, setDocuments] = useState<VaultDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<VaultDocument | null>(null);
+  const [editingAsset, setEditingAsset] = useState<FinancialAsset | null>(null);
+  const [addingDocument, setAddingDocument] = useState(false);
+  const [addingAsset, setAddingAsset] = useState(false);
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [assetKind, setAssetKind] = useState<AssetType>(group?.assets[0] ?? 'BANK_ACCOUNT');
+  const [documentKind, setDocumentKind] = useState<DocumentCategory>(group?.documents[0] ?? 'OTHER');
+  const [error, setError] = useState<string | null>(null);
+  const [nomineeAsset, setNomineeAsset] = useState<FinancialAsset | null>(null);
+  const [nominees, setNominees] = useState<AssetNominee[]>([]);
+  const [nomineeError, setNomineeError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; onUndo?: () => void } | null>(null);
+  const [hidingId, setHidingId] = useState<string | null>(null);
+  const pendingArchive = useRef<{ id: string; kind: 'document' | 'asset'; document?: VaultDocument; asset?: FinancialAsset } | null>(null);
+  const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [holdings, files] = await Promise.all([
+        group ? Promise.all(group.assets.map((assetType) => assetApi.listAssets(assetType))).then((groups) => groups.flat()) : assetApi.listAssets(),
+        documentApi.listDocuments(),
+      ]);
+      setAssets(holdings.filter((asset) => !group || group.assets.includes(asset.assetType)));
+      setDocuments(files.filter((document) => !group || group.documents.includes(document.documentType ?? 'OTHER')));
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not open this category'));
+    } finally {
+      setLoading(false);
+    }
+  }, [group]);
+
+  useEffect(() => () => {
+    if (archiveTimer.current) clearTimeout(archiveTimer.current);
+    const pending = pendingArchive.current;
+    pendingArchive.current = null;
+    if (!pending) return;
+    const request = pending.kind === 'asset' ? assetApi.deleteAsset(pending.id) : documentApi.deleteDocument(pending.id);
+    void request;
+  }, []);
+
+  useEffect(() => {
+    if (!toast || toast.onUndo) return;
+    const timeout = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timeout);
+  }, [toast]);
+
+  useFocusEffect(useCallback(() => {
+    void load();
+    if (openedChoice.current || typeof choice !== 'string') return;
+    const match = quickAddChoices(group).find((item) => item.id === choice);
+    if (!match) return;
+    openedChoice.current = true;
+    if (match.kind === 'asset') {
+      setAssetKind(match.assetType);
+      setAddingAsset(true);
+      return;
+    }
+    setDocumentKind(match.documentType);
+    setAddingDocument(true);
+  }, [load, choice, group]));
+
+  const linkedAssetIds = new Set(assets.map((asset) => asset.id));
+  const standaloneDocuments = documents.filter((document) => document.id !== hidingId && (!document.assetId || !linkedAssetIds.has(document.assetId)));
+  const flaggedAssets = assets.filter((asset) => asset.id !== hidingId && assetAttention(asset) !== null);
+  const flaggedDocuments = standaloneDocuments.filter((document) => documentAttention(document) !== null);
+  const readyAssets = assets.filter((asset) => asset.id !== hidingId && assetAttention(asset) === null);
+  const readyDocuments = standaloneDocuments.filter((document) => documentAttention(document) === null);
+  const choices = quickAddChoices(group);
+  const showQuickAdd = !loading;
+  const empty = !loading && assets.length === 0 && documents.length === 0;
+  const attentionCount = flaggedAssets.length + flaggedDocuments.length;
+
+  async function fixAsset(asset: FinancialAsset) {
+    const reason = assetAttention(asset);
+    setBusyId(asset.id);
+    setError(null);
+    try {
+      if (reason === 'No document is filed') {
+        const picked = await pickFile();
+        if (!picked) return;
+        await documentApi.filePickedDocument(picked, documentTypeForAsset(asset.assetType), asset.familyAccessible, {
+          id: asset.id,
+          name: asset.assetName,
+        });
+        await assetApi.updateAsset(asset.id, { documentAvailable: true });
+      } else if (reason === 'This record is not active') {
+        await assetApi.updateAsset(asset.id, { assetStatus: 'ACTIVE' });
+      } else {
+        await assetApi.updateAsset(asset.id, {
+          renewalDate: dueSoon(asset.renewalDate) ? null : asset.renewalDate,
+          maturityDate: dueSoon(asset.maturityDate) ? null : asset.maturityDate,
+        });
+      }
+      await load();
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not update this record'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function createDocument(draft: DocumentDraft) {
+    setBusyId('create');
+    setError(null);
+    const expiryDate = optionalDate(draft.expiryDate);
+    if (expiryDate === 'invalid') {
+      setError('Enter the expiry date as YYYY-MM-DD');
+      setBusyId(null);
+      return;
+    }
+    try {
+      const created = await documentApi.createDocument({
+        fileName: draft.fileName,
+        documentType: draft.documentType,
+        isSharedWithFamily: draft.isSharedWithFamily,
+        expiryDate,
+      });
+      let saved = created;
+      if (draft.file) {
+        try {
+          saved = await documentApi.uploadDocument(created.id, draft.file);
+        } catch (cause) {
+          await documentApi.deleteDocument(created.id).catch(() => undefined);
+          throw cause;
+        }
+      }
+      setAddingDocument(false);
+      setDocuments((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not save the document'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function createAsset(draft: AssetDraft) {
+    setBusyId('create');
+    setError(null);
+    try {
+      const renewalDate = optionalDate(draft.renewalDate);
+      const maturityDate = optionalDate(draft.maturityDate);
+      if (renewalDate === 'invalid' || maturityDate === 'invalid') {
+        setError('Enter dates as YYYY-MM-DD');
+        setBusyId(null);
+        return;
+      }
+      const created = await assetApi.createAsset({
+        assetName: draft.assetName,
+        assetType: draft.assetType,
+        institutionName: draft.institutionName || null,
+        estimatedValue: draft.estimatedValue ? Number(draft.estimatedValue) : null,
+        familyAccessible: draft.familyAccessible,
+        renewalDate,
+        maturityDate,
+      });
+      let saved = created;
+      try {
+        const filed = await fileAssetDocument(created, draft);
+        saved = filed.asset;
+        if (filed.document) {
+          const document = filed.document;
+          setDocuments((current) => [document, ...current.filter((item) => item.id !== document.id)]);
+        }
+      } catch (cause) {
+        await assetApi.deleteAsset(created.id).catch(() => undefined);
+        throw cause;
+      }
+      await saveDraftNominee(saved.id, draft);
+      setAddingAsset(false);
+      setAssets((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not save the record'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function saveDocument(draft: DocumentDraft) {
+    if (!editing) return;
+    setBusyId(editing.id);
+    setError(null);
+    try {
+      const expiryDate = optionalDate(draft.expiryDate);
+      if (expiryDate === 'invalid') {
+        setError('Enter the expiry date as YYYY-MM-DD');
+        setBusyId(null);
+        return;
+      }
+      let saved = await documentApi.updateDocument(editing.id, {
+        fileName: draft.fileName,
+        documentType: draft.documentType,
+        isSharedWithFamily: draft.isSharedWithFamily,
+        expiryDate,
+      });
+      if (draft.file) saved = await documentApi.uploadDocument(editing.id, draft.file);
+      setEditing(null);
+      setDocuments((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+      await load();
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not update this document'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function restorePending(pending: { document?: VaultDocument; asset?: FinancialAsset }) {
+    if (pending.document) {
+      const document = pending.document;
+      setDocuments((current) => current.some((item) => item.id === document.id) ? current : [document, ...current]);
+    }
+    if (pending.asset) {
+      const asset = pending.asset;
+      setAssets((current) => current.some((item) => item.id === asset.id) ? current : [asset, ...current]);
+    }
+  }
+
+  async function commitArchive() {
+    const pending = pendingArchive.current;
+    if (!pending) return;
+    pendingArchive.current = null;
+    if (archiveTimer.current) clearTimeout(archiveTimer.current);
+    archiveTimer.current = null;
+    try {
+      if (pending.kind === 'asset') await assetApi.deleteAsset(pending.id);
+      else await documentApi.deleteDocument(pending.id);
+      if (pending.document) setDocuments((current) => current.filter((item) => item.id !== pending.id));
+      if (pending.asset) setAssets((current) => current.filter((item) => item.id !== pending.id));
+    } catch (cause) {
+      restorePending(pending);
+      setError(authErrorMessage(cause, 'Could not archive this record'));
+    } finally {
+      setHidingId((current) => (current === pending.id ? null : current));
+    }
+  }
+
+  function beginArchive(item: { id: string; kind: 'document' | 'asset'; name: string; document?: VaultDocument; asset?: FinancialAsset }) {
+    if (pendingArchive.current && pendingArchive.current.id !== item.id) void commitArchive();
+    pendingArchive.current = { id: item.id, kind: item.kind, document: item.document, asset: item.asset };
+    setHidingId(item.id);
+    if (archiveTimer.current) clearTimeout(archiveTimer.current);
+    const undo = () => {
+      if (pendingArchive.current?.id !== item.id) return;
+      pendingArchive.current = null;
+      if (archiveTimer.current) clearTimeout(archiveTimer.current);
+      archiveTimer.current = null;
+      setHidingId((current) => (current === item.id ? null : current));
+      setToast(null);
+    };
+    setToast({ message: `${item.name} archived`, onUndo: undo });
+    archiveTimer.current = setTimeout(() => {
+      setToast((current) => (current?.onUndo === undo ? null : current));
+      void commitArchive();
+    }, 5000);
+  }
+
+  function askDelete(document: VaultDocument) {
+    beginArchive({ id: document.id, kind: 'document', name: document.fileName, document });
+  }
+
+  async function saveAsset(draft: AssetDraft) {
+    if (!editingAsset) return;
+    setBusyId(editingAsset.id);
+    setError(null);
+    try {
+      const renewalDate = optionalDate(draft.renewalDate);
+      const maturityDate = optionalDate(draft.maturityDate);
+      if (renewalDate === 'invalid' || maturityDate === 'invalid') {
+        setError('Enter dates as YYYY-MM-DD');
+        setBusyId(null);
+        return;
+      }
+      let saved = await assetApi.updateAsset(editingAsset.id, {
+        assetName: draft.assetName,
+        assetType: draft.assetType,
+        institutionName: draft.institutionName || null,
+        estimatedValue: draft.estimatedValue ? Number(draft.estimatedValue) : null,
+        familyAccessible: draft.familyAccessible,
+        renewalDate,
+        maturityDate,
+      });
+      const filed = await fileAssetDocument(saved, draft);
+      saved = filed.asset;
+      if (filed.document) {
+        const document = filed.document;
+        setDocuments((current) => [document, ...current.filter((item) => item.id !== document.id)]);
+      }
+      await saveDraftNominee(saved.id, draft);
+      setEditingAsset(null);
+      setAssets((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not update this record'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function askDeleteAsset(asset: FinancialAsset) {
+    beginArchive({ id: asset.id, kind: 'asset', name: asset.assetName, asset });
+  }
+
+  async function fixDocument(document: VaultDocument) {
+    const reason = documentAttention(document);
+    setBusyId(document.id);
+    setError(null);
+    try {
+      if (reason === 'File is missing') {
+        const picked = await pickFile();
+        if (!picked) return;
+        await documentApi.uploadDocument(document.id, picked);
+      } else {
+        await documentApi.updateDocument(document.id, { expiryDate: null });
+      }
+      await load();
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not update this document'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function openNominees(asset: FinancialAsset) {
+    setNomineeError(null);
+    setNomineeAsset(asset);
+    try {
+      setNominees(await assetApi.listNominees(asset.id));
+    } catch (cause) {
+      setNomineeError(authErrorMessage(cause, 'Could not load nominees'));
+    }
+  }
+
+  async function saveNominee(name: string, share: string, nomineeId: string | null) {
+    if (!nomineeAsset) return;
+    setBusyId('nominee');
+    setNomineeError(null);
+    const input = {
+      nomineeName: name,
+      relationship: 'OTHER' as const,
+      percentageShare: share ? Number(share) : null,
+    };
+    try {
+      const saved = nomineeId
+        ? await assetApi.updateNominee(nomineeAsset.id, nomineeId, input)
+        : await assetApi.addNominee(nomineeAsset.id, input);
+      setNominees((current) => nomineeId ? current.map((item) => (item.id === saved.id ? saved : item)) : [...current, saved]);
+    } catch (cause) {
+      setNomineeError(authErrorMessage(cause, 'Could not save the nominee'));
+      throw cause;
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function nomineeAction(document: VaultDocument) {
+    const asset = document.assetId ? assets.find((item) => item.id === document.assetId && acceptsNominee(item)) : undefined;
+    return asset ? () => void openNominees(asset) : undefined;
+  }
+
+  async function removeNominee(nominee: AssetNominee) {
+    if (!nomineeAsset) return;
+    try {
+      await assetApi.deleteNominee(nomineeAsset.id, nominee.id);
+      setNominees((current) => current.filter((item) => item.id !== nominee.id));
+    } catch (cause) {
+      setNomineeError(authErrorMessage(cause, 'Could not remove the nominee'));
+    }
+  }
+
+  function openChoice(choice: QuickAddChoice) {
+    setChooserOpen(false);
+    setError(null);
+    if (choice.kind === 'asset') {
+      setAssetKind(choice.assetType);
+      setAddingAsset(true);
+      return;
+    }
+    setDocumentKind(choice.documentType);
+    setAddingDocument(true);
+  }
+
+  return (
+    <View style={styles.screen}>
+      <SafeAreaView edges={['top']} style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}>
+          <MaterialSymbol ios="chevron.left" android="arrow_back" size={22} color={stitchColors.onSurface} />
+        </Pressable>
+        <Text style={styles.title}>{title}</Text>
+      </SafeAreaView>
+      <ScrollView contentContainerStyle={styles.content}>
+        {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {attentionCount > 0 ? (
+          <Text style={styles.notice}>
+            {attentionCount === 1 ? '1 record needs attention.' : `${attentionCount} records need attention.`} Use Fix to clear it.
+          </Text>
+        ) : null}
+        {empty ? <Text style={styles.empty}>Nothing is filed in {title.toLowerCase()} yet.</Text> : null}
+        {showQuickAdd ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              const [only] = choices;
+              if (choices.length === 1 && only) {
+                openChoice(only);
+                return;
+              }
+              setChooserOpen(true);
+            }}
+            style={({ pressed }) => [styles.quickAdd, pressed && styles.quickAddPressed]}>
+            <View style={styles.quickAddIcon}>
+              <MaterialSymbol ios="plus" android="add" size={20} color={stitchColors.secondary} />
+            </View>
+            <View style={styles.quickAddCopy}>
+              <Text style={styles.quickAddTitle}>Need to record something new?</Text>
+              <Text style={styles.quickAddDetail}>{choices.length === 1 ? `Add a ${choices[0]?.label.toLowerCase()}` : 'Choose a record or document'}</Text>
+            </View>
+            <View style={styles.quickAddButton}>
+              <Text style={styles.quickAddButtonLabel}>Quick Add</Text>
+            </View>
+          </Pressable>
+        ) : null}
+        {flaggedDocuments.map((document) => (
+          <RecordRow
+            key={document.id}
+            title={document.fileName}
+            detail={`${documentMeta(document)} · ${documentAttention(document)}`}
+            action={busyId === document.id ? 'Saving...' : fixLabel(documentAttention(document))}
+            disabled={busyId === document.id}
+            flagged
+            onPress={() => void fixDocument(document)}
+            onUpdate={() => setEditing(document)}
+            onDelete={() => askDelete(document)}
+            onNominee={nomineeAction(document)}
+          />
+        ))}
+        {flaggedAssets.map((asset) => (
+          <RecordRow
+            key={asset.id}
+            title={asset.assetName}
+            detail={`${assetMeta(asset)} · ${assetAttention(asset)}`}
+            action={busyId === asset.id ? 'Saving...' : fixLabel(assetAttention(asset))}
+            disabled={busyId === asset.id}
+            flagged
+            onPress={() => void fixAsset(asset)}
+            onUpdate={() => setEditingAsset(asset)}
+            onDelete={() => askDeleteAsset(asset)}
+            onNominee={acceptsNominee(asset) ? () => void openNominees(asset) : undefined}
+          />
+        ))}
+        {readyAssets.map((asset) => {
+          const attachment = documents.find((document) => document.assetId === asset.id && hasFile(document));
+          const notes = asset.assetType === 'EMERGENCY_INFO' ? asset.notes?.trim() : '';
+          return (
+            <RecordRow
+              key={asset.id}
+              title={asset.assetName}
+              detail={notes || `${assetMeta(asset)} · ${assetDetail(asset)}`}
+              action={attachment ? 'Open' : notes ? 'View' : undefined}
+              onPress={attachment ? () => void openDocument(attachment, setError) : notes ? () => Alert.alert(asset.assetName, notes) : undefined}
+              onUpdate={() => setEditingAsset(asset)}
+              onDelete={() => askDeleteAsset(asset)}
+              onNominee={acceptsNominee(asset) ? () => void openNominees(asset) : undefined}
+            />
+          );
+        })}
+        {readyDocuments.map((document) => (
+          <RecordRow
+            key={document.id}
+            title={document.fileName}
+            detail={`${documentMeta(document)} · ${documentDetail(document)}`}
+            action="Open"
+            onPress={() => void openDocument(document, setError)}
+            onUpdate={() => setEditing(document)}
+            onDelete={() => askDelete(document)}
+            onNominee={nomineeAction(document)}
+          />
+        ))}
+      </ScrollView>
+      <Modal visible={chooserOpen} transparent animationType="fade" onRequestClose={() => setChooserOpen(false)}>
+        <Pressable style={styles.chooserBackdrop} onPress={() => setChooserOpen(false)}>
+          <Pressable style={styles.chooserSheet} onPress={() => {}}>
+            <Text style={styles.chooserTitle}>Add to {title}</Text>
+            {choices.map((choice) => (
+              <Pressable key={choice.id} accessibilityRole="button" onPress={() => openChoice(choice)} style={styles.chooserChoice}>
+                <MaterialSymbol ios={choice.ios} android={choice.android} size={18} color={stitchColors.secondary} />
+                <Text style={styles.chooserLabel}>{choice.label}</Text>
+              </Pressable>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
+      <DocumentSheet
+        visible={editing != null || addingDocument}
+        documentType={editing?.documentType ?? documentKind}
+        initial={editing ? { fileName: editing.fileName, documentType: editing.documentType ?? 'OTHER', isSharedWithFamily: editing.isSharedWithFamily, expiryDate: editing.expiryDate } : null}
+        busy={busyId === editing?.id || busyId === 'create'}
+        error={error}
+        onClose={() => { setEditing(null); setAddingDocument(false); }}
+        onSave={(draft) => void (editing ? saveDocument(draft) : createDocument(draft))}
+      />
+      <AssetSheet
+        visible={editingAsset != null || addingAsset}
+        assetType={editingAsset?.assetType ?? assetKind}
+        initial={editingAsset ? {
+          assetName: editingAsset.assetName,
+          assetType: editingAsset.assetType,
+          institutionName: editingAsset.institutionName ?? '',
+          estimatedValue: editingAsset.estimatedValue == null ? '' : String(editingAsset.estimatedValue),
+          familyAccessible: editingAsset.familyAccessible,
+          renewalDate: editingAsset.renewalDate ?? '',
+          maturityDate: editingAsset.maturityDate ?? '',
+        } : null}
+        busy={busyId === editingAsset?.id || busyId === 'create'}
+        error={error}
+        onClose={() => { setEditingAsset(null); setAddingAsset(false); }}
+        onSave={(draft) => void (editingAsset ? saveAsset(draft) : createAsset(draft))}
+      />
+      <NomineeSheet
+        visible={nomineeAsset != null}
+        assetName={nomineeAsset?.assetName ?? ''}
+        nominees={nominees}
+        busy={busyId === 'nominee'}
+        error={nomineeError}
+        onClose={() => setNomineeAsset(null)}
+        onSave={saveNominee}
+        onRemove={(nominee) => void removeNominee(nominee)}
+      />
+      {toast ? <VaultToast message={toast.message} onUndo={toast.onUndo} onDismiss={() => setToast(null)} /> : null}
+    </View>
+  );
+}
+
+function RecordRow({ title, detail, action, flagged, disabled, onPress, onUpdate, onDelete, onNominee }: {
+  title: string;
+  detail: string;
+  action?: string;
+  flagged?: boolean;
+  disabled?: boolean;
+  onPress?: () => void;
+  onUpdate?: () => void;
+  onDelete?: () => void;
+  onNominee?: () => void;
+}) {
+  return (
+    <View style={[styles.row, flagged && styles.flagged]}>
+      <View style={styles.copy}>
+        <Text style={styles.rowTitle} numberOfLines={1}>{title}</Text>
+        <Text style={styles.rowDetail} numberOfLines={2}>{detail}</Text>
+        {onUpdate || onDelete || onNominee ? (
+          <View style={styles.rowActions}>
+            {onNominee ? (
+              <Pressable accessibilityRole="button" onPress={onNominee}>
+                <Text style={styles.link}>Add nominee</Text>
+              </Pressable>
+            ) : null}
+            {onUpdate ? (
+              <Pressable accessibilityRole="button" onPress={onUpdate}>
+                <Text style={styles.link}>Update</Text>
+              </Pressable>
+            ) : null}
+            {onDelete ? (
+              <Pressable accessibilityRole="button" onPress={onDelete}>
+                <Text style={styles.delete}>Delete</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+      {action && onPress ? (
+        <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={styles.fix}>
+          <Text style={styles.fixLabel}>{action}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+const NOMINEE_TYPES = new Set(['BANK_ACCOUNT', 'INVESTMENT', 'INSURANCE', 'LOAN', 'PROPERTY', 'GOLD']);
+
+function acceptsNominee(asset: FinancialAsset): boolean {
+  return NOMINEE_TYPES.has(asset.assetType);
+}
+
+async function saveDraftNominee(assetId: string, draft: AssetDraft): Promise<void> {
+  const name = draft.nomineeName?.trim();
+  if (!name) return;
+  await assetApi.addNominee(assetId, {
+    nomineeName: name,
+    relationship: 'OTHER',
+    percentageShare: draft.nomineeShare?.trim() ? Number(draft.nomineeShare) : null,
+  });
+}
+
+function assetAttention(asset: FinancialAsset): string | null {
+  if (asset.assetType === 'EMERGENCY_INFO') return null;
+  if (!asset.documentAvailable) return 'No document is filed';
+  if (asset.assetStatus === 'EXPIRED' || asset.assetStatus === 'INACTIVE') return 'This record is not active';
+  if (dueSoon(asset.renewalDate)) return `Renews ${asset.renewalDate}`;
+  if (dueSoon(asset.maturityDate)) return `Matures ${asset.maturityDate}`;
+  return null;
+}
+
+function documentAttention(document: VaultDocument): string | null {
+  if (!hasFile(document)) return 'File is missing';
+  if (needsAttention(document) && document.expiryDate) return `Expires ${document.expiryDate}`;
+  return null;
+}
+
+function fixLabel(reason: string | null): string {
+  if (reason === 'No document is filed' || reason === 'File is missing') return 'Add file';
+  if (reason === 'This record is not active') return 'Mark active';
+  return 'Date handled';
+}
+
+function dueSoon(date: string | null): boolean {
+  if (!date) return false;
+  return new Date(`${date}T00:00:00`).getTime() - Date.now() <= 30 * DAY;
+}
+
+async function fileAssetDocument(asset: FinancialAsset, draft: AssetDraft): Promise<{ asset: FinancialAsset; document: VaultDocument | null }> {
+  if (!draft.file) return { asset, document: null };
+  const document = await documentApi.filePickedDocument(draft.file, documentTypeForAsset(asset.assetType), draft.familyAccessible, {
+    id: asset.id,
+    name: asset.assetName,
+  });
+  return { asset: await assetApi.updateAsset(asset.id, { documentAvailable: true }), document };
+}
+
+async function pickFile(): Promise<PickedFile | null> {
+  const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: false, multiple: false });
+  if (result.canceled || !result.assets[0]) return null;
+  const asset = result.assets[0];
+  return { uri: asset.uri, name: asset.name, mimeType: asset.mimeType ?? 'application/octet-stream', file: asset.file };
+}
+
+async function openDocument(document: VaultDocument, setError: (message: string | null) => void) {
+  if (!hasFile(document)) {
+    setError('This document does not have a file yet');
+    return;
+  }
+  try {
+    await documentApi.downloadDocument(document);
+    setError(null);
+  } catch (cause) {
+    setError(authErrorMessage(cause, 'Could not open the document'));
+  }
+}
+
+const styles = StyleSheet.create({
+  chooserBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(27, 28, 26, 0.4)' },
+  chooserSheet: { gap: 8, padding: 20, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: stitchColors.surface },
+  chooserTitle: { fontFamily: stitchFontFamily, fontSize: 18, fontWeight: '700', color: stitchColors.onSurface, marginBottom: 4 },
+  chooserChoice: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  chooserLabel: { fontFamily: stitchFontFamily, fontSize: 16, color: stitchColors.onSurface },
+  screen: { flex: 1, backgroundColor: stitchColors.surface },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    backgroundColor: stitchColors.surface,
+  },
+  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  title: { flex: 1, fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: stitchColors.onSurface },
+  content: { padding: 20, gap: 10, paddingBottom: 32 },
+  notice: { fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20, color: stitchColors.onSurface },
+  error: { fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.error },
+  empty: { fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20, color: stitchColors.onSurfaceVariant },
+  quickAdd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+  },
+  quickAddPressed: { opacity: 0.85 },
+  quickAddIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: stitchColors.secondaryFixed,
+  },
+  quickAddCopy: { flex: 1, minWidth: 0, gap: 2 },
+  quickAddTitle: { fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '700', color: stitchColors.onSurface },
+  quickAddDetail: { fontFamily: stitchFontFamily, fontSize: 12, color: stitchColors.onSurfaceVariant },
+  quickAddButton: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: stitchColors.secondary },
+  quickAddButtonLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.onSecondary },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+  },
+  flagged: { borderWidth: 1, borderColor: stitchColors.error },
+  rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 },
+  link: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.secondary },
+  delete: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.error },
+  fix: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: stitchColors.secondaryFixed },
+  fixLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.onSecondaryFixed },
+  copy: { flex: 1, minWidth: 0, gap: 2 },
+  rowTitle: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '600', color: stitchColors.onSurface },
+  rowDetail: { fontFamily: stitchFontFamily, fontSize: 12, color: stitchColors.onSurfaceVariant },
+});

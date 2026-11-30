@@ -1,0 +1,399 @@
+<!DOCTYPE html><html class="h-full" lang="en"><head><meta charset="utf-8"><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"><meta content="mobile_tab" name="shell-type"><link href="https://fonts.googleapis.com" rel="preconnect"><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"><script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "on-tertiary": "#ffffff", "tertiary-container": "#002113", "tertiary-fixed-dim": "#4edea3", "primary-container": "#131b2e", "surface-tint": "#565e74", "on-error-container": "#93000a", "outline": "#76777d", "surface-container-highest": "#e4e2de", "on-secondary-container": "#721c09", "on-primary-fixed": "#131b2e", "surface-bright": "#fbf9f5", "inverse-on-surface": "#f2f0ed", "error-container": "#ffdad6", "secondary-container": "#fd8367", "primary-fixed-dim": "#bec6e0", "on-surface": "#1b1c1a", "on-tertiary-fixed-variant": "#005236", "secondary-fixed": "#ffdad2", "outline-variant": "#c6c6cd", "surface-container-high": "#eae8e4", "inverse-surface": "#30312e", "tertiary": "#000000", "on-background": "#1b1c1a", "background": "#fbf9f5", "tertiary-fixed": "#6ffbbe", "primary-fixed": "#dae2fd", "on-surface-variant": "#45464d", "on-primary-container": "#7c839b", "surface-container-lowest": "#ffffff", "on-tertiary-container": "#009668", "error": "#ba1a1a", "on-tertiary-fixed": "#002113", "on-secondary-fixed": "#3d0600", "inverse-primary": "#bec6e0", "on-primary-fixed-variant": "#3f465c", "surface-container-low": "#f5f3ef", "on-secondary-fixed-variant": "#822714", "surface-dim": "#dbdad6", "secondary": "#a13e28", "secondary-fixed-dim": "#ffb4a3", "on-primary": "#ffffff", "surface-container": "#efeeea", "on-error": "#ffffff", "surface": "#fbf9f5", "on-secondary": "#ffffff", "surface-variant": "#e4e2de", "primary": "#000000" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "gutter-desktop": "2rem", "space-xl": "2.5rem", "space-xs": "0.25rem", "space-md": "1rem", "gutter": "1rem", "space-sm": "0.5rem", "space-lg": "1.5rem", "margin-desktop": "3rem", "gutter-tablet": "1.5rem", "margin": "1.25rem", "margin-tablet": "2rem" }, "fontFamily": { "body-md": ["Plus Jakarta Sans"], "label-lg": ["Plus Jakarta Sans"], "display-mobile": ["Plus Jakarta Sans"], "headline-sm": ["Plus Jakarta Sans"], "body-sm": ["Plus Jakarta Sans"], "label-sm": ["Plus Jakarta Sans"], "label-md": ["Plus Jakarta Sans"], "body-lg": ["Plus Jakarta Sans"], "headline-lg-mobile": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "headline-lg": ["Plus Jakarta Sans"], "display": ["Plus Jakarta Sans"] }, "fontSize": { "body-md": ["15px", { "lineHeight": "22px", "fontWeight": "400" }], "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }], "display-mobile": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "headline-sm": ["18px", { "lineHeight": "24px", "letterSpacing": "-0.005em", "fontWeight": "600" }], "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }], "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "700" }], "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }], "body-lg": ["17px", { "lineHeight": "26px", "fontWeight": "400" }], "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }], "headline-md": ["22px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "headline-lg": ["30px", { "lineHeight": "38px", "letterSpacing": "-0.015em", "fontWeight": "600" }], "display": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }] } } } };</script><style>@layer base { html, body { width: 100%; margin: 0; padding: 0; } body { overscroll-behavior-y: none; } .pb-safe { padding-bottom: env(safe-area-inset-bottom, 16px); } .pt-safe { padding-top: env(safe-area-inset-top, 0px); } main > :first-child { margin-top: 0 !important; } main > :last-child { margin-bottom: 0 !important; } } ::-webkit-scrollbar { display: none; }</style><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+</head><body class="bg-surface font-body-md text-on-surface antialiased flex flex-col min-h-full"><header class="fixed top-0 w-full z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.03)] pt-safe"><div class="h-16 px-margin flex items-center justify-between"><div class="flex items-center gap-space-sm"><img alt="Family OS Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrDNpFzyTnavNcOa6EbOtRqhK_kAxV9KFlrnsGci9D-rdpbLigFTBb237_6WkZMkmlNRvY0N0Bj3E_-9UGExuf4K-EEuId2S22Hj0ElMhu-pp39jzLr_7nQTswPFsXVe-cgdCLCEJl-jGzmb19Fd9Zc1OfjZ0PpHpd7g-esBCJy5PcqmhgzcmpJp-x4UOtTC1ZLxH0Cg3kd2TkuKb9Y4Ef5LdT-uX6gKp2HpdyyOizw"><div class="flex flex-col"><span class="font-label-sm text-label-sm text-secondary tracking-wider uppercase">Family OS</span><h1 class="font-headline-sm text-headline-sm text-on-surface leading-none">Legacy</h1></div></div><div class="flex items-center gap-space-sm"><button aria-label="Sync Status" class="relative w-11 h-11 flex items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant hover:text-on-surface transition-colors"><span class="material-symbols-outlined text-[20px]">sync_saved_locally</span><span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-on-tertiary-container ring-2 ring-surface"></span></button><button aria-label="Account Settings" class="w-11 h-11 flex items-center justify-center rounded-full hover:opacity-90 transition-opacity"><div class="p-[2px] rounded-full ring-2 ring-on-tertiary-container"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBI9HREK78zdDQYufmCGl5ucCwm6lKmju2Ump9jR9Q_oW7vSj3Sll1LTfdbZ5QdwPrw2Tgo4BF2A2GX63gq5MeKos1PwiEBMpoapE05sz2vPITXS1DkV8Rlz8enlMmDpfAPbz5-3wa30EJiwDvk-XkIcOQRjTDJe4tbgGip455szSib3svUzQH0u4so7FquP_jp09c4Yqa1yvUfTXANhEveMtNZgn7uM4ssFQNlax0"></div></button></div></div></header><main class="flex-1 flex flex-col relative w-full px-margin pt-16 pb-24 bg-surface"><div class="flex flex-col w-full pb-8 space-y-4">
+<!-- Peace of Mind Master Status Card -->
+<div class="relative overflow-hidden rounded-xl bg-primary-container text-on-primary px-space-md py-3 shadow-lg"><div class="flex items-center justify-between gap-2"><div class="flex items-center gap-2.5 min-w-0"><div class="w-8 h-8 rounded-full bg-surface-tint/20 flex items-center justify-center shrink-0 text-tertiary-fixed"><span class="material-symbols-outlined text-[18px]">shield_lock</span></div><div class="flex flex-col min-w-0"><div class="flex items-center gap-2"><h2 class="font-headline-sm text-[15px] font-bold tracking-tight text-on-primary">Legacy Plan Active</h2><span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-tertiary-container/80 text-tertiary-fixed font-label-sm text-[10px] tracking-wide shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-on-tertiary-container animate-pulse"></span>Armed • 180d</span></div><div class="flex items-center gap-1.5 text-body-sm text-[12px] text-primary-fixed-dim mt-0.5"><span class="w-1.5 h-1.5 rounded-full bg-on-tertiary-container shrink-0"></span><span>Last Check-In: 3 days ago</span></div></div></div><button class="px-3 py-1 rounded-full bg-surface-container-lowest/15 hover:bg-surface-container-lowest/25 text-primary-fixed text-label-sm font-semibold transition-colors shrink-0">Check In</button></div></div><div class="bg-surface-container-lowest border border-outline-variant/50 rounded-2xl p-4 shadow-sm"><div class="flex items-center justify-between mb-3 pb-2.5 border-b border-outline-variant/30">
+  <div class="flex items-center gap-2.5">
+    <div class="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 shrink-0">
+      <span class="material-symbols-outlined text-[20px]">verified</span>
+    </div>
+    <div>
+      <div class="flex items-center gap-1.5">
+        <h3 class="font-headline-sm font-bold text-sm text-on-surface">Legacy Status</h3>
+        <span class="px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 font-label-sm text-[9px] font-bold">Armed</span>
+      </div>
+      <p class="text-[11px] text-on-surface-variant font-medium">4 of 7 safeguards configured</p>
+    </div>
+  </div>
+  <!-- Circular Progress Ring (Home Dashboard Style) -->
+  <div class="flex items-center gap-2">
+    <div class="relative w-11 h-11 flex items-center justify-center shrink-0">
+      <svg class="w-full h-full -rotate-90" viewBox="0 0 36 36">
+        <circle class="text-surface-container-highest" cx="18" cy="18" fill="none" r="15" stroke="currentColor" stroke-width="3.2"></circle>
+        <circle class="text-secondary" cx="18" cy="18" fill="none" r="15" stroke="currentColor" stroke-dasharray="94.2" stroke-dashoffset="20.7" stroke-linecap="round" stroke-width="3.2"></circle>
+      </svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+        <span class="font-headline-sm text-[12px] font-bold text-on-surface">78%</span>
+      </div>
+    </div>
+    <div class="flex flex-col text-right">
+      <span class="font-label-sm text-[9px] font-bold text-secondary tracking-wider uppercase">Legacy</span>
+      <span class="font-label-sm text-[11px] font-semibold text-on-surface">Ready</span>
+    </div>
+  </div>
+</div>
+
+<!-- 4 Configured Safeguards -->
+<div class="space-y-2">
+  <div class="flex items-center justify-between text-xs py-1 px-1 rounded-lg hover:bg-surface-container-low transition-colors">
+    <div class="flex items-center gap-2.5">
+      <span class="material-symbols-outlined text-emerald-600 text-[18px]">check_circle</span>
+      <span class="font-medium text-on-surface">3 Beneficiaries Assigned</span>
+    </div>
+    
+  </div>
+
+  <div class="flex items-center justify-between text-xs py-1 px-1 rounded-lg hover:bg-surface-container-low transition-colors">
+    <div class="flex items-center gap-2.5">
+      <span class="material-symbols-outlined text-emerald-600 text-[18px]">check_circle</span>
+      <span class="font-medium text-on-surface">2 Executors Assigned</span>
+    </div>
+    
+  </div>
+
+  <div class="flex items-center justify-between text-xs py-1 px-1 rounded-lg hover:bg-surface-container-low transition-colors">
+    <div class="flex items-center gap-2.5">
+      <span class="material-symbols-outlined text-emerald-600 text-[18px]">check_circle</span>
+      <span class="font-medium text-on-surface">5 Instruction Guides Created</span>
+    </div>
+    
+  </div>
+
+  <div class="flex items-center justify-between text-xs py-1 px-1 rounded-lg hover:bg-surface-container-low transition-colors">
+    <div class="flex items-center gap-2.5">
+      <span class="material-symbols-outlined text-emerald-600 text-[18px]">check_circle</span>
+      <span class="font-medium text-on-surface">Release Protocol Active</span>
+    </div>
+    
+  </div>
+</div>
+
+<!-- Missing Items Callout Section to Reach 100% -->
+<div class="mt-3 pt-2.5 border-t border-outline-variant/30 flex flex-col gap-2">
+  <div class="flex items-center justify-between">
+    <div class="flex items-center gap-1.5 text-secondary font-label-sm text-[11px] font-bold uppercase tracking-wider">
+      <span class="material-symbols-outlined text-[15px]">error_outline</span>
+      <span>Missing to reach 100%</span>
+    </div>
+    <span class="font-label-sm text-[10px] text-on-surface-variant font-medium">3 items pending</span>
+  </div>
+  <div class="flex flex-wrap gap-1.5">
+    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary-fixed/50 text-on-secondary-fixed text-[11px] font-medium border border-outline-variant/30">
+      <span class="w-1.5 h-1.5 rounded-full bg-secondary shrink-0"></span>
+      Backup Executor
+    </span>
+    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary-fixed/50 text-on-secondary-fixed text-[11px] font-medium border border-outline-variant/30">
+      <span class="w-1.5 h-1.5 rounded-full bg-secondary shrink-0"></span>
+      Final Messages
+    </span>
+    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-secondary-fixed/50 text-on-secondary-fixed text-[11px] font-medium border border-outline-variant/30">
+      <span class="w-1.5 h-1.5 rounded-full bg-secondary shrink-0"></span>
+      Vehicle Transfer Guide
+    </span>
+  </div>
+</div>
+
+<div class="mt-3 pt-2.5 border-t border-outline-variant/30 flex items-center justify-between text-[11px] text-on-surface-variant">
+  <span class="flex items-center gap-1.5 font-medium">
+    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+    Last Reviewed: 3 days ago
+  </span>
+  <span class="font-semibold text-primary">Zero-knowledge sealed</span>
+</div></div><div class="w-full"><button type="button" onclick="document.getElementById('family-experience-modal').classList.remove('hidden')" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-surface-container-lowest border border-secondary/30 hover:border-secondary shadow-sm hover:bg-secondary-fixed/50 text-secondary font-label-md transition-all text-center"><span class="material-symbols-outlined text-[19px]">visibility</span><span class="font-semibold text-[13px] tracking-tight">Preview Family Experience</span><span class="material-symbols-outlined text-[16px] opacity-70 ml-0.5">arrow_forward</span></button></div>
+<!-- Vault Release Rules Card (Compact) -->
+<div class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm flex flex-col gap-2.5 border border-surface-container-high/40">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5 text-secondary">
+<span class="material-symbols-outlined text-[18px]">verified_user</span>
+<span class="font-label-sm text-[11px] uppercase tracking-wider font-semibold">Release Conditions</span>
+</div>
+<button class="text-secondary font-semibold hover:underline text-[11px]">Gate Rules</button>
+</div>
+<div class="grid grid-cols-3 gap-2">
+<div class="p-2 rounded-lg bg-surface-container-low border border-surface-container-high/50 flex flex-col items-center text-center"><div class="w-7 h-7 rounded-full bg-secondary-fixed/50 text-secondary flex items-center justify-center mb-1"><span class="material-symbols-outlined text-[15px]">group_add</span></div><span class="font-label-sm text-[11px] font-semibold text-on-surface line-clamp-1">Pending</span><span class="font-label-sm text-[9px] text-on-surface-variant bg-surface-container-high px-1 rounded-full mt-0.5">2 approvals</span></div>
+<div class="p-2 rounded-lg bg-surface-container-low border border-surface-container-high/50 flex flex-col items-center text-center">
+<div class="w-7 h-7 rounded-full bg-tertiary-fixed/30 text-on-tertiary-container flex items-center justify-center mb-1">
+<span class="material-symbols-outlined text-[15px]">timer</span>
+</div>
+<span class="font-label-sm text-[11px] font-semibold text-on-surface line-clamp-1">180d Inactive</span>
+<span class="font-label-sm text-[9px] text-on-tertiary-container bg-tertiary-fixed/30 px-1 rounded-full mt-0.5">177d left</span>
+</div>
+<div class="p-2 rounded-lg bg-surface-container-low border border-surface-container-high/50 flex flex-col items-center text-center">
+<div class="w-7 h-7 rounded-full bg-primary-fixed text-primary-container flex items-center justify-center mb-1">
+<span class="material-symbols-outlined text-[15px]">lock_open</span>
+</div>
+<span class="font-label-sm text-[11px] font-semibold text-on-surface line-clamp-1">Owner Release</span>
+<span class="font-label-sm text-[9px] text-secondary bg-secondary-fixed/50 px-1 rounded-full mt-0.5">Instant Biometric</span>
+</div>
+</div>
+</div>
+<!-- Category / Contributor Tab Bar (Compact Icons Header) -->
+<div class="flex flex-col gap-2">
+<div class="flex items-center justify-between px-1">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-semibold">Contributors &amp; Handover Modules</span>
+
+</div>
+<div class="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-surface-container-low border border-surface-container-high/50" role="tablist">
+<!-- Tab 1: Instructions -->
+<button aria-selected="true" class="legacy-tab flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-all text-on-primary bg-primary shadow-sm" id="tab-instructions" onclick="switchLegacyTab('instructions')" role="tab">
+<span class="material-symbols-outlined text-[20px]">description</span>
+<span class="font-label-sm text-[11px] font-semibold mt-0.5 leading-tight">Guides</span>
+<span class="font-label-sm text-[9px] opacity-80 mt-0.5">2 Guides</span>
+</button>
+<!-- Tab 2: Confidential -->
+<button aria-selected="false" class="legacy-tab flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-all text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest/60" id="tab-confidential" onclick="switchLegacyTab('confidential')" role="tab">
+<span class="material-symbols-outlined text-[20px]">lock</span>
+<span class="font-label-sm text-[11px] font-semibold mt-0.5 leading-tight">Secrets</span>
+<span class="font-label-sm text-[9px] opacity-80 mt-0.5">Sealed PINs</span>
+</button>
+<!-- Tab 3: Beneficiaries -->
+<button aria-selected="false" class="legacy-tab flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-all text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest/60" id="tab-beneficiaries" onclick="switchLegacyTab('beneficiaries')" role="tab">
+<span class="material-symbols-outlined text-[20px]">family_restroom</span>
+<span class="font-label-sm text-[11px] font-semibold mt-0.5 leading-tight">Beneficiaries</span>
+<span class="font-label-sm text-[9px] opacity-80 mt-0.5">3 Heirs</span>
+</button>
+<!-- Tab 4: Executors -->
+<button aria-selected="false" class="legacy-tab flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-all text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest/60" id="tab-executors" onclick="switchLegacyTab('executors')" role="tab">
+<span class="material-symbols-outlined text-[20px]">verified_user</span>
+<span class="font-label-sm text-[11px] font-semibold mt-0.5 leading-tight">Executors</span>
+<span class="font-label-sm text-[9px] opacity-80 mt-0.5">2 Stewards</span>
+</button>
+</div>
+</div>
+<!-- Tab Content Panels -->
+<div class="relative min-h-[300px]">
+<!-- Panel 1: Handover Instructions -->
+<div class="legacy-panel space-y-3" id="panel-instructions"><div class="rounded-2xl bg-surface-container-lowest p-space-md shadow-sm border border-outline-variant/50 flex flex-col gap-3.5"><div class="flex items-center justify-between pb-2.5 border-b border-outline-variant/30"><div class="flex items-center gap-2.5"><div class="w-8 h-8 rounded-xl bg-secondary-fixed/50 flex items-center justify-center text-secondary"><span class="material-symbols-outlined text-[19px]">route</span></div><div><div class="flex items-center gap-1.5"><span class="font-label-sm text-[10px] text-secondary font-bold uppercase tracking-wider">Action Roadmap</span><span class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 font-label-sm text-[9px] font-semibold"><span class="w-1 h-1 rounded-full bg-emerald-500"></span>Ready to Trigger</span></div><h3 class="font-headline-sm text-[16px] text-on-surface font-bold leading-tight">Immediate Handover Playbook</h3></div></div><button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-label-sm text-[11px] font-semibold transition-colors"><span class="material-symbols-outlined text-[14px]">tune</span><span>Customize</span></button></div><p class="font-body-sm text-[13px] text-on-surface-variant">Dynamic step-by-step guidance automatically unlocked for Parul and designated stewards in sequence.</p><div class="relative flex flex-col gap-3 pt-1"><div class="p-3 rounded-xl bg-surface-container-low border border-surface-container-high/50 flex flex-col gap-2.5 hover:border-outline-variant transition-all"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded-md bg-secondary text-on-secondary font-label-sm text-[10px] font-bold tracking-wide uppercase">Phase 01</span><span class="text-[11px] font-semibold text-secondary flex items-center gap-1"><span class="material-symbols-outlined text-[13px]">bolt</span>First 72 Hours</span></div><span class="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Armed &amp; Standby</span></div><div class="flex items-start gap-2.5"><div class="w-9 h-9 rounded-lg bg-surface-container-lowest border border-outline-variant/30 flex items-center justify-center text-secondary shrink-0"><span class="material-symbols-outlined text-[20px]">emergency_home</span></div><div class="flex flex-col min-w-0 flex-1"><h4 class="font-headline-sm text-sm font-bold text-on-surface truncate">Immediate Household Continuity</h4><p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1">Mortgage autopay, utility access codes &amp; vault cash emergency stash</p></div></div><div class="flex items-center justify-between pt-1 border-t border-outline-variant/20 text-[11px]"><span class="text-on-surface-variant font-medium flex items-center gap-1"><span class="material-symbols-outlined text-[13px] text-emerald-600">check_circle</span>4 of 4 checkpoints ready</span><button class="inline-flex items-center gap-1 text-primary font-semibold hover:underline"><span class="material-symbols-outlined text-[15px]">visibility</span><span>Preview Flow</span></button></div></div><div class="p-3 rounded-xl bg-surface-container-low border border-surface-container-high/50 flex flex-col gap-2.5 hover:border-outline-variant transition-all"><div class="flex items-center justify-between"><div class="flex items-center gap-2"><span class="px-2 py-0.5 rounded-md bg-primary text-on-primary font-label-sm text-[10px] font-bold tracking-wide uppercase">Phase 02</span><span class="text-[11px] font-semibold text-on-surface-variant flex items-center gap-1"><span class="material-symbols-outlined text-[13px]">event_upcoming</span>Day 4 to 30</span></div><span class="text-[11px] font-bold text-on-surface-variant bg-surface-container-high px-2 py-0.5 rounded-full">Notarized Pack</span></div><div class="flex items-start gap-2.5"><div class="w-9 h-9 rounded-lg bg-surface-container-lowest border border-outline-variant/30 flex items-center justify-center text-primary shrink-0"><span class="material-symbols-outlined text-[20px]">account_balance</span></div><div class="flex flex-col min-w-0 flex-1"><h4 class="font-headline-sm text-sm font-bold text-on-surface truncate">Living Trust Transfer &amp; Assets</h4><p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1">Stepwise protocol to activate Gera Family Trust with legal stewards</p></div></div><div class="flex items-center justify-between pt-1 border-t border-outline-variant/20 text-[11px]"><span class="text-on-surface-variant font-medium flex items-center gap-1"><span class="material-symbols-outlined text-[13px] text-emerald-600">check_circle</span>Attorney certified</span><button class="inline-flex items-center gap-1 text-primary font-semibold hover:underline"><span class="material-symbols-outlined text-[15px]">visibility</span><span>View Steps</span></button></div></div></div><button class="w-full py-2.5 rounded-xl border border-dashed border-outline-variant hover:border-primary text-on-surface-variant hover:text-on-surface flex items-center justify-center gap-1.5 font-label-sm text-[12px] font-medium transition-colors bg-surface-container-low/50"><span class="material-symbols-outlined text-[16px]">add_task</span><span>Add Execution Stage / Playbook</span></button></div></div>
+<!-- Panel 2: Confidential Instructions -->
+<div class="legacy-panel hidden space-y-3" id="panel-confidential">
+<div class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm border border-surface-container-high/40 flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div>
+<div class="flex items-center gap-1.5 text-secondary">
+<span class="material-symbols-outlined text-[18px]">enhanced_encryption</span>
+<span class="font-label-sm text-[11px] uppercase tracking-wider font-semibold">Release Conditions</span>
+</div>
+<h3 class="font-headline-sm text-[16px] text-on-surface font-semibold">Confidential Directives</h3>
+</div>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-fixed/50 text-secondary font-label-sm text-[11px] font-semibold shrink-0">
+<span class="material-symbols-outlined text-[12px]">lock</span>
+<span>Dual-Gate Sealed</span>
+</span>
+</div>
+<p class="font-body-sm text-[13px] text-on-surface-variant">Private instructions encrypted on-device. Strictly revealed only when the autonomous release conditions are triggered.</p>
+<div class="space-y-2">
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/70 border border-surface-container-high/40">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-8 h-8 rounded-full bg-secondary-fixed/50 flex items-center justify-center text-secondary shrink-0">
+<span class="material-symbols-outlined text-[18px]">vpn_key</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-label-md font-semibold text-on-surface truncate">Master Safe &amp; Hardware Vault PINs</span>
+<span class="font-body-sm text-[12px] text-on-surface-variant truncate">Physical lock combination + cold storage seeds</span>
+</div>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="font-label-sm text-[10px] text-secondary bg-secondary-fixed/50 px-2 py-0.5 rounded-full font-medium">Encrypted</span>
+<button aria-label="Manage Confidential Key" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest">
+<span class="material-symbols-outlined text-[16px]">key_off</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/70 border border-surface-container-high/40">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-8 h-8 rounded-full bg-secondary-fixed/50 flex items-center justify-center text-secondary shrink-0">
+<span class="material-symbols-outlined text-[18px]">record_voice_over</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-label-md font-semibold text-on-surface truncate">Personal Letters to Audvik &amp; Bhavik</span>
+<span class="font-body-sm text-[12px] text-on-surface-variant truncate">1 voice note + 2 sealed letters</span>
+</div>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="font-label-sm text-[10px] text-secondary bg-secondary-fixed/50 px-2 py-0.5 rounded-full font-medium">Sealed</span>
+<button aria-label="Manage Video Messages" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest">
+<span class="material-symbols-outlined text-[16px]">lock</span>
+</button>
+</div>
+</div>
+</div>
+<button class="w-full py-2 rounded-lg border border-dashed border-outline-variant hover:border-primary text-on-surface-variant hover:text-on-surface flex items-center justify-center gap-1.5 font-label-sm text-[12px] transition-colors">
+<span class="material-symbols-outlined text-[16px]">add_moderator</span>
+<span>Seal New Confidential Directive</span>
+</button>
+</div>
+</div>
+<!-- Panel 3: Beneficiaries -->
+<div class="legacy-panel hidden space-y-3" id="panel-beneficiaries">
+<div class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm border border-surface-container-high/40 flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div>
+<div class="flex items-center gap-1.5 text-secondary">
+<span class="material-symbols-outlined text-[18px]">diversity_1</span>
+<span class="font-label-sm text-[11px] uppercase tracking-wider font-semibold">Release Conditions</span>
+</div>
+<h3 class="font-headline-sm text-[16px] text-on-surface font-semibold">Designated Beneficiaries</h3>
+</div>
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary text-on-primary font-label-sm text-[11px] hover:opacity-90 shadow-sm transition-opacity">
+<span class="material-symbols-outlined text-[14px]">person_add</span>
+<span>Add Heir</span>
+</button>
+</div>
+<p class="font-body-sm text-[13px] text-on-surface-variant">Designated heirs and asset shares established under the Gera Family Trust agreement.</p>
+<div class="space-y-2">
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/70 border border-surface-container-high/40">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface font-semibold text-[13px] shrink-0">PG</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md font-semibold text-on-surface truncate">Parul Gera</span>
+<span class="font-label-sm text-[11px] text-secondary font-medium">(Spouse)</span>
+</div>
+<span class="font-body-sm text-[12px] text-on-surface-variant truncate">Primary Heir • Sole Survivorship Access</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-label-sm text-[11px] font-bold text-on-tertiary-container bg-tertiary-fixed/30 px-2 py-0.5 rounded-full">50% Share</span>
+<button aria-label="Edit Beneficiary" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest">
+<span class="material-symbols-outlined text-[16px]">edit</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/70 border border-surface-container-high/40">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface font-semibold text-[13px] shrink-0">AG</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md font-semibold text-on-surface truncate">Audvik Gera</span>
+<span class="font-label-sm text-[11px] text-on-surface-variant font-medium">(Son, Minor)</span>
+</div>
+<span class="font-body-sm text-[12px] text-on-surface-variant truncate">Educational Trust • Age 25 Vesting</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-label-sm text-[11px] font-bold text-on-surface bg-surface-container-high px-2 py-0.5 rounded-full">25% Share</span>
+<button aria-label="Edit Beneficiary" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest">
+<span class="material-symbols-outlined text-[16px]">edit</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/70 border border-surface-container-high/40">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface font-semibold text-[13px] shrink-0">BG</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md font-semibold text-on-surface truncate">Bhavik Gera</span>
+<span class="font-label-sm text-[11px] text-on-surface-variant font-medium">(Son, Minor)</span>
+</div>
+<span class="font-body-sm text-[12px] text-on-surface-variant truncate">Educational Trust • Age 25 Vesting</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="font-label-sm text-[11px] font-bold text-on-surface bg-surface-container-high px-2 py-0.5 rounded-full">25% Share</span>
+<button aria-label="Edit Beneficiary" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest">
+<span class="material-symbols-outlined text-[16px]">edit</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Panel 4: Executors -->
+<div class="legacy-panel hidden space-y-3" id="panel-executors">
+<div class="rounded-xl bg-surface-container-lowest p-space-md shadow-sm border border-surface-container-high/40 flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div>
+<div class="flex items-center gap-1.5 text-secondary">
+<span class="material-symbols-outlined text-[18px]">gavel</span>
+<span class="font-label-sm text-[11px] uppercase tracking-wider font-semibold">Release Conditions</span>
+</div>
+<h3 class="font-headline-sm text-[16px] text-on-surface font-semibold">Appointed Executors</h3>
+</div>
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-label-sm text-[11px] transition-colors">
+<span class="material-symbols-outlined text-[14px]">how_to_reg</span>
+<span>Verify</span>
+</button>
+</div>
+<p class="font-body-sm text-[13px] text-on-surface-variant">Trusted representatives with legal power of attorney to execute release orders upon confirmation.</p>
+<div class="space-y-2">
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/70 border border-surface-container-high/40">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-8 h-8 rounded-full bg-primary-fixed text-primary-container flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]">verified</span>
+</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md font-semibold text-on-surface truncate">Abhishek Pandey</span>
+<span class="font-label-sm text-[10px] text-primary font-bold bg-primary-fixed px-1.5 py-0.2 rounded-full">Primary</span>
+</div>
+<span class="font-body-sm text-[12px] text-on-surface-variant truncate">Legal Counsel &amp; Trustee • Law Partners LLP</span>
+</div>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="font-label-sm text-[10px] text-on-tertiary-container bg-surface-container-high px-2 py-0.5 rounded-full font-medium">Confirmed</span>
+<button aria-label="Contact Primary Executor" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest">
+<span class="material-symbols-outlined text-[16px]">mail</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low/70 border border-surface-container-high/40">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface font-semibold text-[13px] shrink-0">PG</div>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-1.5">
+<span class="font-label-md text-label-md font-semibold text-on-surface truncate">Parul Gera</span>
+<span class="font-label-sm text-[10px] text-on-surface-variant font-medium bg-surface-container-high px-1.5 py-0.2 rounded-full">Co-Executor</span>
+</div>
+<span class="font-body-sm text-[12px] text-on-surface-variant truncate">Spouse &amp; Primary Family Trustee</span>
+</div>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="font-label-sm text-[10px] text-on-tertiary-container bg-surface-container-high px-2 py-0.5 rounded-full font-medium">Confirmed</span>
+<button aria-label="Contact Co-Executor" class="w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest">
+<span class="material-symbols-outlined text-[16px]">mail</span>
+</button>
+</div>
+</div>
+</div>
+<button class="w-full py-2 rounded-lg border border-dashed border-outline-variant hover:border-primary text-on-surface-variant hover:text-on-surface flex items-center justify-center gap-1.5 font-label-sm text-[12px] transition-colors">
+<span class="material-symbols-outlined text-[16px]">person_add</span>
+<span>Add Contingent Executor</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</main><nav class="fixed bottom-0 w-full z-50 pb-safe bg-surface/90 backdrop-blur-xl shadow-[0_-2px_12px_rgba(0,0,0,0.04)]" data-active-classes="text-primary-container font-semibold [&amp;_span.icon-pill]:bg-surface-container-highest [&amp;_span.icon-pill]:text-secondary"><div class="flex justify-around items-center h-16 px-space-xs"><a class="flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[44px] py-1 text-on-surface-variant transition-all hover:text-on-surface" data-path="home" href="#"><span class="icon-pill flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">shield_with_heart</span></span><span class="font-label-sm text-label-sm">Home</span></a><a class="flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[44px] py-1 text-on-surface-variant transition-all hover:text-on-surface" data-path="vault" href="#"><span class="icon-pill flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">lock</span></span><span class="font-label-sm text-label-sm">Vault</span></a><a class="flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[44px] py-1 text-on-surface-variant transition-all hover:text-on-surface" data-path="ask" href="#"><span class="icon-pill flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">auto_awesome</span></span><span class="font-label-sm text-label-sm">Ask</span></a><a class="flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[44px] py-1 text-on-surface-variant transition-all hover:text-on-surface" data-path="family" href="#"><span class="icon-pill flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">group</span></span><span class="font-label-sm text-label-sm">Family</span></a><a aria-current="page" class="flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[44px] py-1 transition-all text-primary-container font-semibold [&amp;_span.icon-pill]:bg-surface-container-highest [&amp;_span.icon-pill]:text-secondary" data-path="legacy" href="#"><span class="icon-pill flex items-center justify-center w-10 h-7 rounded-full transition-colors"><span class="material-symbols-outlined text-[22px]">key</span></span><span class="font-label-sm text-label-sm">Legacy</span></a></div></nav>
+<script>
+  function switchLegacyTab(tabName) {
+    const tabs = ['instructions', 'confidential', 'beneficiaries', 'executors'];
+    tabs.forEach(t => {
+      const tabEl = document.getElementById('tab-' + t);
+      const panelEl = document.getElementById('panel-' + t);
+      if (t === tabName) {
+        if (panelEl) panelEl.classList.remove('hidden');
+        if (tabEl) {
+          tabEl.setAttribute('aria-selected', 'true');
+          tabEl.className = 'legacy-tab flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-all text-on-primary bg-primary shadow-sm';
+        }
+      } else {
+        if (panelEl) panelEl.classList.add('hidden');
+        if (tabEl) {
+          tabEl.setAttribute('aria-selected', 'false');
+          tabEl.className = 'legacy-tab flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-all text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest/60';
+        }
+      }
+    });
+  }
+</script>
+
+
+
+
+<div id="family-experience-modal" class="fixed inset-0 z-50 hidden flex items-end justify-center bg-black/60 backdrop-blur-sm transition-opacity"><div class="w-full max-w-lg bg-surface-container-lowest rounded-t-2xl p-5 shadow-xl max-h-[88vh] overflow-y-auto flex flex-col gap-4 border-t border-outline-variant/30"><div class="flex items-center justify-between pb-3 border-b border-outline-variant/30"><div class="flex items-center gap-2.5"><div class="w-8 h-8 rounded-full bg-secondary-fixed/50 flex items-center justify-center text-secondary"><span class="material-symbols-outlined text-[18px]">preview</span></div><div><h3 class="font-headline-sm text-[16px] font-bold text-on-surface leading-tight">Family Unlock Sequence</h3><p class="font-label-sm text-[11px] text-on-surface-variant">Simulated live experience when protocol is triggered</p></div></div><button onclick="document.getElementById('family-experience-modal').classList.add('hidden')" aria-label="Close modal" class="w-8 h-8 rounded-full bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"></button></div></div></div>
+
+</body></html>

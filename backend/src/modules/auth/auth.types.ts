@@ -1,0 +1,53 @@
+export type RegisterInput = {
+  email?: string | null;
+  mobile?: string | null;
+  fullName: string;
+  password: string;
+};
+
+export type LoginInput = {
+  email?: string | null;
+  mobile?: string | null;
+  password: string;
+};
+
+export type RefreshInput = {
+  refreshToken: string;
+};
+
+export type ForgotPasswordInput = {
+  email?: string | null;
+  mobile?: string | null;
+};
+
+export type ResetPasswordInput = {
+  token: string;
+  password: string;
+};
+
+export type ForgotPasswordResult = {
+  message: string;
+  resetToken?: string;
+};
+
+export type UpdateUserInput = {
+  email?: string | null;
+  fullName?: string;
+};
+
+export type AuthUser = {
+  id: string;
+  email: string | null;
+  mobile: string | null;
+  fullName: string;
+  photoUrl: string | null;
+  isDeleted: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AuthResponse = {
+  accessToken: string;
+  refreshToken: string;
+  user: AuthUser;
+};

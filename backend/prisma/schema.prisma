@@ -1,0 +1,585 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// CHECK constraints and CREATE EXTENSION "uuid-ossp" are not valid in schema.prisma.
+// They are preserved in prisma/sql/extensions_and_checks.sql.
+
+enum ConfidentialInstructionAction {
+  CREATED
+  UPDATED
+  VIEWED
+  RELEASED
+  DELETED
+
+  @@map("confidential_instruction_action")
+}
+
+
+enum DocumentCategory {
+  INSURANCE
+  PROPERTY
+  IDENTITY
+  BANKING
+  LEGAL
+  VEHICLE
+  MEDICAL
+  EDUCATION
+  OTHER
+
+  @@map("document_category")
+}
+
+enum AccessScopeType {
+  SPECIFIC_MEMBER
+  EXECUTORS
+  BENEFICIARIES
+  ALL_ADULTS
+  FAMILY
+
+  @@map("access_scope_type")
+}
+
+enum InstructionCategory {
+  EMERGENCY
+  BANKING
+  INVESTMENTS
+  INSURANCE
+  PROPERTY
+  LEGAL
+  FAMILY
+  LEGACY
+  OTHER
+
+  @@map("instruction_category")
+}
+
+enum ReleaseTriggerType {
+  MANUAL
+  INACTIVITY
+  DEATH_VERIFIED
+  DUAL_APPROVAL
+  EMERGENCY
+
+  @@map("release_trigger_type")
+}
+
+enum ReleaseRuleStatus {
+  ACTIVE
+  PAUSED
+  DISABLED
+
+  @@map("release_rule_status")
+}
+
+enum ConfidentialityLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+
+  @@map("confidentiality_level")
+}
+
+enum RelationshipType {
+  SELF
+  SPOUSE
+  CHILD
+  PARENT
+  SIBLING
+  OTHER
+
+  @@map("relationship_type")
+}
+
+enum FindingSeverity {
+  HIGH
+  MEDIUM
+  LOW
+
+  @@map("finding_severity")
+}
+
+enum FindingStatus {
+  OPEN
+  RESOLVED
+
+  @@map("finding_status")
+}
+
+enum AssetType {
+  BANK_ACCOUNT
+  INVESTMENT
+  INSURANCE
+  LOAN
+  PROPERTY
+  GOLD
+  DOCUMENT
+  EMERGENCY_INFO
+  OTHER
+
+  @@map("asset_type")
+}
+
+enum AssetStatus {
+  ACTIVE
+  INACTIVE
+  EXPIRED
+
+  @@map("asset_status")
+}
+
+enum FamilyRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+
+  @@map("family_role")
+}
+
+enum FindingCategory {
+  VISIBILITY
+  ACCESS
+  DOCUMENTATION
+  CONTINUITY
+  EMERGENCY
+  INSURANCE
+  NOMINEE
+  OTHER
+
+  @@map("finding_category")
+}
+
+enum NotificationType {
+  READINESS
+  RENEWAL
+  DOCUMENT
+  EMERGENCY
+  ACCESS
+  SYSTEM
+
+  @@map("notification_type")
+}
+
+model User {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  email        String? @unique @db.VarChar(255)
+  mobile       String? @unique @db.VarChar(20)
+  fullName     String  @map("full_name") @db.VarChar(200)
+  photoUrl     String? @map("photo_url")
+  passwordHash String? @map("password_hash") @db.VarChar(255)
+  isDeleted Boolean @default(false) @map("is_deleted")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  memberships                   FamilyMembership[]
+  familyMembers                 FamilyMember[]
+  familyInstructions            FamilyInstruction[]
+  uploadedDocuments             Document[]
+  notifications                 Notification[]
+  confidentialInstructions      ConfidentialInstruction[]
+  confidentialInstructionAudits ConfidentialInstructionAudit[]
+  refreshTokens                 RefreshToken[]
+  passwordResetTokens           PasswordResetToken[]
+  familyInvitations             FamilyInvitation[]
+
+  @@map("users")
+}
+
+model Family {
+  id                       String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyName               String    @map("family_name") @db.VarChar(200)
+  lastCheckInAt            DateTime? @map("last_check_in_at") @db.Timestamp(6)
+  inactivityThresholdDays  Int?      @default(180) @map("inactivity_threshold_days")
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt                DateTime  @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  memberships              FamilyMembership[]
+  members                  FamilyMember[]
+  financialAssets          FinancialAsset[]
+  familyInstructions       FamilyInstruction[]
+  documents                Document[]
+  emergencyContacts        EmergencyContact[]
+  readinessAssessment      ReadinessAssessment?
+  readinessFindings        ReadinessFinding[]
+  notifications            Notification[]
+  onboardingProgress       OnboardingProgress?
+  readinessScoreHistory    ReadinessScoreHistory[]
+  confidentialInstructions ConfidentialInstruction[]
+  legacyReleaseRule        LegacyReleaseRule?
+  invitations              FamilyInvitation[]
+
+  @@map("families")
+}
+
+model FamilyInvitation {
+  id              String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId        String     @map("family_id") @db.Uuid
+  invitedByUserId String     @map("invited_by_user_id") @db.Uuid
+  token           String     @unique
+  role            FamilyRole @default(MEMBER)
+  expiresAt       DateTime   @map("expires_at") @db.Timestamp(6)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family    Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  invitedBy User   @relation(fields: [invitedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([familyId])
+  @@map("family_invitations")
+}
+
+model FamilyMembership {
+  id       String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId String     @map("family_id") @db.Uuid
+  userId   String     @map("user_id") @db.Uuid
+  role     FamilyRole
+  joinedAt DateTime?  @default(now()) @map("joined_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user   User   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([familyId, userId])
+  @@index([familyId], map: "idx_family_memberships_family_id")
+  @@index([userId], map: "idx_family_memberships_user_id")
+  @@map("family_memberships")
+}
+
+model FamilyMember {
+  id                         String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId                   String           @map("family_id") @db.Uuid
+  userId                     String?          @map("user_id") @db.Uuid
+  fullName                   String           @map("full_name") @db.VarChar(200)
+  nickname                   String?          @db.VarChar(100)
+  mobile                     String?          @db.VarChar(20)
+  email                      String?          @db.VarChar(255)
+  relationship               RelationshipType
+  dateOfBirth                DateTime?        @map("date_of_birth") @db.Date
+  photoUrl                   String?          @map("photo_url")
+  isPrimaryFinancialManager  Boolean          @default(false) @map("is_primary_financial_manager")
+  isExecutor                 Boolean          @default(false) @map("is_executor")
+  isGuardian                 Boolean          @default(false) @map("is_guardian")
+  isEmergencyContact         Boolean          @default(false) @map("is_emergency_contact")
+  emergencyOptOut            Boolean          @default(false) @map("emergency_opt_out")
+  accessLevel                Int              @default(0) @map("access_level") @db.SmallInt
+  isVerified                 Boolean          @default(false) @map("is_verified")
+  profileCompletionPct       Decimal?         @default(0) @map("profile_completion_pct") @db.Decimal(5, 2)
+  lastReviewedAt             DateTime?        @map("last_reviewed_at") @db.Timestamp(6)
+  isDeleted                  Boolean          @default(false) @map("is_deleted")
+  createdAt                  DateTime         @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt                  DateTime         @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family                          Family                       @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user                            User?                        @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ownedAssets                     FinancialAsset[]
+  assetNominations                AssetNominee[]
+  documents                       Document[]
+  emergencyContacts               EmergencyContact[]
+  confidentialInstructions        ConfidentialInstruction[]
+  confidentialInstructionAudits   ConfidentialInstructionAudit[]
+
+  @@index([familyId], map: "idx_family_members_family_id")
+  @@map("family_members")
+}
+
+model FinancialAsset {
+  id                     String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId               String       @map("family_id") @db.Uuid
+  ownerMemberId          String?      @map("owner_member_id") @db.Uuid
+  assetType              AssetType    @map("asset_type")
+  assetName              String       @map("asset_name") @db.VarChar(255)
+  institutionName        String?      @map("institution_name") @db.VarChar(255)
+  assetStatus            AssetStatus? @default(ACTIVE) @map("asset_status")
+  estimatedValue         Decimal?     @map("estimated_value") @db.Decimal(18, 2)
+  maturityDate           DateTime?    @map("maturity_date") @db.Date
+  renewalDate            DateTime?    @map("renewal_date") @db.Date
+  documentAvailable      Boolean?     @default(false) @map("document_available")
+  familyAccessible       Boolean?     @default(false) @map("family_accessible")
+  notes                  String?
+  lastReviewedAt         DateTime?    @map("last_reviewed_at") @db.Timestamp(6)
+  isDeleted              Boolean?     @default(false) @map("is_deleted")
+  isCritical             Boolean?     @default(false) @map("is_critical")
+  completenessPercentage Decimal?     @default(0) @map("completeness_percentage") @db.Decimal(5, 2)
+  createdAt              DateTime?    @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt              DateTime?    @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family    Family         @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner     FamilyMember?  @relation(fields: [ownerMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  nominees  AssetNominee[]
+  documents Document[]
+
+  @@index([familyId], map: "idx_financial_assets_family_id")
+  @@index([ownerMemberId], map: "idx_financial_assets_owner_member_id")
+  @@map("financial_assets")
+}
+
+model AssetNominee {
+  id              String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  assetId         String            @map("asset_id") @db.Uuid
+  nomineeMemberId String?           @map("nominee_member_id") @db.Uuid
+  nomineeName     String?           @map("nominee_name") @db.VarChar(200)
+  relationship    RelationshipType?
+  percentageShare Decimal?          @map("percentage_share") @db.Decimal(5, 2)
+  createdAt       DateTime?         @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt       DateTime?         @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  asset   FinancialAsset @relation(fields: [assetId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  nominee FamilyMember?  @relation(fields: [nomineeMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([assetId, nomineeMemberId])
+  @@map("asset_nominees")
+}
+
+model FamilyInstruction {
+  id              String              @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId        String              @map("family_id") @db.Uuid
+  createdById     String              @map("created_by") @db.Uuid
+  category        InstructionCategory
+  title           String              @db.VarChar(255)
+  instructionText String              @map("instruction_text")
+  priorityOrder   Int?                @default(1) @map("priority_order")
+  isActive        Boolean?            @default(true) @map("is_active")
+  isDeleted       Boolean?            @default(false) @map("is_deleted")
+  createdAt       DateTime?           @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt       DateTime?           @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family    Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdBy User   @relation(fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([familyId], map: "idx_family_instructions_family_id")
+  @@map("family_instructions")
+}
+
+model Document {
+  id                   String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId             String            @map("family_id") @db.Uuid
+  assetId              String?           @map("asset_id") @db.Uuid
+  ownerMemberId        String?           @map("owner_member_id") @db.Uuid
+  uploadedById         String?           @map("uploaded_by") @db.Uuid
+  documentType         DocumentCategory? @map("document_type")
+  fileName             String            @map("file_name") @db.VarChar(500)
+  originalFileName     String            @map("original_file_name") @db.VarChar(500)
+  storageUrl           String            @map("storage_url")
+  mimeType             String?           @map("mime_type") @db.VarChar(100)
+  fileSizeBytes        BigInt?           @map("file_size_bytes")
+  expiryDate           DateTime?         @map("expiry_date") @db.Date
+  isSharedWithFamily   Boolean?          @default(false) @map("is_shared_with_family")
+  isDeleted            Boolean?          @default(false) @map("is_deleted")
+  lastReviewedAt       DateTime?         @map("last_reviewed_at") @db.Timestamp(6)
+  createdAt            DateTime?         @default(now()) @map("created_at") @db.Timestamp(6)
+  uploadedAt           DateTime?         @default(now()) @map("uploaded_at") @db.Timestamp(6)
+
+  family     Family          @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  asset      FinancialAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  owner      FamilyMember?   @relation(fields: [ownerMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  uploadedBy User?           @relation(fields: [uploadedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([familyId], map: "idx_documents_family_id")
+  @@index([assetId], map: "idx_documents_asset_id")
+  @@map("documents")
+}
+
+model EmergencyContact {
+  id             String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId       String    @map("family_id") @db.Uuid
+  familyMemberId String?   @map("family_member_id") @db.Uuid
+  contactName    String?   @map("contact_name") @db.VarChar(200)
+  phone          String?   @db.VarChar(20)
+  email          String?   @db.VarChar(255)
+  priorityOrder  Int?      @map("priority_order")
+  isExternal     Boolean?  @default(false) @map("is_external")
+  isDeleted      Boolean?  @default(false) @map("is_deleted")
+  createdAt      DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt      DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family       Family        @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  familyMember FamilyMember? @relation(fields: [familyMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([familyId], map: "idx_emergency_contacts_family_id")
+  @@map("emergency_contacts")
+}
+
+model ReadinessAssessment {
+  id                    String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId              String    @unique @map("family_id") @db.Uuid
+  overallScore          Decimal?  @map("overall_score") @db.Decimal(5, 2)
+  visibilityScore       Decimal?  @map("visibility_score") @db.Decimal(5, 2)
+  familyAccessScore     Decimal?  @map("family_access_score") @db.Decimal(5, 2)
+  documentationScore    Decimal?  @map("documentation_score") @db.Decimal(5, 2)
+  continuityScore       Decimal?  @map("continuity_score") @db.Decimal(5, 2)
+  financialHygieneScore Decimal?  @map("financial_hygiene_score") @db.Decimal(5, 2)
+  calculatedAt          DateTime? @default(now()) @map("calculated_at") @db.Timestamp(6)
+  createdAt             DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("readiness_assessment")
+}
+
+model ReadinessFinding {
+  id                 String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId           String          @map("family_id") @db.Uuid
+  severity           FindingSeverity
+  status             FindingStatus   @default(OPEN)
+  category           FindingCategory
+  title              String          @db.VarChar(255)
+  finding            String
+  recommendation     String?
+  relatedEntityType  String?         @map("related_entity_type") @db.VarChar(50)
+  relatedEntityId    String?         @map("related_entity_id") @db.Uuid
+  isActionRequired   Boolean?        @default(true) @map("is_action_required")
+  isDeleted          Boolean?        @default(false) @map("is_deleted")
+  createdAt          DateTime?       @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt          DateTime?       @default(now()) @map("updated_at") @db.Timestamp(6)
+  resolvedAt         DateTime?       @map("resolved_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([familyId], map: "idx_readiness_findings_family_id")
+  @@map("readiness_findings")
+}
+
+model Notification {
+  id                String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId          String           @map("family_id") @db.Uuid
+  userId            String?          @map("user_id") @db.Uuid
+  notificationType  NotificationType @map("notification_type")
+  title             String           @db.VarChar(255)
+  message           String
+  relatedEntityType String?          @map("related_entity_type") @db.VarChar(50)
+  relatedEntityId   String?          @map("related_entity_id") @db.Uuid
+  isRead            Boolean?         @default(false) @map("is_read")
+  isDeleted         Boolean?         @default(false) @map("is_deleted")
+  createdAt         DateTime?        @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([familyId], map: "idx_notifications_family_id")
+  @@map("notifications")
+}
+
+model OnboardingProgress {
+  familyId             String    @id @map("family_id") @db.Uuid
+  completedPercentage  Decimal   @default(0) @map("completed_percentage") @db.Decimal(5, 2)
+  createdAt            DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt            DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("onboarding_progress")
+}
+
+model ReadinessScoreHistory {
+  id                    String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId              String   @map("family_id") @db.Uuid
+  overallScore          Decimal  @map("overall_score") @db.Decimal(5, 2)
+  visibilityScore       Decimal  @map("visibility_score") @db.Decimal(5, 2)
+  familyAccessScore     Decimal  @map("family_access_score") @db.Decimal(5, 2)
+  documentationScore    Decimal  @map("documentation_score") @db.Decimal(5, 2)
+  continuityScore       Decimal  @map("continuity_score") @db.Decimal(5, 2)
+  financialHygieneScore Decimal  @map("financial_hygiene_score") @db.Decimal(5, 2)
+  calculatedAt          DateTime @default(now()) @map("calculated_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([familyId], map: "idx_readiness_score_history_family_id")
+  @@map("readiness_score_history")
+}
+
+model ConfidentialInstruction {
+  id                   String                   @id @default(dbgenerated("uuid_generate_v4()")) @map("instruction_id") @db.Uuid
+  familyId             String                   @map("family_id") @db.Uuid
+  createdByUserId      String                   @map("created_by_user_id") @db.Uuid
+  instructionTitle     String                   @map("instruction_title") @db.VarChar(200)
+  instructionCategory  InstructionCategory      @map("instruction_category")
+  instructionText      String                   @map("instruction_text")
+  confidentialityLevel ConfidentialityLevel     @default(HIGH) @map("confidentiality_level")
+  releaseTrigger       ReleaseTriggerType       @map("release_trigger")
+  releaseAfterDays     Int?                     @map("release_after_days")
+  accessScope          AccessScopeType          @default(FAMILY) @map("access_scope")
+  recipientMemberId    String?                  @map("recipient_member_id") @db.Uuid
+  isActive             Boolean                  @default(true) @map("is_active")
+  isReleased           Boolean                  @default(false) @map("is_released")
+  isDeleted            Boolean                  @default(false) @map("is_deleted")
+  releasedAt           DateTime?                @map("released_at") @db.Timestamp(6)
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt            DateTime                 @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family    Family                        @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdBy User                          @relation(fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  recipient FamilyMember?                 @relation(fields: [recipientMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  audits    ConfidentialInstructionAudit[]
+
+  @@index([familyId], map: "idx_confidential_instructions_family_id")
+  @@map("confidential_instructions")
+}
+
+model ConfidentialInstructionAudit {
+  id                   String                         @id @default(dbgenerated("uuid_generate_v4()")) @map("audit_id") @db.Uuid
+  instructionId        String                         @map("instruction_id") @db.Uuid
+  performedByUserId    String                         @map("performed_by_user_id") @db.Uuid
+  performedForMemberId String?                        @map("performed_for_member_id") @db.Uuid
+  actionType           ConfidentialInstructionAction  @map("action_type")
+  actionComments       String?                        @map("action_comments")
+  actionTimestamp      DateTime                       @default(now()) @map("action_timestamp") @db.Timestamp(6)
+
+  instruction     ConfidentialInstruction @relation(fields: [instructionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  performedBy     User                    @relation(fields: [performedByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  performedFor    FamilyMember?           @relation(fields: [performedForMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([instructionId], map: "ix_cia_instruction")
+  @@index([actionTimestamp], map: "ix_cia_timestamp")
+  @@index([performedByUserId], map: "ix_cia_user")
+  @@map("confidential_instruction_audit")
+}
+
+model LegacyReleaseRule {
+  id                   String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId             String            @unique(map: "uq_legacy_release_rules_family") @map("family_id") @db.Uuid
+  inactivityDays       Int?              @map("inactivity_days")
+  requiredApprovals    Int               @default(0) @map("required_approvals")
+  ownerReleaseEnabled  Boolean           @default(true) @map("owner_release_enabled")
+  status               ReleaseRuleStatus @default(ACTIVE)
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt            DateTime          @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("legacy_release_rules")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  token     String
+  expiresAt DateTime  @map("expires_at") @db.Timestamp(6)
+  revoked   Boolean?  @default(false)
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "idx_refresh_tokens_user_id")
+  @@index([token], map: "idx_refresh_tokens_token")
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamp(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamp(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId])
+  @@index([tokenHash], map: "idx_password_reset_tokens_token_hash")
+  @@map("password_reset_tokens")
+}

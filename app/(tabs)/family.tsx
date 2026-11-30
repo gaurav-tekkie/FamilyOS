@@ -1,0 +1,759 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useFonts } from 'expo-font';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AddMemberSheet } from '@/components/family/AddMemberSheet';
+import { ContactSheet, type ContactDraft } from '@/components/family/ContactSheet';
+import { pickPhonebookContact, singleName, storedPhone } from '@/lib/family/phonebook';
+import { EmergencyContacts } from '@/components/family/EmergencyContacts';
+import { FamilyCircle, type FamilyMember } from '@/components/family/FamilyCircle';
+import { FamilyHero } from '@/components/family/FamilyHero';
+import { InviteSheet } from '@/components/family/InviteSheet';
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { StitchHeader } from '@/components/stitch/StitchHeader';
+import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { ApiError } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/session';
+import { listedEmergencyContacts } from '@/lib/emergency/roster';
+import * as emergencyApi from '@/lib/emergency/api';
+import type { EmergencyContact } from '@/lib/emergency/api';
+import * as familyApi from '@/lib/family/api';
+import { emptyMemberForm, formToMember, isMinorRecord, memberToForm, needsGuardian, relationshipText, sortMembers, type MemberFormValues } from '@/lib/family/member-form';
+import { memberPhotoUri, uploadMemberPhoto } from '@/lib/family/photos';
+import { useTabScroll } from '@/lib/navigation/tab-scroll';
+import type { Family, FamilyInvitation, FamilyMemberRecord } from '@/lib/family/types';
+
+export default function FamilyScreen() {
+  useFonts({
+    PlusJakartaSans: require('@/assets/fonts/PlusJakartaSans.ttf'),
+  });
+
+  const { user } = useAuth();
+  const { create } = useLocalSearchParams<{ create?: string | string[] }>();
+  const createIntent = Array.isArray(create) ? create[0] : create;
+  const consumedCreate = useRef<string | null>(null);
+  const [family, setFamily] = useState<Family | null>(null);
+  const [records, setRecords] = useState<FamilyMemberRecord[]>([]);
+  const [photoUris, setPhotoUris] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
+  const [familyName, setFamilyName] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [editing, setEditing] = useState<FamilyMemberRecord | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [invitation, setInvitation] = useState<FamilyInvitation | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [cancellingInvite, setCancellingInvite] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; onUndo?: () => void } | null>(null);
+  const [hidingMemberId, setHidingMemberId] = useState<string | null>(null);
+  const [contacts, setContacts] = useState<EmergencyContact[]>([]);
+  const [contactOpen, setContactOpen] = useState(false);
+  const [editingContact, setEditingContact] = useState<EmergencyContact | null>(null);
+  const [pickedDraft, setPickedDraft] = useState<ContactDraft | null>(null);
+  const [memberDraft, setMemberDraft] = useState<MemberFormValues | null>(null);
+  const [joinToken, setJoinToken] = useState('');
+  const requestId = useRef(0);
+  const pendingArchive = useRef<{ id: string } | null>(null);
+  const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { ref: scrollRef, onScroll } = useTabScroll('family');
+
+  const load = useCallback(async () => {
+    const id = ++requestId.current;
+    setError(null);
+    try {
+      const [current, members, savedContacts] = await Promise.all([
+        familyApi.currentFamily(),
+        familyApi.listMembers(true),
+        emergencyApi.listContacts(true),
+      ]);
+      if (id !== requestId.current) return;
+      setFamily(current);
+      setRecords(sortMembers(members));
+      setContacts(savedContacts);
+      setFamilyName(current.familyName);
+      setMissing(false);
+      setLoading(false);
+      const photos = await displayPhotos(members);
+      if (id !== requestId.current) return;
+      setPhotoUris((currentPhotos) => ({ ...currentPhotos, ...photos }));
+    } catch (cause) {
+      if (familyApi.isMissingFamily(cause)) {
+        setFamily(null);
+        setRecords([]);
+        setPhotoUris({});
+        setContacts([]);
+        setMissing(true);
+      } else {
+        setError(message(cause, 'Could not load the family'));
+      }
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => {
+    void load();
+  }, [load]));
+
+  useEffect(() => () => {
+    if (archiveTimer.current) clearTimeout(archiveTimer.current);
+    const pending = pendingArchive.current;
+    pendingArchive.current = null;
+    if (pending) void familyApi.deleteMember(pending.id);
+  }, []);
+
+  useEffect(() => {
+    if (!toast || toast.onUndo) return;
+    const timeout = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(timeout);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!inviteOpen || !family) return;
+    let active = true;
+    void (async () => {
+      setInviteError(null);
+      try {
+        const existing = await familyApi.listInvitations();
+        const invitation = existing[0] ?? (await familyApi.createInvitation());
+        if (active) setInvitation(invitation);
+      } catch (cause) {
+        if (active) setInviteError(message(cause, 'Could not create an invite link'));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [inviteOpen, family]);
+
+  function cancelInvite() {
+    if (!invitation || cancellingInvite) return;
+    Alert.alert('Cancel invite?', 'This link will stop working.', [
+      { text: 'Keep invite', style: 'cancel' },
+      {
+        text: 'Cancel Invite',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setCancellingInvite(true);
+            try {
+              await familyApi.revokeInvitation(invitation.id);
+              setInvitation(null);
+              setInviteOpen(false);
+              setToast({ message: 'Invite cancelled' });
+            } catch (cause) {
+              setInviteError(message(cause, 'Could not cancel the invite'));
+            } finally {
+              setCancellingInvite(false);
+            }
+          })();
+        },
+      },
+    ]);
+  }
+
+  async function joinFamily() {
+    setBusy(true);
+    setError(null);
+    try {
+      await familyApi.acceptInvitation(joinToken.trim());
+      setJoinToken('');
+      setToast({ message: 'You joined the family' });
+      await load();
+    } catch (cause) {
+      setError(message(cause, 'Could not join with that token'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pulse() {
+    try {
+      const updated = await familyApi.checkIn();
+      setFamily(updated);
+      setToast({ message: 'Check-in recorded' });
+    } catch (cause) {
+      setError(message(cause, 'Could not record the check-in'));
+    }
+  }
+
+  async function saveContact(draft: ContactDraft, existingId: string | null = editingContact?.id ?? null): Promise<boolean> {
+    const id = ++requestId.current;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const phone = storedPhone(draft.phone);
+      const body = {
+        contactName: singleName(draft.contactName),
+        phone: phone || null,
+        email: draft.email || null,
+        isExternal: true,
+      };
+      if (existingId?.startsWith('member:')) {
+        const memberId = existingId.slice('member:'.length);
+        const member = await familyApi.updateMember(memberId, {
+          fullName: singleName(draft.contactName),
+          mobile: phone || null,
+          email: draft.email || null,
+          isEmergencyContact: true,
+        });
+        setRecords((current) => current.map((item) => (item.id === member.id ? member : item)));
+        setContactOpen(false);
+        setEditingContact(null);
+        setPickedDraft(null);
+        setToast({ message: `${member.fullName} saved` });
+        return true;
+      }
+      const saved = existingId
+        ? await emergencyApi.updateContact(existingId, body)
+        : await emergencyApi.createContact(body);
+      const optedOut = records.find((member) => !member.isDeleted && member.emergencyOptOut && samePersonName(member.fullName, saved.contactName));
+      if (optedOut) {
+        const member = await familyApi.updateMember(optedOut.id, { isEmergencyContact: true });
+        setRecords((current) => current.map((item) => (item.id === member.id ? member : item)));
+      }
+      if (requestId.current === id) requestId.current += 1;
+      setContacts((current) => existingId ? current.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...current.filter((item) => item.id !== saved.id)]);
+      setContactOpen(false);
+      setEditingContact(null);
+      setPickedDraft(null);
+      setToast({ message: `${saved.contactName ?? 'Contact'} saved` });
+      return true;
+    } catch (cause) {
+      setFormError(message(cause, 'Could not save the contact'));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeContact(contact: EmergencyContact) {
+    const member = familyMemberForContact(contact, records);
+    try {
+      if (member) {
+        const updated = await familyApi.updateMember(member.id, { emergencyOptOut: true });
+        setRecords((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+        const related = contacts.filter((item) => !item.isDeleted && !item.id.startsWith('member:') && (item.id === contact.id || item.familyMemberId === member.id || samePersonName(item.contactName, member.fullName)));
+        for (const item of related) {
+          await emergencyApi.deleteContact(item.id);
+          await emergencyApi.purgeContact(item.id).catch(() => {});
+        }
+        if (related.length > 0) {
+          const removed = new Set(related.map((item) => item.id));
+          setContacts((current) => current.filter((item) => !removed.has(item.id)));
+        }
+        setToast({ message: `${singleName(member.fullName)} removed from emergency contacts` });
+        return;
+      }
+      await emergencyApi.deleteContact(contact.id);
+      setContacts((current) => current.map((item) => (item.id === contact.id ? { ...item, isDeleted: true } : item)));
+      setToast({ message: `${contact.contactName ?? 'Contact'} archived` });
+    } catch (cause) {
+      setError(message(cause, member ? 'Could not remove the emergency contact' : 'Could not archive the contact'));
+    }
+  }
+
+  async function chooseFromPhonebook() {
+    setFormError(null);
+    try {
+      const picked = await pickPhonebookContact();
+      if (!picked?.phone) {
+        setError('Could not read a phone number from that contact.');
+        return;
+      }
+      setEditingContact(null);
+      setPickedDraft(picked);
+      const saved = await saveContact(picked, null);
+      if (!saved) setContactOpen(true);
+    } catch (cause) {
+      setError(message(cause, 'Could not open the phonebook'));
+    }
+  }
+
+  async function addMemberFromPhonebook() {
+    setAddOpen(false);
+    setFormError(null);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    try {
+      const picked = await pickPhonebookContact();
+      if (!picked) {
+        setAddOpen(true);
+        return;
+      }
+      setEditing(null);
+      setMemberDraft({
+        ...emptyMemberForm(),
+        fullName: picked.contactName === 'Contact' ? '' : singleName(picked.contactName),
+        phone: picked.phone,
+        email: picked.email,
+      });
+      setAddOpen(true);
+    } catch (cause) {
+      setError(message(cause, 'Could not read that contact'));
+      setAddOpen(true);
+    }
+  }
+
+  async function createFamily() {
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await familyApi.createFamily(familyName.trim());
+      setFamily(created);
+      setMissing(false);
+      setToast({ message: `${created.familyName} is ready` });
+    } catch (cause) {
+      setError(message(cause, 'Could not create the family'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function renameFamily() {
+    if (!familyName.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await familyApi.updateCurrentFamily(familyName.trim());
+      setFamily(updated);
+      setRenaming(false);
+      setToast({ message: 'Family name updated' });
+    } catch (cause) {
+      setError(message(cause, 'Could not rename the family'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveMember(values: MemberFormValues) {
+    const id = ++requestId.current;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const body = formToMember(values);
+      let saved = editing ? await familyApi.updateMember(editing.id, body) : await familyApi.createMember(body);
+      if (values.photo) {
+        try {
+          const uploaded = await uploadMemberPhoto(saved.id, values.photo);
+          saved = uploaded.member;
+          setPhotoUris((current) => ({ ...current, [saved.id]: uploaded.previewUri }));
+        } catch (cause) {
+          setRecords((current) => sortMembers(editing ? current.map((item) => (item.id === saved.id ? saved : item)) : [...current, saved]));
+          setAddOpen(false);
+          setEditing(null);
+          setError(message(cause, 'The member was saved, but the photo could not be uploaded'));
+          return;
+        }
+      }
+      if (values.executorId && values.executorId !== 'self') {
+        try {
+          const executor = await familyApi.updateMember(values.executorId, { isExecutor: true });
+          setRecords((current) => sortMembers(current.map((item) => (item.id === executor.id ? { ...item, ...executor } : item))));
+        } catch (cause) {
+          setRecords((current) => sortMembers(editing ? current.map((item) => (item.id === saved.id ? saved : item)) : [...current, saved]));
+          setAddOpen(false);
+          setEditing(null);
+          setError(message(cause, 'The member was saved, but the executor could not be appointed'));
+          return;
+        }
+      }
+      if (values.guardianId) {
+        try {
+          const guardian = await familyApi.updateMember(values.guardianId, { isGuardian: true });
+          setRecords((current) => sortMembers(current.map((item) => (item.id === guardian.id ? { ...item, ...guardian } : item))));
+        } catch (cause) {
+          setRecords((current) => sortMembers(editing ? current.map((item) => (item.id === saved.id ? saved : item)) : [...current, saved]));
+          setAddOpen(false);
+          setEditing(null);
+          setError(message(cause, 'The member was saved, but the guardian could not be appointed'));
+          return;
+        }
+      }
+      if (id !== requestId.current) return;
+      setRecords((current) => sortMembers(editing ? current.map((item) => (item.id === saved.id ? saved : item)) : [...current, saved]));
+      setToast({ message: `${saved.fullName} ${editing ? 'updated' : 'added'}` });
+      setAddOpen(false);
+      setEditing(null);
+      setMemberDraft(null);
+    } catch (cause) {
+      setFormError(message(cause, 'Could not save the member'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function commitArchive() {
+    const pending = pendingArchive.current;
+    if (!pending) return;
+    pendingArchive.current = null;
+    if (archiveTimer.current) clearTimeout(archiveTimer.current);
+    archiveTimer.current = null;
+    try {
+      await familyApi.deleteMember(pending.id);
+      setRecords((current) => current.map((item) => (item.id === pending.id ? { ...item, isDeleted: true } : item)));
+    } catch (cause) {
+      setError(message(cause, 'Could not archive the member'));
+    } finally {
+      setHidingMemberId((current) => (current === pending.id ? null : current));
+    }
+  }
+
+  function archiveMember(member: FamilyMember) {
+    setError(null);
+    if (pendingArchive.current && pendingArchive.current.id !== member.id) void commitArchive();
+    pendingArchive.current = { id: member.id };
+    setHidingMemberId(member.id);
+    if (archiveTimer.current) clearTimeout(archiveTimer.current);
+    const undo = () => {
+      if (pendingArchive.current?.id !== member.id) return;
+      pendingArchive.current = null;
+      if (archiveTimer.current) clearTimeout(archiveTimer.current);
+      archiveTimer.current = null;
+      setHidingMemberId((current) => (current === member.id ? null : current));
+      setToast(null);
+    };
+    setToast({ message: `${member.name} archived`, onUndo: undo });
+    archiveTimer.current = setTimeout(() => {
+      setToast((current) => (current?.onUndo === undo ? null : current));
+      void commitArchive();
+    }, 5000);
+  }
+
+  useEffect(() => {
+    if (createIntent !== 'executor') {
+      consumedCreate.current = null;
+      return;
+    }
+    if (!family || consumedCreate.current === 'executor') return;
+    consumedCreate.current = 'executor';
+    setEditing(null);
+    setMemberDraft({ ...emptyMemberForm(), executorId: 'self' });
+    setFormError(null);
+    setAddOpen(true);
+    router.setParams({ create: '' });
+  }, [createIntent, family]);
+
+  const formInitial = useMemo(() => {
+    if (!editing) return memberDraft ?? undefined;
+    const values = memberToForm(editing);
+    if (needsGuardian(values)) {
+      values.guardianId = records.find((member) => member.isGuardian && !member.isDeleted && member.id !== editing.id)?.id ?? null;
+    }
+    values.executorId = editing.isExecutor
+      ? 'self'
+      : records.find((member) => member.isExecutor && !member.isDeleted && member.id !== editing.id)?.id ?? null;
+    return values;
+  }, [editing, memberDraft, records]);
+  const guardianChoices = useMemo(
+    () => records
+      .filter((member) => !member.isDeleted && member.id !== editing?.id && !isMinorRecord(member))
+      .map((member) => ({ id: member.id, name: member.fullName })),
+    [records, editing],
+  );
+  const contactDraft = useMemo(
+    () => editingContact
+      ? { contactName: editingContact.contactName ?? '', phone: editingContact.phone ?? '', email: editingContact.email ?? '' }
+      : pickedDraft,
+    [editingContact, pickedDraft],
+  );
+
+  const visibleRecords = sortMembers(records.filter((member) => !member.isDeleted && member.id !== hidingMemberId));
+  const visibleContacts = listedEmergencyContacts(contacts, records);
+  const hasArchived = records.some((member) => member.isDeleted) || contacts.some((contact) => contact.isDeleted);
+  const toCircle = (member: FamilyMemberRecord): FamilyMember => ({
+    id: member.id,
+    name: singleName(member.fullName),
+    uri: photoUris[member.id] ?? null,
+    role: relationshipText(member),
+    online: member.isVerified,
+    canArchive: member.userId !== user?.id,
+  });
+  const circleMembers = visibleRecords.map(toCircle);
+
+  return (
+    <View style={styles.screen}>
+      <SafeAreaView edges={['top']} style={styles.header}>
+        <StitchHeader title="Family" />
+      </SafeAreaView>
+      <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={16} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {missing ? (
+          <View style={styles.setup}>
+            <Text style={styles.setupTitle}>Name your family</Text>
+            <Text style={styles.setupDetail}>This creates the household you own. You can add people after it exists, or join one with an invite token.</Text>
+            <TextInput
+              value={joinToken}
+              onChangeText={setJoinToken}
+              placeholder="Invitation token"
+              placeholderTextColor={stitchColors.outline}
+              autoCapitalize="none"
+              style={styles.setupInput}
+            />
+            <Pressable accessibilityRole="button" disabled={busy || !joinToken.trim()} onPress={() => void joinFamily()} style={styles.setupButton}>
+              <Text style={styles.setupButtonLabel}>{busy ? 'Joining...' : 'Join with token'}</Text>
+            </Pressable>
+            <TextInput
+              value={familyName}
+              onChangeText={setFamilyName}
+              placeholder="Family name"
+              placeholderTextColor={stitchColors.outline}
+              style={styles.setupInput}
+            />
+            <Pressable accessibilityRole="button" disabled={busy || !familyName.trim()} onPress={() => void createFamily()} style={styles.setupButton}>
+              <Text style={styles.setupButtonLabel}>{busy ? 'Creating...' : 'Create family'}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {family ? (
+          <>
+            <FamilyHero
+              familyName={family.familyName}
+              memberCount={visibleRecords.length}
+              executorCount={visibleRecords.filter((member) => member.isExecutor).length}
+              faces={visibleRecords.slice(0, 5).map((member) => ({ id: member.id, name: singleName(member.fullName), uri: photoUris[member.id] ?? null }))}
+              onRename={() => {
+                setFamilyName(family.familyName);
+                setRenaming(true);
+              }}
+              onPulse={() => void pulse()}
+            />
+            {renaming ? (
+              <View style={styles.rename}>
+                <TextInput value={familyName} onChangeText={setFamilyName} style={styles.setupInput} />
+                <Pressable accessibilityRole="button" onPress={() => void renameFamily()} style={styles.setupButton}>
+                  <Text style={styles.setupButtonLabel}>Save name</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            <View style={styles.addBar}>
+              <Pressable accessibilityRole="button" onPress={() => { setEditing(null); setFormError(null); setAddOpen(true); }} style={styles.addCopy}>
+                <View style={styles.addIcon}>
+                  <MaterialSymbol ios="person.crop.circle.badge.plus" android="person_add" size={20} color={stitchColors.secondary} />
+                </View>
+                <View style={styles.addText}>
+                  <Text style={styles.addTitle}>Add Family Member</Text>
+                  <Text style={styles.addDetail}>Expand your family circle and permissions</Text>
+                </View>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setInviteOpen(true)} style={styles.invite}>
+                <MaterialSymbol ios="link" android="link" size={16} color={stitchColors.onSurfaceVariant} />
+                <Text style={styles.inviteLabel}>Invite Link</Text>
+              </Pressable>
+            </View>
+            {hasArchived ? (
+              <Pressable accessibilityRole="button" onPress={() => router.push('/restore-archive')} style={styles.restore}>
+                <MaterialSymbol ios="arrow.uturn.backward" android="unarchive" size={18} color={stitchColors.secondary} />
+                <Text style={styles.restoreLabel}>Restore from archive</Text>
+              </Pressable>
+            ) : null}
+            <FamilyCircle
+              members={circleMembers}
+              onArchive={(member) => void archiveMember(member)}
+              onEdit={(member) => {
+                const record = records.find((item) => item.id === member.id);
+                if (!record) return;
+                setEditing(record);
+                setFormError(null);
+                setAddOpen(true);
+              }}
+            />
+          </>
+        ) : null}
+        {family ? (
+          <EmergencyContacts
+            contacts={visibleContacts}
+            onAdd={() => { setEditingContact(null); setPickedDraft(null); setFormError(null); setContactOpen(true); }}
+            onPickPhonebook={() => void chooseFromPhonebook()}
+            onEdit={(contact) => { setEditingContact(contact); setFormError(null); setContactOpen(true); }}
+            onRemove={(contact) => void removeContact(contact)}
+            isFamilyMember={(contact) => Boolean(familyMemberForContact(contact, records))}
+          />
+        ) : null}
+      </ScrollView>
+      <AddMemberSheet
+        visible={addOpen}
+        initial={formInitial}
+        guardians={guardianChoices}
+        executors={guardianChoices}
+        executorRequired={!records.some((member) => member.isExecutor && !member.isDeleted)}
+        busy={busy}
+        error={formError}
+        onClose={() => {
+          setAddOpen(false);
+          setEditing(null);
+          setMemberDraft(null);
+          setFormError(null);
+        }}
+        onPickPhonebook={() => void addMemberFromPhonebook()}
+        onSave={(values) => void saveMember(values)}
+      />
+      <ContactSheet
+        visible={contactOpen}
+        editing={Boolean(editingContact)}
+        initial={contactDraft}
+        busy={busy}
+        error={formError}
+        onClose={() => { setContactOpen(false); setEditingContact(null); setPickedDraft(null); }}
+        onSave={(draft) => void saveContact(draft)}
+      />
+      <InviteSheet
+        visible={inviteOpen}
+        familyName={family?.familyName ?? 'your family'}
+        joinUrl={invitation?.joinUrl ?? null}
+        expiresAt={invitation?.expiresAt ?? null}
+        error={inviteError}
+        cancelling={cancellingInvite}
+        onCancel={invitation ? () => cancelInvite() : undefined}
+        onClose={() => setInviteOpen(false)}
+      />
+      {toast ? (
+        <View style={styles.toast}>
+          <Text style={styles.toastText} numberOfLines={1}>{toast.message}</Text>
+          {toast.onUndo ? (
+            <Pressable accessibilityLabel="Undo" accessibilityRole="button" onPress={toast.onUndo}>
+              <Text style={styles.undo}>Undo</Text>
+            </Pressable>
+          ) : (
+            <Pressable accessibilityLabel="Dismiss" accessibilityRole="button" onPress={() => setToast(null)}>
+              <MaterialSymbol ios="xmark" android="close" size={16} color="#94A3B8" />
+            </Pressable>
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+async function displayPhotos(members: FamilyMemberRecord[]): Promise<Record<string, string>> {
+  const entries = await Promise.all(members.filter((member) => member.photoUrl && !member.isDeleted).map(async (member) => {
+    const uri = await memberPhotoUri(member).catch(() => null);
+    return [member.id, uri] as const;
+  }));
+  return Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => Boolean(entry[1])));
+}
+
+function message(cause: unknown, fallback: string): string {
+  if (cause instanceof ApiError) return cause.message;
+  if (cause instanceof Error && /network request failed|failed to fetch/i.test(cause.message)) {
+    return 'Could not reach the Family OS API on this computer.';
+  }
+  return cause instanceof Error && cause.message ? cause.message : fallback;
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: stitchColors.surface },
+  header: { backgroundColor: stitchColors.surface, zIndex: 2 },
+  scroll: { flex: 1 },
+  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 16 },
+  error: { fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.error },
+  setup: {
+    gap: 10,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: stitchColors.surfaceContainerHighest,
+  },
+  setupTitle: { fontFamily: stitchFontFamily, fontSize: 22, fontWeight: '700', color: stitchColors.onSurface },
+  setupDetail: { fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20, color: stitchColors.onSurfaceVariant },
+  setupInput: {
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: stitchColors.outlineVariant,
+    backgroundColor: stitchColors.surface,
+    paddingHorizontal: 14,
+    fontFamily: stitchFontFamily,
+    fontSize: 16,
+    color: stitchColors.onSurface,
+  },
+  setupButton: {
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: stitchColors.primaryContainer,
+  },
+  setupButtonLabel: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.onPrimary },
+  rename: { gap: 8 },
+  addBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: stitchColors.surfaceContainerHighest,
+  },
+  invite: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: stitchColors.surfaceContainer,
+  },
+  inviteLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '600', color: stitchColors.onSurfaceVariant },
+  addCopy: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  addIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: stitchColors.secondaryFixed,
+  },
+  addText: { flex: 1 },
+  restore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: stitchColors.surfaceContainerHighest,
+  },
+  restoreLabel: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.secondary },
+  addTitle: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.onSurface },
+  addDetail: { fontFamily: stitchFontFamily, fontSize: 12, color: stitchColors.onSurfaceVariant },
+  toast: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    bottom: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: stitchColors.inverseSurface,
+  },
+  toastText: { flex: 1, fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.surface },
+  undo: { fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '800', color: stitchColors.secondaryFixed },
+});
+
+function familyMemberForContact(contact: EmergencyContact, members: FamilyMemberRecord[]): FamilyMemberRecord | undefined {
+  if (contact.familyMemberId) return members.find((member) => member.id === contact.familyMemberId && !member.isDeleted);
+  if (contact.id.startsWith('member:')) return members.find((member) => member.id === contact.id.slice('member:'.length) && !member.isDeleted);
+  return members.find((member) => !member.isDeleted && samePersonName(member.fullName, contact.contactName));
+}
+
+function samePersonName(left: string | null | undefined, right: string | null | undefined): boolean {
+  const normalize = (value: string | null | undefined) => singleName(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const a = normalize(left);
+  const b = normalize(right);
+  return a.length > 0 && a === b;
+}
