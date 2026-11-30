@@ -1,0 +1,62 @@
+import { Link, router } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
+
+import { AuthButton, AuthError, AuthField, AuthScreen } from '@/components/auth/AuthForm';
+import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import * as authApi from '@/lib/auth/api';
+import { authErrorMessage } from '@/lib/auth/errors';
+import { splitIdentifier } from '@/lib/auth/identifier';
+
+export default function ForgotPasswordScreen() {
+  const [identifier, setIdentifier] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await authApi.forgotPassword(splitIdentifier(identifier));
+      if (result.resetToken) {
+        router.push({ pathname: '/(auth)/reset-password', params: { token: result.resetToken } });
+        return;
+      }
+      setMessage(result.message);
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not request a reset'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthScreen title="Reset password" subtitle="Enter the email or mobile number for the account. A reset token opens the next step.">
+      <AuthField label="Email or mobile" value={identifier} onChangeText={setIdentifier} placeholder="name@email.com" />
+      <AuthError message={error} />
+      {message ? <Text style={styles.message}>{message}</Text> : null}
+      <AuthButton label="Send reset" onPress={() => void submit()} busy={busy} />
+      <Link href="/(auth)/login" style={styles.link}>
+        Back to sign in
+      </Link>
+    </AuthScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  message: {
+    fontFamily: stitchFontFamily,
+    fontSize: 14,
+    lineHeight: 20,
+    color: stitchColors.onSurfaceVariant,
+  },
+  link: {
+    fontFamily: stitchFontFamily,
+    fontSize: 15,
+    fontWeight: '600',
+    color: stitchColors.secondary,
+    textAlign: 'center',
+  },
+});

@@ -1,0 +1,247 @@
+import { useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { type DocumentCategory, type PickedFile } from '@/lib/documents/types';
+import { documentChoices } from '@/lib/vault/groups';
+
+export type DocumentDraft = {
+  fileName: string;
+  documentType: DocumentCategory;
+  isSharedWithFamily: boolean;
+  expiryDate: string;
+  file: PickedFile | null;
+};
+
+type DocumentSheetProps = {
+  visible: boolean;
+  documentType: DocumentCategory;
+  initial?: { fileName: string; documentType: DocumentCategory; isSharedWithFamily: boolean; expiryDate?: string | null } | null;
+  busy?: boolean;
+  error?: string | null;
+  onClose: () => void;
+  onSave: (draft: DocumentDraft) => void;
+};
+
+export function DocumentSheet({ visible, documentType, initial, busy, error, onClose, onSave }: DocumentSheetProps) {
+  const insets = useSafeAreaInsets();
+  const [fileName, setFileName] = useState('');
+  const [category, setCategory] = useState<DocumentCategory>(documentType);
+  const [shared, setShared] = useState(false);
+  const [file, setFile] = useState<PickedFile | null>(null);
+  const [expiryDate, setExpiryDate] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    setFileName(initial?.fileName ?? '');
+    setCategory(initial?.documentType ?? documentType);
+    setShared(initial?.isSharedWithFamily ?? false);
+    setExpiryDate(initial?.expiryDate ?? '');
+    setFile(null);
+    setLocalError(null);
+  }, [visible, documentType, initial?.fileName, initial?.documentType, initial?.isSharedWithFamily, initial?.expiryDate]);
+
+  async function pickFile() {
+    setLocalError(null);
+    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: false, type: '*/*' });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    setFile({
+      uri: asset.uri,
+      name: asset.name,
+      mimeType: asset.mimeType,
+      file: asset.file,
+    });
+    setFileName((current) => current.trim() || asset.name.replace(/\.[^.]+$/, ''));
+  }
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
+          <View style={styles.header}>
+            <Text style={styles.title}>{initial ? 'Update document' : 'File a document'}</Text>
+            <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose}>
+              <MaterialSymbol ios="xmark" android="close" size={20} color={stitchColors.onSurfaceVariant} />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.form}>
+            <Text style={styles.label}>Name</Text>
+            <TextInput
+              value={fileName}
+              onChangeText={setFileName}
+              placeholder="Passport, home policy, will..."
+              placeholderTextColor={stitchColors.onSurfaceVariant}
+              style={styles.input}
+            />
+            <Text style={styles.label}>Category</Text>
+            <View style={styles.categories}>
+              {documentChoices.map((item) => (
+                <Pressable
+                  key={item.documentType}
+                  accessibilityRole="button"
+                  onPress={() => setCategory(item.documentType)}
+                  style={[styles.chip, category === item.documentType && styles.chipActive]}>
+                  <Text style={[styles.chipLabel, category === item.documentType && styles.chipLabelActive]}>{item.title}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.label}>Expiry date</Text>
+            <TextInput
+              value={expiryDate}
+              onChangeText={setExpiryDate}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={stitchColors.onSurfaceVariant}
+              autoCapitalize="none"
+              style={styles.input}
+            />
+            <View style={styles.shareRow}>
+              <Text style={styles.label}>Share with family</Text>
+              <Switch value={shared} onValueChange={setShared} />
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => void pickFile()} style={styles.fileButton}>
+              <MaterialSymbol ios="paperclip" android="attach_file" size={18} color={stitchColors.secondary} />
+              <Text style={styles.fileLabel}>{file ? file.name : initial ? 'Replace the file' : 'Choose a file'}</Text>
+            </Pressable>
+            {localError || error ? <Text style={styles.error}>{localError || error}</Text> : null}
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => {
+                const name = fileName.trim();
+                if (!name) {
+                  setLocalError('Enter a document name');
+                  return;
+                }
+                if (expiryDate.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate.trim())) {
+                  setLocalError('Enter the expiry date as YYYY-MM-DD');
+                  return;
+                }
+                onSave({ fileName: name, documentType: category, isSharedWithFamily: shared, expiryDate: expiryDate.trim(), file });
+              }}
+              style={({ pressed }) => [styles.save, pressed && styles.pressed, busy && styles.disabled]}>
+              <Text style={styles.saveLabel}>{busy ? 'Saving...' : initial ? 'Save changes' : 'Save document'}</Text>
+            </Pressable>
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(27, 28, 26, 0.4)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    maxHeight: '88%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    backgroundColor: stitchColors.surface,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    gap: 12,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  title: {
+    fontFamily: stitchFontFamily,
+    fontSize: 20,
+    fontWeight: '700',
+    color: stitchColors.onSurface,
+  },
+  form: {
+    gap: 10,
+    paddingBottom: 12,
+  },
+  label: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    fontWeight: '600',
+    color: stitchColors.onSurfaceVariant,
+  },
+  input: {
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontFamily: stitchFontFamily,
+    fontSize: 16,
+    color: stitchColors.onSurface,
+  },
+  categories: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: stitchColors.surfaceContainer,
+  },
+  chipActive: {
+    backgroundColor: stitchColors.primaryContainer,
+  },
+  chipLabel: {
+    fontFamily: stitchFontFamily,
+    fontSize: 11,
+    fontWeight: '700',
+    color: stitchColors.onSurface,
+  },
+  chipLabelActive: {
+    color: stitchColors.surface,
+  },
+  shareRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  fileButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  fileLabel: {
+    flex: 1,
+    fontFamily: stitchFontFamily,
+    fontSize: 14,
+    color: stitchColors.onSurface,
+  },
+  error: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    color: stitchColors.secondary,
+  },
+  save: {
+    borderRadius: 14,
+    backgroundColor: stitchColors.secondary,
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  saveLabel: {
+    fontFamily: stitchFontFamily,
+    fontSize: 15,
+    fontWeight: '700',
+    color: stitchColors.onSecondary,
+  },
+  pressed: {
+    opacity: 0.85,
+  },
+  disabled: {
+    opacity: 0.6,
+  },
+});

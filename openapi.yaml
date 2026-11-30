@@ -1,0 +1,3816 @@
+openapi: 3.0.3
+info:
+  title: Family OS API
+  version: 1.0.0
+  description: |
+    REST API for Family OS, mapped to the finalized PostgreSQL schema.
+    Family-scoped routes require a membership in that family.
+    DELETE on resources with `isDeleted` is a soft delete. Lists omit soft-deleted rows unless `includeDeleted=true`.
+    Passwords are never stored in plaintext. Family OS stores only securely hashed passwords in the users table. Password hashes are never returned by any API response. Auth issues a bearer token for a `users` row.
+servers:
+  - url: /api/v1
+tags:
+  - name: Auth
+  - name: Dashboard
+  - name: Families
+  - name: Family Members
+  - name: Assets
+  - name: EmergencyContacts
+  - name: Documents
+  - name: Instructions
+  - name: Readiness
+  - name: Notifications
+  - name: Legacy
+  - name: AI
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with email or mobile
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh an access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: New tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke the current refresh token
+      responses:
+        '204':
+          description: Logged out
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request a password reset
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+                  nullable: true
+                mobile:
+                  type: string
+                  nullable: true
+      responses:
+        '200':
+          description: Request accepted. The response does not reveal whether the account exists.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+                  resetToken:
+                    type: string
+                    description: Present only outside production so a local client can open the reset screen. Mail delivery is not configured.
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Set a new password with a reset token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+      responses:
+        '204':
+          description: Password updated and existing sessions revoked
+        '400':
+          description: Invalid or expired token
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the current user
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [Auth]
+      summary: Update the current user profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+    delete:
+      tags: [Auth]
+      summary: Soft-delete the current user
+      responses:
+        '204':
+          description: User marked deleted
+
+  /dashboard/summary:
+    get:
+      tags: [Dashboard]
+      summary: Current family counts and readiness headline
+      responses:
+        '200':
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /dashboard/readiness-score:
+    get:
+      tags: [Dashboard]
+      summary: Stored readiness score, or a live preview when none has been saved
+      responses:
+        '200':
+          description: Readiness score
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardReadinessScore'
+  /dashboard/upcoming-tasks:
+    get:
+      tags: [Dashboard]
+      summary: Open action findings and asset dates inside 90 days
+      responses:
+        '200':
+          description: Upcoming tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DashboardTask'
+  /dashboard/recent-documents:
+    get:
+      tags: [Dashboard]
+      summary: Five most recently uploaded documents
+      responses:
+        '200':
+          description: Recent documents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DashboardDocument'
+  /dashboard/legacy-roles:
+    get:
+      tags: [Dashboard]
+      summary: Beneficiaries from asset nominees and executors from family members
+      responses:
+        '200':
+          description: Nominee and executor lists for the current family
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyRoles'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /dashboard/legacy-status:
+    get:
+      tags: [Dashboard]
+      summary: Legacy status from readiness, release rules, nominees, executors, documents, and emergency contacts
+      responses:
+        '200':
+          description: Safeguards and the stored readiness score
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyStatus'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /dashboard/vault-metrics:
+    get:
+      tags: [Dashboard]
+      summary: Vault tile counts and values from documents and financial assets
+      responses:
+        '200':
+          description: One metric for each vault group. Counts include every active document and asset exactly once.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VaultMetric'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /dashboard/home-categories:
+    get:
+      tags: [Dashboard]
+      summary: Actionable home categories for the current family
+      responses:
+        '200':
+          description: Up to five priorities derived from members, documents, assets, and open actions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HomeCategory'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /dashboard/notifications:
+    get:
+      tags: [Dashboard]
+      summary: Latest notifications for the current user
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DashboardNotification'
+  /financial-assets:
+    get:
+      tags: [Assets]
+      summary: List financial assets for the current family
+      parameters:
+        - name: assetType
+          in: query
+          schema:
+            $ref: '#/components/schemas/AssetType'
+        - name: assetStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/AssetStatus'
+      responses:
+        '200':
+          description: Assets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FinancialAsset'
+    post:
+      tags: [Assets]
+      summary: Create a financial asset for the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinancialAssetCreate'
+      responses:
+        '201':
+          description: Asset created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAsset'
+  /financial-assets/{assetId}:
+    parameters:
+      - $ref: '#/components/parameters/assetId'
+    get:
+      tags: [Assets]
+      summary: Get a financial asset in the current family
+      responses:
+        '200':
+          description: Asset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAsset'
+    patch:
+      tags: [Assets]
+      summary: Update a financial asset in the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinancialAssetUpdate'
+      responses:
+        '200':
+          description: Updated asset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAsset'
+    delete:
+      tags: [Assets]
+      summary: Soft-delete a financial asset in the current family
+      responses:
+        '204':
+          description: Asset marked deleted
+  /instructions:
+    get:
+      tags: [Instructions]
+      summary: List instructions for the current family
+      parameters:
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/InstructionCategory'
+      responses:
+        '200':
+          description: Instructions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FamilyInstruction'
+    post:
+      tags: [Instructions]
+      summary: Create an instruction for the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyInstructionCreate'
+      responses:
+        '201':
+          description: Instruction created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInstruction'
+  /instructions/{instructionId}:
+    parameters:
+      - $ref: '#/components/parameters/instructionId'
+    get:
+      tags: [Instructions]
+      summary: Get an instruction in the current family
+      responses:
+        '200':
+          description: Instruction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInstruction'
+    patch:
+      tags: [Instructions]
+      summary: Update an instruction in the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyInstructionUpdate'
+      responses:
+        '200':
+          description: Updated instruction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInstruction'
+    delete:
+      tags: [Instructions]
+      summary: Soft-delete an instruction in the current family
+      responses:
+        '204':
+          description: Instruction marked deleted
+  /legacy-release-rules:
+    get:
+      tags: [Legacy]
+      summary: List legacy release rules for the current family
+      description: A family has at most one rule.
+      responses:
+        '200':
+          description: Release rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LegacyReleaseRule'
+    post:
+      tags: [Legacy]
+      summary: Create the current family's legacy release rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegacyReleaseRuleWrite'
+      responses:
+        '201':
+          description: Release rule created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyReleaseRule'
+        '409':
+          description: The family already has a release rule
+  /legacy-release-rules/{ruleId}:
+    parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [Legacy]
+      summary: Update a legacy release rule in the current family
+      description: Any subset of the write fields is accepted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegacyReleaseRuleWrite'
+      responses:
+        '200':
+          description: Updated release rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyReleaseRule'
+    delete:
+      tags: [Legacy]
+      summary: Delete a legacy release rule in the current family
+      responses:
+        '204':
+          description: Release rule deleted
+  /readiness-assessment:
+    get:
+      tags: [Readiness]
+      summary: Get the stored readiness assessment for the current family
+      responses:
+        '200':
+          description: Assessment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessAssessment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /readiness-assessment/calculate:
+    post:
+      tags: [Readiness]
+      summary: Recalculate readiness for the current family and append score history
+      responses:
+        '200':
+          description: Updated assessment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessAssessment'
+  /readiness-assessment/findings:
+    get:
+      tags: [Readiness]
+      summary: List readiness findings for the current family
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/FindingStatus'
+        - name: severity
+          in: query
+          schema:
+            $ref: '#/components/schemas/FindingSeverity'
+      responses:
+        '200':
+          description: Findings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReadinessFinding'
+    post:
+      tags: [Readiness]
+      summary: Create a readiness finding for the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadinessFindingCreate'
+      responses:
+        '201':
+          description: Finding created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessFinding'
+  /readiness-assessment/history:
+    get:
+      tags: [Readiness]
+      summary: List readiness score history for the current family
+      responses:
+        '200':
+          description: Score history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReadinessScoreHistory'
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications for the current user in the current family
+      parameters:
+        - name: isRead
+          in: query
+          schema:
+            type: boolean
+        - name: notificationType
+          in: query
+          schema:
+            $ref: '#/components/schemas/NotificationType'
+      responses:
+        '200':
+          description: Notifications, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+  /notifications/read-all:
+    patch:
+      tags: [Notifications]
+      summary: Mark every unread notification for the current user as read
+      responses:
+        '204':
+          description: Notifications marked read
+  /notifications/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [Notifications]
+      summary: Mark one notification as read
+      responses:
+        '200':
+          description: Notification marked read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /emergency-contacts:
+    get:
+      tags: [EmergencyContacts]
+      summary: List emergency contacts for the current family
+      responses:
+        '200':
+          description: Emergency contacts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EmergencyContact'
+    post:
+      tags: [EmergencyContacts]
+      summary: Add an emergency contact to the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyContactWrite'
+      responses:
+        '201':
+          description: Contact created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContact'
+  /emergency-contacts/{contactId}:
+    parameters:
+      - name: contactId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [EmergencyContacts]
+      summary: Update an emergency contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyContactWrite'
+      responses:
+        '200':
+          description: Contact updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContact'
+    delete:
+      tags: [EmergencyContacts]
+      summary: Archive an emergency contact
+      responses:
+        '204':
+          description: Contact archived
+  /financial-assets/{assetId}/nominees:
+    parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    get:
+      tags: [Assets]
+      summary: List nominees for an asset in the current family
+      responses:
+        '200':
+          description: Nominees
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssetNominee'
+    post:
+      tags: [Assets]
+      summary: Add a nominee to an asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetNomineeWrite'
+      responses:
+        '201':
+          description: Nominee created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetNominee'
+  /financial-assets/{assetId}/nominees/{nomineeId}:
+    parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+      - name: nomineeId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [Assets]
+      summary: Update an asset nominee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetNomineeWrite'
+      responses:
+        '200':
+          description: Nominee updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetNominee'
+    delete:
+      tags: [Assets]
+      summary: Remove an asset nominee
+      responses:
+        '204':
+          description: Nominee removed
+  /confidential-instructions:
+    get:
+      tags: [Instructions]
+      summary: List confidential instructions for the current family
+      responses:
+        '200':
+          description: Confidential instructions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConfidentialInstruction'
+    post:
+      tags: [Instructions]
+      summary: Create a confidential instruction
+      requestBody:
+        required: true
+        content:
+          application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstructionCreate'
+      responses:
+        '201':
+          description: Instruction created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstruction'
+  /confidential-instructions/{instructionId}:
+    parameters:
+      - name: instructionId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    get:
+      tags: [Instructions]
+      summary: Read a confidential instruction
+      responses:
+        '200':
+          description: Instruction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstruction'
+    patch:
+      tags: [Instructions]
+      summary: Update a confidential instruction
+      requestBody:
+        required: true
+        content:
+          application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstructionUpdate'
+      responses:
+        '200':
+          description: Instruction updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstruction'
+    delete:
+      tags: [Instructions]
+      summary: Archive a confidential instruction
+      responses:
+        '204':
+          description: Instruction archived
+  /confidential-instructions/{instructionId}/release:
+    parameters:
+      - name: instructionId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Instructions]
+      summary: Release a confidential instruction
+      responses:
+        '200':
+          description: Instruction released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstruction'
+  /confidential-instructions/{instructionId}/audit:
+    parameters:
+      - name: instructionId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    get:
+      tags: [Instructions]
+      summary: List the audit trail for a confidential instruction
+      responses:
+        '200':
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConfidentialInstructionAudit'
+  /ai/ask:
+    post:
+      tags: [AI]
+      summary: Ask the family assistant about the current family vault
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                topic:
+                  type: string
+      responses:
+        '200':
+          description: Assistant answer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AskResponse'
+  /families/current/check-in:
+    post:
+      tags: [Families]
+      summary: Record that the current family checked in
+      responses:
+        '200':
+          description: Family after check-in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Family'
+  /families/invitations/accept:
+    post:
+      tags: [Families]
+      summary: Join a family with an invitation token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Membership created or already present
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  familyId:
+                    $ref: '#/components/schemas/Uuid'
+                  role:
+                    type: string
+  /readiness-assessment/findings/{findingId}:
+    parameters:
+      - name: findingId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [Readiness]
+      summary: Update a readiness finding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadinessFindingUpdate'
+      responses:
+        '200':
+          description: Finding updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessFinding'
+    delete:
+      tags: [Readiness]
+      summary: Remove a readiness finding
+      responses:
+        '204':
+          description: Finding removed
+  /readiness-assessment/findings/{findingId}/resolve:
+    parameters:
+      - name: findingId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Readiness]
+      summary: Resolve a readiness finding
+      responses:
+        '200':
+          description: Finding resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessFinding'
+  /readiness-assessment/onboarding:
+    get:
+      tags: [Readiness]
+      summary: Read onboarding progress for the current family
+      responses:
+        '200':
+          description: Onboarding progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingProgress'
+    put:
+      tags: [Readiness]
+      summary: Save onboarding progress for the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [completedPercentage]
+              properties:
+                completedPercentage:
+                  type: integer
+      responses:
+        '200':
+          description: Onboarding progress saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingProgress'
+  /documents:
+    get:
+      tags: [Documents]
+      summary: List documents for the current family
+      parameters:
+        - name: documentType
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentCategory'
+      responses:
+        '200':
+          description: Documents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Document'
+    post:
+      tags: [Documents]
+      summary: Create document metadata for the current family
+      description: Omit `storageUrl` until `POST /documents/{documentId}/upload` stores the file.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentCreate'
+      responses:
+        '201':
+          description: Document created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+  /documents/{documentId}:
+    parameters:
+      - $ref: '#/components/parameters/documentId'
+    get:
+      tags: [Documents]
+      summary: Get a document in the current family
+      responses:
+        '200':
+          description: Document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+    patch:
+      tags: [Documents]
+      summary: Update a document in the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentUpdate'
+      responses:
+        '200':
+          description: Updated document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+    delete:
+      tags: [Documents]
+      summary: Soft-delete a document in the current family
+      responses:
+        '204':
+          description: Document marked deleted
+  /documents/{documentId}/upload:
+    parameters:
+      - $ref: '#/components/parameters/documentId'
+    post:
+      tags: [Documents]
+      summary: Upload the file for a document
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Document with stored file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '400':
+          description: Missing file or file larger than 15 MB
+  /documents/{documentId}/download:
+    parameters:
+      - $ref: '#/components/parameters/documentId'
+    get:
+      tags: [Documents]
+      summary: Download a stored file or redirect to an external URL
+      responses:
+        '200':
+          description: File bytes
+        '302':
+          description: Redirect to an external storage URL
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /families:
+    get:
+      tags: [Families]
+      summary: List families for the current user
+      responses:
+        '200':
+          description: Families
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Family'
+    post:
+      tags: [Families]
+      summary: Create a family and an owner membership
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyCreate'
+      responses:
+        '201':
+          description: Family created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Family'
+  /families/current:
+    get:
+      tags: [Families]
+      summary: Get the current user's family
+      description: The earliest owner membership wins. Other memberships are used when the user owns none.
+      responses:
+        '200':
+          description: Current family
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Family'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Families]
+      summary: Update the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyUpdate'
+      responses:
+        '200':
+          description: Updated family
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Family'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /families/members:
+    get:
+      tags: [Family Members]
+      summary: List members of the current family
+      responses:
+        '200':
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FamilyMember'
+    post:
+      tags: [Family Members]
+      summary: Add a member to the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyMemberCreate'
+      responses:
+        '201':
+          description: Member created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMember'
+  /families/members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/memberId'
+    patch:
+      tags: [Family Members]
+      summary: Update a member of the current family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyMemberUpdate'
+      responses:
+        '200':
+          description: Updated member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMember'
+    delete:
+      tags: [Family Members]
+      summary: Soft-delete a member of the current family
+      responses:
+        '204':
+          description: Member marked deleted
+  /families/members/{memberId}/restore:
+    post:
+      tags: [Family Members]
+      summary: Restore an archived member of the current family
+      parameters:
+        - $ref: '#/components/parameters/memberId'
+      responses:
+        '200':
+          description: Member restored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMember'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /families/invitations:
+    get:
+      tags: [Families]
+      summary: List active invitations for the current family
+      responses:
+        '200':
+          description: Invitations that have not expired
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FamilyInvitation'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Families]
+      summary: Create a 7-day invitation link for the current family
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  $ref: '#/components/schemas/FamilyRole'
+      responses:
+        '201':
+          description: Invitation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInvitation'
+  /families/{familyId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Families]
+      summary: Get a family
+      responses:
+        '200':
+          description: Family
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Family'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Families]
+      summary: Update a family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyUpdate'
+      responses:
+        '200':
+          description: Updated family
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Family'
+  /families/{familyId}/check-in:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    post:
+      tags: [Families]
+      summary: Record a legacy check-in
+      description: Sets `last_check_in_at` to the current time.
+      responses:
+        '200':
+          description: Check-in recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Family'
+  /families/{familyId}/memberships:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Families]
+      summary: List memberships
+      responses:
+        '200':
+          description: Memberships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FamilyMembership'
+    post:
+      tags: [Families]
+      summary: Add a user to the family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MembershipCreate'
+      responses:
+        '201':
+          description: Membership created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMembership'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /families/{familyId}/memberships/{membershipId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/membershipId'
+    patch:
+      tags: [Families]
+      summary: Change a membership role
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  $ref: '#/components/schemas/FamilyRole'
+      responses:
+        '200':
+          description: Updated membership
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMembership'
+    delete:
+      tags: [Families]
+      summary: Remove a membership
+      responses:
+        '204':
+          description: Membership removed
+
+  /families/{familyId}/members:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Family Members]
+      summary: List family members
+      parameters:
+        - $ref: '#/components/parameters/includeDeleted'
+      responses:
+        '200':
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FamilyMember'
+    post:
+      tags: [Family Members]
+      summary: Add a family member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyMemberCreate'
+      responses:
+        '201':
+          description: Member created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMember'
+  /families/{familyId}/members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/memberId'
+    get:
+      tags: [Family Members]
+      summary: Get a family member
+      responses:
+        '200':
+          description: Member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMember'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Family Members]
+      summary: Update a family member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyMemberUpdate'
+      responses:
+        '200':
+          description: Updated member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyMember'
+    delete:
+      tags: [Family Members]
+      summary: Soft-delete a family member
+      responses:
+        '204':
+          description: Member marked deleted
+  /families/{familyId}/emergency-contacts:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Family Members]
+      summary: List emergency contacts
+      parameters:
+        - $ref: '#/components/parameters/includeDeleted'
+      responses:
+        '200':
+          description: Emergency contacts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EmergencyContact'
+    post:
+      tags: [Family Members]
+      summary: Add an emergency contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyContactWrite'
+      responses:
+        '201':
+          description: Contact created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContact'
+  /families/{familyId}/emergency-contacts/{contactId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - name: contactId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [Family Members]
+      summary: Update an emergency contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyContactWrite'
+      responses:
+        '200':
+          description: Updated contact
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmergencyContact'
+    delete:
+      tags: [Family Members]
+      summary: Soft-delete an emergency contact
+      responses:
+        '204':
+          description: Contact marked deleted
+
+  /families/{familyId}/assets:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Assets]
+      summary: List financial assets
+      parameters:
+        - $ref: '#/components/parameters/includeDeleted'
+        - name: assetType
+          in: query
+          schema:
+            $ref: '#/components/schemas/AssetType'
+        - name: assetStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/AssetStatus'
+      responses:
+        '200':
+          description: Assets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FinancialAsset'
+    post:
+      tags: [Assets]
+      summary: Create a financial asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinancialAssetCreate'
+      responses:
+        '201':
+          description: Asset created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAsset'
+  /families/{familyId}/assets/{assetId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/assetId'
+    get:
+      tags: [Assets]
+      summary: Get a financial asset
+      responses:
+        '200':
+          description: Asset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAsset'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Assets]
+      summary: Update a financial asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinancialAssetUpdate'
+      responses:
+        '200':
+          description: Updated asset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinancialAsset'
+    delete:
+      tags: [Assets]
+      summary: Soft-delete a financial asset
+      responses:
+        '204':
+          description: Asset marked deleted
+  /families/{familyId}/assets/{assetId}/nominees:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/assetId'
+    get:
+      tags: [Assets]
+      summary: List nominees for an asset
+      responses:
+        '200':
+          description: Nominees
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AssetNominee'
+    post:
+      tags: [Assets]
+      summary: Add a nominee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetNomineeWrite'
+      responses:
+        '201':
+          description: Nominee created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetNominee'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /families/{familyId}/assets/{assetId}/nominees/{nomineeId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/assetId'
+      - name: nomineeId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [Assets]
+      summary: Update a nominee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetNomineeWrite'
+      responses:
+        '200':
+          description: Updated nominee
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetNominee'
+    delete:
+      tags: [Assets]
+      summary: Remove a nominee
+      responses:
+        '204':
+          description: Nominee removed
+  
+
+  /families/{familyId}/documents:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Documents]
+      summary: List documents
+      parameters:
+        - $ref: '#/components/parameters/includeDeleted'
+        - name: documentType
+          in: query
+          schema:
+            $ref: '#/components/schemas/DocumentCategory'
+      responses:
+        '200':
+          description: Documents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Document'
+    post:
+      tags: [Documents]
+      summary: Upload a document
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DocumentUpload'
+      responses:
+        '201':
+          description: Document stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+  /families/{familyId}/documents/{documentId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/documentId'
+    get:
+      tags: [Documents]
+      summary: Get document metadata
+      responses:
+        '200':
+          description: Document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Documents]
+      summary: Update document metadata
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentUpdate'
+      responses:
+        '200':
+          description: Updated document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+    delete:
+      tags: [Documents]
+      summary: Soft-delete a document
+      responses:
+        '204':
+          description: Document marked deleted
+  /families/{familyId}/documents/{documentId}/content:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/documentId'
+    get:
+      tags: [Documents]
+      summary: Download document content
+      responses:
+        '200':
+          description: File bytes
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+
+  /families/{familyId}/instructions:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Instructions]
+      summary: List family instructions
+      parameters:
+        - $ref: '#/components/parameters/includeDeleted'
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/InstructionCategory'
+      responses:
+        '200':
+          description: Instructions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FamilyInstruction'
+    post:
+      tags: [Instructions]
+      summary: Create a family instruction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyInstructionCreate'
+      responses:
+        '201':
+          description: Instruction created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInstruction'
+  /families/{familyId}/instructions/{instructionId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/instructionId'
+    get:
+      tags: [Instructions]
+      summary: Get a family instruction
+      responses:
+        '200':
+          description: Instruction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInstruction'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Instructions]
+      summary: Update a family instruction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FamilyInstructionUpdate'
+      responses:
+        '200':
+          description: Updated instruction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyInstruction'
+    delete:
+      tags: [Instructions]
+      summary: Soft-delete a family instruction
+      responses:
+        '204':
+          description: Instruction marked deleted
+  /families/{familyId}/confidential-instructions:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Instructions]
+      summary: List confidential instructions visible to the caller
+      parameters:
+        - $ref: '#/components/parameters/includeDeleted'
+      responses:
+        '200':
+          description: Confidential instructions. Unreleased instruction text is omitted unless the caller created it.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConfidentialInstruction'
+    post:
+      tags: [Instructions]
+      summary: Seal a confidential instruction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfidentialInstructionCreate'
+      responses:
+        '201':
+          description: Instruction sealed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstruction'
+  /families/{familyId}/confidential-instructions/{instructionId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/instructionId'
+    get:
+      tags: [Instructions]
+      summary: Get a confidential instruction
+      description: Writes a VIEWED audit row when instruction text is returned.
+      responses:
+        '200':
+          description: Instruction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstruction'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Instructions]
+      summary: Update a confidential instruction
+      description: Writes an UPDATED audit row.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfidentialInstructionUpdate'
+      responses:
+        '200':
+          description: Updated instruction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstruction'
+    delete:
+      tags: [Instructions]
+      summary: Soft-delete a confidential instruction
+      description: Writes a DELETED audit row.
+      responses:
+        '204':
+          description: Instruction marked deleted
+  /families/{familyId}/confidential-instructions/{instructionId}/release:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/instructionId'
+    post:
+      tags: [Instructions]
+      summary: Release a confidential instruction
+      description: Sets `isReleased` and `releasedAt`, and writes a RELEASED audit row.
+      responses:
+        '200':
+          description: Instruction released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfidentialInstruction'
+  /families/{familyId}/confidential-instructions/{instructionId}/audit:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - $ref: '#/components/parameters/instructionId'
+    get:
+      tags: [Instructions]
+      summary: List confidential instruction audit events
+      responses:
+        '200':
+          description: Audit events, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConfidentialInstructionAudit'
+
+  /families/{familyId}/readiness:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Readiness]
+      summary: Get the current readiness assessment
+      responses:
+        '200':
+          description: Assessment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessAssessment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /families/{familyId}/readiness/calculate:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    post:
+      tags: [Readiness]
+      summary: Recalculate readiness and append score history
+      responses:
+        '200':
+          description: Updated assessment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessAssessment'
+  /families/{familyId}/readiness/history:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Readiness]
+      summary: List readiness score history
+      responses:
+        '200':
+          description: Score history, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReadinessScoreHistory'
+  /families/{familyId}/readiness/findings:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Readiness]
+      summary: List readiness findings
+      parameters:
+        - $ref: '#/components/parameters/includeDeleted'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/FindingStatus'
+        - name: severity
+          in: query
+          schema:
+            $ref: '#/components/schemas/FindingSeverity'
+      responses:
+        '200':
+          description: Findings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReadinessFinding'
+    post:
+      tags: [Readiness]
+      summary: Create a readiness finding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadinessFindingCreate'
+      responses:
+        '201':
+          description: Finding created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessFinding'
+  /families/{familyId}/readiness/findings/{findingId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - name: findingId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [Readiness]
+      summary: Update a readiness finding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadinessFindingUpdate'
+      responses:
+        '200':
+          description: Updated finding
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessFinding'
+    delete:
+      tags: [Readiness]
+      summary: Soft-delete a readiness finding
+      responses:
+        '204':
+          description: Finding marked deleted
+  /families/{familyId}/readiness/findings/{findingId}/resolve:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - name: findingId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Readiness]
+      summary: Resolve a finding
+      description: Sets status to RESOLVED and `resolvedAt` to the current time.
+      responses:
+        '200':
+          description: Finding resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessFinding'
+  /families/{familyId}/onboarding:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Readiness]
+      summary: Get onboarding progress
+      responses:
+        '200':
+          description: Onboarding progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingProgress'
+    put:
+      tags: [Readiness]
+      summary: Set onboarding progress
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [completedPercentage]
+              properties:
+                completedPercentage:
+                  type: number
+                  format: decimal
+                  minimum: 0
+                  maximum: 100
+      responses:
+        '200':
+          description: Progress saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingProgress'
+
+  /families/{familyId}/notifications:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Notifications]
+      summary: List notifications for the current user in this family
+      parameters:
+        - $ref: '#/components/parameters/includeDeleted'
+        - name: isRead
+          in: query
+          schema:
+            type: boolean
+        - name: notificationType
+          in: query
+          schema:
+            $ref: '#/components/schemas/NotificationType'
+      responses:
+        '200':
+          description: Notifications, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+    post:
+      tags: [Notifications]
+      summary: Create a notification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationCreate'
+      responses:
+        '201':
+          description: Notification created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+  /families/{familyId}/notifications/{notificationId}:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+      - name: notificationId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    patch:
+      tags: [Notifications]
+      summary: Update read state
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isRead]
+              properties:
+                isRead:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated notification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+    delete:
+      tags: [Notifications]
+      summary: Soft-delete a notification
+      responses:
+        '204':
+          description: Notification marked deleted
+  /families/{familyId}/notifications/read:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    post:
+      tags: [Notifications]
+      summary: Mark all of the caller's notifications in this family as read
+      responses:
+        '204':
+          description: Notifications marked read
+
+  /families/{familyId}/legacy/release-rule:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    get:
+      tags: [Legacy]
+      summary: Get the family's legacy release rule
+      responses:
+        '200':
+          description: Release rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyReleaseRule'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Legacy]
+      summary: Create or replace the family's legacy release rule
+      description: One rule per family (`uq_legacy_release_rules_family`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegacyReleaseRuleWrite'
+      responses:
+        '200':
+          description: Release rule saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyReleaseRule'
+
+  /families/{familyId}/ai/ask:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+    post:
+      tags: [AI]
+      summary: Ask Family OS about records the caller can access
+      description: |
+        Reads family members, assets, documents, instructions, readiness, and legacy rules.
+        Does not persist the question or the answer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AskRequest'
+      responses:
+        '200':
+          description: Answer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AskResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    familyId:
+      name: familyId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    memberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    membershipId:
+      name: membershipId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    assetId:
+      name: assetId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    documentId:
+      name: documentId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    instructionId:
+      name: instructionId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    includeDeleted:
+      name: includeDeleted
+      in: query
+      schema:
+        type: boolean
+        default: false
+  responses:
+    Forbidden:
+      description: Owner or admin access is required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Unique constraint conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+    Error:
+      type: object
+      required: [status, title]
+      properties:
+        status:
+          type: integer
+        title:
+          type: string
+        detail:
+          type: string
+    User:
+      type: object
+      required: [id, fullName, isDeleted, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        email:
+          type: string
+          format: email
+          nullable: true
+          maxLength: 255
+        mobile:
+          type: string
+          nullable: true
+          maxLength: 20
+        fullName:
+          type: string
+          maxLength: 200
+        isDeleted:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    UserUpdate:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          nullable: true
+          maxLength: 255
+        mobile:
+          type: string
+          nullable: true
+          maxLength: 20
+        fullName:
+          type: string
+          maxLength: 200
+    RegisterRequest:
+      type: object
+      required: [fullName, password]
+      properties:
+        email:
+          type: string
+          format: email
+          nullable: true
+        mobile:
+          type: string
+          nullable: true
+        fullName:
+          type: string
+          maxLength: 200
+        password:
+          type: string
+          format: password
+          minLength: 8
+    LoginRequest:
+      type: object
+      required: [password]
+      properties:
+        email:
+          type: string
+          format: email
+        mobile:
+          type: string
+        password:
+          type: string
+          format: password
+    AuthResponse:
+      type: object
+      required: [accessToken, refreshToken, user]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    FamilyRole:
+      type: string
+      enum: [OWNER, ADMIN, MEMBER, VIEWER]
+    RelationshipType:
+      type: string
+      enum: [SELF, SPOUSE, CHILD, PARENT, SIBLING, OTHER]
+    AssetType:
+      type: string
+      enum: [BANK_ACCOUNT, INVESTMENT, INSURANCE, LOAN, PROPERTY, GOLD, DOCUMENT, EMERGENCY_INFO, OTHER]
+    AssetStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE, EXPIRED]
+    DocumentCategory:
+      type: string
+      enum: [INSURANCE, PROPERTY, IDENTITY, BANKING, LEGAL, VEHICLE, MEDICAL, EDUCATION, OTHER]
+    InstructionCategory:
+      type: string
+      enum: [EMERGENCY, BANKING, INVESTMENTS, INSURANCE, PROPERTY, LEGAL, FAMILY, LEGACY, OTHER]
+    ConfidentialityLevel:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, CRITICAL]
+    ReleaseTriggerType:
+      type: string
+      enum: [MANUAL, INACTIVITY, DEATH_VERIFIED, DUAL_APPROVAL, EMERGENCY]
+    AccessScopeType:
+      type: string
+      enum: [SPECIFIC_MEMBER, EXECUTORS, BENEFICIARIES, ALL_ADULTS, FAMILY]
+    ConfidentialInstructionAction:
+      type: string
+      enum: [CREATED, UPDATED, VIEWED, RELEASED, DELETED]
+    ReleaseRuleStatus:
+      type: string
+      enum: [ACTIVE, PAUSED, DISABLED]
+    FindingSeverity:
+      type: string
+      enum: [HIGH, MEDIUM, LOW]
+    FindingStatus:
+      type: string
+      enum: [OPEN, RESOLVED]
+    FindingCategory:
+      type: string
+      enum: [VISIBILITY, ACCESS, DOCUMENTATION, CONTINUITY, EMERGENCY, INSURANCE, NOMINEE, OTHER]
+    NotificationType:
+      type: string
+      enum: [READINESS, RENEWAL, DOCUMENT, EMERGENCY, ACCESS, SYSTEM]
+    Family:
+      type: object
+      required: [id, familyName, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyName:
+          type: string
+          maxLength: 200
+        lastCheckInAt:
+          type: string
+          format: date-time
+          nullable: true
+        inactivityThresholdDays:
+          type: integer
+          minimum: 1
+          default: 180
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    LegacyRoles:
+      type: object
+      required: [beneficiaries, executors]
+      properties:
+        beneficiaries:
+          type: array
+          items:
+            type: object
+            required: [id, name, assetName]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              relationship:
+                type: string
+                nullable: true
+              assetName:
+                type: string
+              percentageShare:
+                type: number
+                nullable: true
+        executors:
+          type: array
+          items:
+            type: object
+            required: [id, fullName, relationship, isVerified]
+            properties:
+              id:
+                type: string
+              fullName:
+                type: string
+              relationship:
+                type: string
+              isVerified:
+                type: boolean
+    LegacyStatus:
+      type: object
+      required: [armed, safeguards]
+      properties:
+        score:
+          type: number
+          nullable: true
+        armed:
+          type: boolean
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        safeguards:
+          type: array
+          items:
+            type: object
+            required: [id, label, met]
+            properties:
+              id:
+                type: string
+              label:
+                type: string
+              met:
+                type: boolean
+    VaultMetric:
+      type: object
+      required: [id, title, count, assetCount, documentCount, attentionCount]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        count:
+          type: integer
+        assetCount:
+          type: integer
+        documentCount:
+          type: integer
+        totalValue:
+          type: number
+          nullable: true
+        attentionCount:
+          type: integer
+    HomeCategory:
+      type: object
+      required: [id, kind, title, detail, severity, badges, route]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [guardian, emergency, expiry, insurance, document, nominee, executor, task, update]
+        title:
+          type: string
+        detail:
+          type: string
+        severity:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+        badges:
+          type: array
+          items:
+            type: string
+        route:
+          type: string
+          nullable: true
+    DashboardSummary:
+      type: object
+      required: [family, memberCount, pendingActions, unreadNotifications, documentCount]
+      properties:
+        family:
+          $ref: '#/components/schemas/Family'
+        memberCount:
+          type: integer
+        overallScore:
+          type: number
+          nullable: true
+        pendingActions:
+          type: integer
+        unreadNotifications:
+          type: integer
+        documentCount:
+          type: integer
+    DashboardReadinessScore:
+      type: object
+      properties:
+        overallScore:
+          type: number
+          nullable: true
+        visibilityScore:
+          type: number
+          nullable: true
+        familyAccessScore:
+          type: number
+          nullable: true
+        documentationScore:
+          type: number
+          nullable: true
+        continuityScore:
+          type: number
+          nullable: true
+        financialHygieneScore:
+          type: number
+          nullable: true
+        calculatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    DashboardTask:
+      type: object
+      required: [id, source, title, detail, severity]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        source:
+          type: string
+          enum: [finding, asset]
+        title:
+          type: string
+        detail:
+          type: string
+        dueDate:
+          type: string
+          format: date
+          nullable: true
+        severity:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+    DashboardDocument:
+      type: object
+      required: [id, fileName, isSharedWithFamily]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        fileName:
+          type: string
+        documentType:
+          type: string
+          nullable: true
+        uploadedAt:
+          type: string
+          format: date-time
+          nullable: true
+        expiryDate:
+          type: string
+          format: date
+          nullable: true
+        isSharedWithFamily:
+          type: boolean
+    DashboardNotification:
+      type: object
+      required: [id, notificationType, title, message, isRead]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        notificationType:
+          type: string
+        title:
+          type: string
+        message:
+          type: string
+        isRead:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+    FamilyCreate:
+      type: object
+      required: [familyName]
+      properties:
+        familyName:
+          type: string
+          maxLength: 200
+        inactivityThresholdDays:
+          type: integer
+          minimum: 1
+          default: 180
+    FamilyUpdate:
+      type: object
+      properties:
+        familyName:
+          type: string
+          maxLength: 200
+        inactivityThresholdDays:
+          type: integer
+          minimum: 1
+    FamilyInvitation:
+      type: object
+      required: [id, familyId, role, expiresAt, createdAt, joinUrl]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        role:
+          $ref: '#/components/schemas/FamilyRole'
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        joinUrl:
+          type: string
+    FamilyMembership:
+      type: object
+      required: [id, familyId, userId, role]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        userId:
+          $ref: '#/components/schemas/Uuid'
+        role:
+          $ref: '#/components/schemas/FamilyRole'
+        joinedAt:
+          type: string
+          format: date-time
+          nullable: true
+    MembershipCreate:
+      type: object
+      required: [userId, role]
+      properties:
+        userId:
+          $ref: '#/components/schemas/Uuid'
+        role:
+          $ref: '#/components/schemas/FamilyRole'
+    FamilyMember:
+      type: object
+      required: [id, familyId, fullName, relationship, accessLevel, isDeleted, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        userId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        fullName:
+          type: string
+          maxLength: 200
+        nickname:
+          type: string
+          nullable: true
+          maxLength: 100
+        mobile:
+          type: string
+          nullable: true
+          maxLength: 20
+        email:
+          type: string
+          format: email
+          nullable: true
+        relationship:
+          $ref: '#/components/schemas/RelationshipType'
+        dateOfBirth:
+          type: string
+          format: date
+          nullable: true
+        photoUrl:
+          type: string
+          nullable: true
+        isPrimaryFinancialManager:
+          type: boolean
+        isExecutor:
+          type: boolean
+        isGuardian:
+          type: boolean
+        isEmergencyContact:
+          type: boolean
+        accessLevel:
+          type: integer
+          minimum: 0
+          maximum: 4
+          description: 0 No Access, 1 Read, 2 Contribute, 3 Manage, 4 Full Control
+        isVerified:
+          type: boolean
+        profileCompletionPct:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        lastReviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        isDeleted:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    FamilyMemberCreate:
+      type: object
+      required: [fullName, relationship]
+      properties:
+        userId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        fullName:
+          type: string
+          maxLength: 200
+        nickname:
+          type: string
+          nullable: true
+        mobile:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+          nullable: true
+        relationship:
+          $ref: '#/components/schemas/RelationshipType'
+        dateOfBirth:
+          type: string
+          format: date
+          nullable: true
+        photoUrl:
+          type: string
+          nullable: true
+        isPrimaryFinancialManager:
+          type: boolean
+          default: false
+        isExecutor:
+          type: boolean
+          default: false
+        isGuardian:
+          type: boolean
+          default: false
+        isEmergencyContact:
+          type: boolean
+          default: false
+        accessLevel:
+          type: integer
+          minimum: 0
+          maximum: 4
+          default: 0
+    FamilyMemberUpdate:
+      type: object
+      properties:
+        userId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        fullName:
+          type: string
+          maxLength: 200
+        nickname:
+          type: string
+          nullable: true
+        mobile:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+          nullable: true
+        relationship:
+          $ref: '#/components/schemas/RelationshipType'
+        dateOfBirth:
+          type: string
+          format: date
+          nullable: true
+        photoUrl:
+          type: string
+          nullable: true
+        isPrimaryFinancialManager:
+          type: boolean
+        isExecutor:
+          type: boolean
+        isGuardian:
+          type: boolean
+        isEmergencyContact:
+          type: boolean
+        accessLevel:
+          type: integer
+          minimum: 0
+          maximum: 4
+        isVerified:
+          type: boolean
+        profileCompletionPct:
+          type: number
+          minimum: 0
+          maximum: 100
+        lastReviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+    EmergencyContact:
+      type: object
+      required: [id, familyId]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        familyMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        contactName:
+          type: string
+          nullable: true
+          maxLength: 200
+        phone:
+          type: string
+          nullable: true
+          maxLength: 20
+        email:
+          type: string
+          format: email
+          nullable: true
+        priorityOrder:
+          type: integer
+          minimum: 1
+          nullable: true
+        isExternal:
+          type: boolean
+        isDeleted:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    EmergencyContactWrite:
+      type: object
+      properties:
+        familyMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        contactName:
+          type: string
+          nullable: true
+          maxLength: 200
+        phone:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+          nullable: true
+        priorityOrder:
+          type: integer
+          minimum: 1
+          nullable: true
+        isExternal:
+          type: boolean
+    FinancialAsset:
+      type: object
+      required: [id, familyId, assetType, assetName]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        ownerMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        assetType:
+          $ref: '#/components/schemas/AssetType'
+        assetName:
+          type: string
+          maxLength: 255
+        institutionName:
+          type: string
+          nullable: true
+          maxLength: 255
+        assetStatus:
+          $ref: '#/components/schemas/AssetStatus'
+        estimatedValue:
+          type: number
+          format: decimal
+          minimum: 0
+          nullable: true
+        maturityDate:
+          type: string
+          format: date
+          nullable: true
+        renewalDate:
+          type: string
+          format: date
+          nullable: true
+        documentAvailable:
+          type: boolean
+        familyAccessible:
+          type: boolean
+        notes:
+          type: string
+          nullable: true
+        lastReviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        isDeleted:
+          type: boolean
+        isCritical:
+          type: boolean
+        completenessPercentage:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    FinancialAssetCreate:
+      type: object
+      required: [assetType, assetName]
+      properties:
+        ownerMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        assetType:
+          $ref: '#/components/schemas/AssetType'
+        assetName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        institutionName:
+          type: string
+          nullable: true
+        assetStatus:
+          $ref: '#/components/schemas/AssetStatus'
+        estimatedValue:
+          type: number
+          minimum: 0
+          nullable: true
+        maturityDate:
+          type: string
+          format: date
+          nullable: true
+        renewalDate:
+          type: string
+          format: date
+          nullable: true
+        documentAvailable:
+          type: boolean
+        familyAccessible:
+          type: boolean
+        notes:
+          type: string
+          nullable: true
+        isCritical:
+          type: boolean
+    FinancialAssetUpdate:
+      type: object
+      properties:
+        ownerMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        assetType:
+          $ref: '#/components/schemas/AssetType'
+        assetName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        institutionName:
+          type: string
+          nullable: true
+        assetStatus:
+          $ref: '#/components/schemas/AssetStatus'
+        estimatedValue:
+          type: number
+          minimum: 0
+          nullable: true
+        maturityDate:
+          type: string
+          format: date
+          nullable: true
+        renewalDate:
+          type: string
+          format: date
+          nullable: true
+        documentAvailable:
+          type: boolean
+        familyAccessible:
+          type: boolean
+        notes:
+          type: string
+          nullable: true
+        lastReviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        isCritical:
+          type: boolean
+        completenessPercentage:
+          type: number
+          minimum: 0
+          maximum: 100
+    AssetNominee:
+      type: object
+      required: [id, assetId]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        assetId:
+          $ref: '#/components/schemas/Uuid'
+        nomineeMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        nomineeName:
+          type: string
+          nullable: true
+          maxLength: 200
+        relationship:
+          $ref: '#/components/schemas/RelationshipType'
+          nullable: true
+        percentageShare:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    AssetNomineeWrite:
+      type: object
+      properties:
+        nomineeMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        nomineeName:
+          type: string
+          nullable: true
+        relationship:
+          $ref: '#/components/schemas/RelationshipType'
+          nullable: true
+        percentageShare:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+    Document:
+      type: object
+      required: [id, familyId, fileName, originalFileName, storageUrl]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        ownerMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        uploadedById:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        documentType:
+          $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        fileName:
+          type: string
+          maxLength: 500
+        originalFileName:
+          type: string
+          maxLength: 500
+        storageUrl:
+          type: string
+        mimeType:
+          type: string
+          nullable: true
+          maxLength: 100
+        fileSizeBytes:
+          type: integer
+          format: int64
+          nullable: true
+        expiryDate:
+          type: string
+          format: date
+          nullable: true
+        isSharedWithFamily:
+          type: boolean
+        isDeleted:
+          type: boolean
+        lastReviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        uploadedAt:
+          type: string
+          format: date-time
+          nullable: true
+    DocumentUpload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+        ownerMemberId:
+          $ref: '#/components/schemas/Uuid'
+        documentType:
+          $ref: '#/components/schemas/DocumentCategory'
+        expiryDate:
+          type: string
+          format: date
+        isSharedWithFamily:
+          type: boolean
+          default: false
+    DocumentCreate:
+      type: object
+      required: [fileName]
+      properties:
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 500
+        originalFileName:
+          type: string
+          maxLength: 500
+        storageUrl:
+          type: string
+          description: Optional for the current family. A pending value is stored until the file is uploaded.
+        mimeType:
+          type: string
+          nullable: true
+        fileSizeBytes:
+          type: integer
+          nullable: true
+        ownerMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        documentType:
+          $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        expiryDate:
+          type: string
+          format: date
+          nullable: true
+        isSharedWithFamily:
+          type: boolean
+    DocumentUpdate:
+      type: object
+      properties:
+        ownerMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        documentType:
+          $ref: '#/components/schemas/DocumentCategory'
+          nullable: true
+        expiryDate:
+          type: string
+          format: date
+          nullable: true
+        isSharedWithFamily:
+          type: boolean
+        lastReviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+    FamilyInstruction:
+      type: object
+      required: [id, familyId, createdById, category, title, instructionText]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        createdById:
+          $ref: '#/components/schemas/Uuid'
+        category:
+          $ref: '#/components/schemas/InstructionCategory'
+        title:
+          type: string
+          maxLength: 255
+        instructionText:
+          type: string
+        priorityOrder:
+          type: integer
+          minimum: 1
+        isActive:
+          type: boolean
+        isDeleted:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    FamilyInstructionCreate:
+      type: object
+      required: [category, title, instructionText]
+      properties:
+        category:
+          $ref: '#/components/schemas/InstructionCategory'
+        title:
+          type: string
+          maxLength: 255
+        instructionText:
+          type: string
+        priorityOrder:
+          type: integer
+          minimum: 1
+          default: 1
+        isActive:
+          type: boolean
+          default: true
+    FamilyInstructionUpdate:
+      type: object
+      properties:
+        category:
+          $ref: '#/components/schemas/InstructionCategory'
+        title:
+          type: string
+          maxLength: 255
+        instructionText:
+          type: string
+        priorityOrder:
+          type: integer
+          minimum: 1
+        isActive:
+          type: boolean
+    ConfidentialInstruction:
+      type: object
+      required: [id, familyId, createdByUserId, instructionTitle, instructionCategory, confidentialityLevel, releaseTrigger, accessScope, isActive, isReleased, isDeleted]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        createdByUserId:
+          $ref: '#/components/schemas/Uuid'
+        instructionTitle:
+          type: string
+          maxLength: 200
+        instructionCategory:
+          $ref: '#/components/schemas/InstructionCategory'
+        instructionText:
+          type: string
+          nullable: true
+          description: Null when the instruction is sealed and the caller is not allowed to read it.
+        confidentialityLevel:
+          $ref: '#/components/schemas/ConfidentialityLevel'
+        releaseTrigger:
+          $ref: '#/components/schemas/ReleaseTriggerType'
+        releaseAfterDays:
+          type: integer
+          minimum: 0
+          nullable: true
+        accessScope:
+          $ref: '#/components/schemas/AccessScopeType'
+        recipientMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        isActive:
+          type: boolean
+        isReleased:
+          type: boolean
+        isDeleted:
+          type: boolean
+        releasedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ConfidentialInstructionCreate:
+      type: object
+      required: [instructionTitle, instructionCategory, instructionText, releaseTrigger]
+      properties:
+        instructionTitle:
+          type: string
+          maxLength: 200
+        instructionCategory:
+          $ref: '#/components/schemas/InstructionCategory'
+        instructionText:
+          type: string
+        confidentialityLevel:
+          $ref: '#/components/schemas/ConfidentialityLevel'
+          default: HIGH
+        releaseTrigger:
+          $ref: '#/components/schemas/ReleaseTriggerType'
+        releaseAfterDays:
+          type: integer
+          minimum: 0
+          nullable: true
+        accessScope:
+          $ref: '#/components/schemas/AccessScopeType'
+          default: FAMILY
+        recipientMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+    ConfidentialInstructionUpdate:
+      type: object
+      properties:
+        instructionTitle:
+          type: string
+          maxLength: 200
+        instructionCategory:
+          $ref: '#/components/schemas/InstructionCategory'
+        instructionText:
+          type: string
+        confidentialityLevel:
+          $ref: '#/components/schemas/ConfidentialityLevel'
+        releaseTrigger:
+          $ref: '#/components/schemas/ReleaseTriggerType'
+        releaseAfterDays:
+          type: integer
+          minimum: 0
+          nullable: true
+        accessScope:
+          $ref: '#/components/schemas/AccessScopeType'
+        recipientMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        isActive:
+          type: boolean
+    ConfidentialInstructionAudit:
+      type: object
+      required: [id, instructionId, performedByUserId, actionType, actionTimestamp]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        instructionId:
+          $ref: '#/components/schemas/Uuid'
+        performedByUserId:
+          $ref: '#/components/schemas/Uuid'
+        performedForMemberId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        actionType:
+          $ref: '#/components/schemas/ConfidentialInstructionAction'
+        actionComments:
+          type: string
+          nullable: true
+        actionTimestamp:
+          type: string
+          format: date-time
+    ReadinessAssessment:
+      type: object
+      required: [id, familyId]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        overallScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+          nullable: true
+        visibilityScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+          nullable: true
+        familyAccessScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+          nullable: true
+        documentationScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+          nullable: true
+        continuityScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+          nullable: true
+        financialHygieneScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+          nullable: true
+        calculatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+    ReadinessScoreHistory:
+      type: object
+      required: [id, familyId, overallScore, visibilityScore, familyAccessScore, documentationScore, continuityScore, financialHygieneScore, calculatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        overallScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        visibilityScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        familyAccessScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        documentationScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        continuityScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        financialHygieneScore:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        calculatedAt:
+          type: string
+          format: date-time
+    ReadinessFinding:
+      type: object
+      required: [id, familyId, severity, status, category, title, finding]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        severity:
+          $ref: '#/components/schemas/FindingSeverity'
+        status:
+          $ref: '#/components/schemas/FindingStatus'
+        category:
+          $ref: '#/components/schemas/FindingCategory'
+        title:
+          type: string
+          maxLength: 255
+        finding:
+          type: string
+        recommendation:
+          type: string
+          nullable: true
+        relatedEntityType:
+          type: string
+          nullable: true
+          maxLength: 50
+        relatedEntityId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        isActionRequired:
+          type: boolean
+        isDeleted:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+    ReadinessFindingCreate:
+      type: object
+      required: [severity, category, title, finding]
+      properties:
+        severity:
+          $ref: '#/components/schemas/FindingSeverity'
+        category:
+          $ref: '#/components/schemas/FindingCategory'
+        title:
+          type: string
+          maxLength: 255
+        finding:
+          type: string
+        recommendation:
+          type: string
+          nullable: true
+        relatedEntityType:
+          type: string
+          nullable: true
+          maxLength: 50
+        relatedEntityId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        isActionRequired:
+          type: boolean
+          default: true
+    ReadinessFindingUpdate:
+      type: object
+      properties:
+        severity:
+          $ref: '#/components/schemas/FindingSeverity'
+        status:
+          $ref: '#/components/schemas/FindingStatus'
+        category:
+          $ref: '#/components/schemas/FindingCategory'
+        title:
+          type: string
+          maxLength: 255
+        finding:
+          type: string
+        recommendation:
+          type: string
+          nullable: true
+        relatedEntityType:
+          type: string
+          nullable: true
+        relatedEntityId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        isActionRequired:
+          type: boolean
+    OnboardingProgress:
+      type: object
+      required: [familyId, completedPercentage]
+      properties:
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        completedPercentage:
+          type: number
+          format: decimal
+          minimum: 0
+          maximum: 100
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    Notification:
+      type: object
+      required: [id, familyId, notificationType, title, message]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        userId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        notificationType:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+          maxLength: 255
+        message:
+          type: string
+        relatedEntityType:
+          type: string
+          nullable: true
+          maxLength: 50
+        relatedEntityId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        isRead:
+          type: boolean
+        isDeleted:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+    NotificationCreate:
+      type: object
+      required: [notificationType, title, message]
+      properties:
+        userId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+        notificationType:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+          maxLength: 255
+        message:
+          type: string
+        relatedEntityType:
+          type: string
+          nullable: true
+          maxLength: 50
+        relatedEntityId:
+          $ref: '#/components/schemas/Uuid'
+          nullable: true
+    LegacyReleaseRule:
+      type: object
+      required: [id, familyId, requiredApprovals, ownerReleaseEnabled, status, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        familyId:
+          $ref: '#/components/schemas/Uuid'
+        inactivityDays:
+          type: integer
+          minimum: 0
+          nullable: true
+        requiredApprovals:
+          type: integer
+          minimum: 0
+        ownerReleaseEnabled:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/ReleaseRuleStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    LegacyReleaseRuleWrite:
+      type: object
+      required: [requiredApprovals, ownerReleaseEnabled, status]
+      properties:
+        inactivityDays:
+          type: integer
+          minimum: 0
+          nullable: true
+        requiredApprovals:
+          type: integer
+          minimum: 0
+        ownerReleaseEnabled:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/ReleaseRuleStatus'
+    AskRequest:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+        topic:
+          type: string
+          description: Optional topic chip such as Insurance, Will, Property, or Banking.
+          nullable: true
+    AskResponse:
+      type: object
+      required: [answer]
+      properties:
+        answer:
+          type: string
+        topic:
+          type: string
+          nullable: true
+        citations:
+          type: array
+          items:
+            type: object
+            required: [entityType, entityId, title]
+            properties:
+              entityType:
+                type: string
+                enum: [DOCUMENT, ASSET, FAMILY_MEMBER, INSTRUCTION, LEGACY]
+              entityId:
+                $ref: '#/components/schemas/Uuid'
+              title:
+                type: string

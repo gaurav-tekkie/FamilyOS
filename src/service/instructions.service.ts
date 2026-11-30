@@ -1,0 +1,265 @@
+import type { ConfidentialInstruction, ConfidentialInstructionAudit, FamilyInstruction, InstructionCategory } from '@prisma/client';
+import { iso } from '../controller/request.js';
+import type { AuditResponse, ConfidentialResponse, ConfidentialWrite, InstructionResponse, InstructionWrite } from '../dto/instructions.dto.js';
+import { AppError } from '../exception/app-error.js';
+import { InstructionRepository } from '../repository/instructions.repository.js';
+import { MemberRepository } from '../repository/members.repository.js';
+import { FamilyService } from './families.service.js';
+
+export class InstructionService {
+  constructor(
+    private readonly instructions: InstructionRepository,
+    private readonly families: FamilyService,
+    private readonly members: MemberRepository,
+  ) {}
+
+  async list(familyId: string, actorId: string, includeDeleted: boolean, category?: InstructionCategory): Promise<InstructionResponse[]> {
+    await this.families.authorizeMember(familyId, actorId);
+    return (await this.instructions.list(familyId, includeDeleted, category)).map(toInstruction);
+  }
+
+  async create(familyId: string, actorId: string, input: InstructionWrite): Promise<InstructionResponse> {
+    await this.families.authorizeMember(familyId, actorId);
+    if (!input.category || !input.title || !input.instructionText) {
+      throw new AppError(400, 'Bad Request', 'Category, title, and instruction text are required');
+    }
+    const instruction = await this.instructions.create({
+      familyId,
+      createdById: actorId,
+      category: input.category,
+      title: input.title.trim(),
+      instructionText: input.instructionText.trim(),
+      priorityOrder: input.priorityOrder ?? 1,
+      isActive: input.isActive ?? true,
+      isDeleted: false,
+    });
+    return toInstruction(instruction);
+  }
+
+  async get(familyId: string, instructionId: string, actorId: string): Promise<InstructionResponse> {
+    await this.families.authorizeMember(familyId, actorId);
+    return toInstruction(await this.requireInstruction(familyId, instructionId));
+  }
+
+  async update(familyId: string, instructionId: string, actorId: string, input: InstructionWrite): Promise<InstructionResponse> {
+    const current = await this.requireInstruction(familyId, instructionId);
+    await this.assertEditor(familyId, actorId, current.createdById);
+    const instruction = await this.instructions.update(current.id, {
+      category: input.category,
+      title: input.title?.trim(),
+      instructionText: input.instructionText?.trim(),
+      priorityOrder: input.priorityOrder,
+      isActive: input.isActive,
+      updatedAt: new Date(),
+    });
+    return toInstruction(instruction);
+  }
+
+  async remove(familyId: string, instructionId: string, actorId: string): Promise<void> {
+    const current = await this.requireInstruction(familyId, instructionId);
+    await this.assertEditor(familyId, actorId, current.createdById);
+    await this.instructions.update(current.id, { isDeleted: true, updatedAt: new Date() });
+  }
+
+  async listConfidential(familyId: string, actorId: string, includeDeleted: boolean): Promise<ConfidentialResponse[]> {
+    await this.families.authorizeMember(familyId, actorId);
+    const rows = await this.instructions.listConfidential(familyId, includeDeleted);
+    return rows.map((row) => toConfidential(row, canRead(row, actorId)));
+  }
+
+  async createConfidential(familyId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
+    await this.families.authorizeMember(familyId, actorId);
+    if (!input.instructionTitle || !input.instructionCategory || !input.instructionText || !input.releaseTrigger) {
+      throw new AppError(400, 'Bad Request', 'Title, category, text, and release trigger are required');
+    }
+    await this.assertRecipient(familyId, input.recipientMemberId);
+    const instruction = await this.instructions.createConfidential({
+      familyId,
+      createdByUserId: actorId,
+      instructionTitle: input.instructionTitle.trim(),
+      instructionCategory: input.instructionCategory,
+      instructionText: input.instructionText.trim(),
+      confidentialityLevel: input.confidentialityLevel ?? 'HIGH',
+      releaseTrigger: input.releaseTrigger,
+      releaseAfterDays: input.releaseAfterDays ?? null,
+      accessScope: input.accessScope ?? 'FAMILY',
+      recipientMemberId: input.recipientMemberId ?? null,
+    });
+    await this.instructions.addAudit({
+      instructionId: instruction.id,
+      performedByUserId: actorId,
+      performedForMemberId: instruction.recipientMemberId,
+      actionType: 'CREATED',
+    });
+    return toConfidential(instruction, true);
+  }
+
+  async getConfidential(familyId: string, instructionId: string, actorId: string): Promise<ConfidentialResponse> {
+    await this.families.authorizeMember(familyId, actorId);
+    const instruction = await this.requireConfidential(familyId, instructionId);
+    const readable = canRead(instruction, actorId);
+    if (readable) {
+      await this.instructions.addAudit({
+        instructionId: instruction.id,
+        performedByUserId: actorId,
+        performedForMemberId: instruction.recipientMemberId,
+        actionType: 'VIEWED',
+      });
+    }
+    return toConfidential(instruction, readable);
+  }
+
+  async updateConfidential(familyId: string, instructionId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
+    const current = await this.requireConfidential(familyId, instructionId);
+    await this.assertEditor(familyId, actorId, current.createdByUserId);
+    if (input.recipientMemberId !== undefined) {
+      await this.assertRecipient(familyId, input.recipientMemberId);
+    }
+    const instruction = await this.instructions.updateConfidential(current.id, {
+      instructionTitle: input.instructionTitle?.trim(),
+      instructionCategory: input.instructionCategory,
+      instructionText: input.instructionText?.trim(),
+      confidentialityLevel: input.confidentialityLevel,
+      releaseTrigger: input.releaseTrigger,
+      releaseAfterDays: input.releaseAfterDays,
+      accessScope: input.accessScope,
+      recipientMemberId: input.recipientMemberId,
+      isActive: input.isActive,
+      updatedAt: new Date(),
+    });
+    await this.instructions.addAudit({
+      instructionId: instruction.id,
+      performedByUserId: actorId,
+      performedForMemberId: instruction.recipientMemberId,
+      actionType: 'UPDATED',
+    });
+    return toConfidential(instruction, true);
+  }
+
+  async removeConfidential(familyId: string, instructionId: string, actorId: string): Promise<void> {
+    const current = await this.requireConfidential(familyId, instructionId);
+    await this.assertEditor(familyId, actorId, current.createdByUserId);
+    await this.instructions.updateConfidential(current.id, { isDeleted: true, updatedAt: new Date() });
+    await this.instructions.addAudit({
+      instructionId: current.id,
+      performedByUserId: actorId,
+      performedForMemberId: current.recipientMemberId,
+      actionType: 'DELETED',
+    });
+  }
+
+  async release(familyId: string, instructionId: string, actorId: string): Promise<ConfidentialResponse> {
+    await this.families.authorizeManager(familyId, actorId);
+    const current = await this.requireConfidential(familyId, instructionId);
+    const instruction = current.isReleased
+      ? current
+      : await this.instructions.updateConfidential(current.id, {
+          isReleased: true,
+          releasedAt: new Date(),
+          updatedAt: new Date(),
+        });
+    if (!current.isReleased) {
+      await this.instructions.addAudit({
+        instructionId: instruction.id,
+        performedByUserId: actorId,
+        performedForMemberId: instruction.recipientMemberId,
+        actionType: 'RELEASED',
+      });
+    }
+    return toConfidential(instruction, true);
+  }
+
+  async audit(familyId: string, instructionId: string, actorId: string): Promise<AuditResponse[]> {
+    await this.families.authorizeMember(familyId, actorId);
+    await this.requireConfidential(familyId, instructionId);
+    return (await this.instructions.listAudit(instructionId)).map(toAudit);
+  }
+
+  private async requireInstruction(familyId: string, instructionId: string): Promise<FamilyInstruction> {
+    const instruction = await this.instructions.findInFamily(familyId, instructionId);
+    if (!instruction) {
+      throw new AppError(404, 'Not Found', 'Instruction not found');
+    }
+    return instruction;
+  }
+
+  private async requireConfidential(familyId: string, instructionId: string): Promise<ConfidentialInstruction> {
+    const instruction = await this.instructions.findConfidential(familyId, instructionId);
+    if (!instruction) {
+      throw new AppError(404, 'Not Found', 'Instruction not found');
+    }
+    return instruction;
+  }
+
+  private async assertEditor(familyId: string, actorId: string, createdBy: string): Promise<void> {
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    if (createdBy === actorId || membership.role === 'OWNER' || membership.role === 'ADMIN') {
+      return;
+    }
+    throw new AppError(403, 'Forbidden', 'Owner, admin, or the author is required');
+  }
+
+  private async assertRecipient(familyId: string, memberId: string | null | undefined): Promise<void> {
+    if (!memberId) {
+      return;
+    }
+    const member = await this.members.findActiveById(memberId);
+    if (!member || member.familyId !== familyId) {
+      throw new AppError(400, 'Bad Request', 'Recipient must be an active member of this family');
+    }
+  }
+}
+
+function canRead(instruction: ConfidentialInstruction, actorId: string): boolean {
+  return instruction.isReleased || instruction.createdByUserId === actorId;
+}
+
+function toInstruction(instruction: FamilyInstruction): InstructionResponse {
+  return {
+    id: instruction.id,
+    familyId: instruction.familyId,
+    createdById: instruction.createdById,
+    category: instruction.category,
+    title: instruction.title,
+    instructionText: instruction.instructionText,
+    priorityOrder: instruction.priorityOrder,
+    isActive: instruction.isActive ?? true,
+    isDeleted: instruction.isDeleted ?? false,
+    createdAt: iso(instruction.createdAt),
+    updatedAt: iso(instruction.updatedAt),
+  };
+}
+
+function toConfidential(instruction: ConfidentialInstruction, readable: boolean): ConfidentialResponse {
+  return {
+    id: instruction.id,
+    familyId: instruction.familyId,
+    createdByUserId: instruction.createdByUserId,
+    instructionTitle: instruction.instructionTitle,
+    instructionCategory: instruction.instructionCategory,
+    instructionText: readable ? instruction.instructionText : null,
+    confidentialityLevel: instruction.confidentialityLevel,
+    releaseTrigger: instruction.releaseTrigger,
+    releaseAfterDays: instruction.releaseAfterDays,
+    accessScope: instruction.accessScope,
+    recipientMemberId: instruction.recipientMemberId,
+    isActive: instruction.isActive,
+    isReleased: instruction.isReleased,
+    isDeleted: instruction.isDeleted,
+    releasedAt: iso(instruction.releasedAt),
+    createdAt: instruction.createdAt.toISOString(),
+    updatedAt: instruction.updatedAt.toISOString(),
+  };
+}
+
+function toAudit(audit: ConfidentialInstructionAudit): AuditResponse {
+  return {
+    id: audit.id,
+    instructionId: audit.instructionId,
+    performedByUserId: audit.performedByUserId,
+    performedForMemberId: audit.performedForMemberId,
+    actionType: audit.actionType,
+    actionComments: audit.actionComments,
+    actionTimestamp: audit.actionTimestamp.toISOString(),
+  };
+}
