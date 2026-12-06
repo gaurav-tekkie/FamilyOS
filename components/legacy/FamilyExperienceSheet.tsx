@@ -32,8 +32,8 @@ export function FamilyExperienceSheet({ visible, onClose, guides, secrets, benef
                 <MaterialSymbol ios="eye" android="preview" size={18} color={stitchColors.secondary} />
               </View>
               <View style={styles.text}>
-                <Text style={styles.title}>Family unlock sequence</Text>
-                <Text style={styles.subtitle}>{rule ? releaseSummary(rule) : 'No release rule saved'}</Text>
+                <Text style={styles.title}>What your family would see</Text>
+                <Text style={styles.subtitle}>{rule ? releaseSummary(rule) : 'Sharing preferences not set yet'}</Text>
               </View>
             </View>
             <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} style={styles.close}>
@@ -41,23 +41,23 @@ export function FamilyExperienceSheet({ visible, onClose, guides, secrets, benef
             </Pressable>
           </View>
           <ScrollView contentContainerStyle={styles.content}>
-            {empty ? <Text style={styles.empty}>Nothing is saved for this family yet.</Text> : null}
-            <Section title="Guides" empty={stages.length === 0} emptyLabel="No guides saved">
+            {empty ? <Text style={styles.empty}>Your preview will fill in as you add instructions and details.</Text> : null}
+            <Section title="Family Instructions" empty={stages.length === 0} emptyLabel="Instructions you add will appear here">
               {stages.map((guide, index) => (
                 <Item key={guide.id} title={`${index + 1}. ${guide.title}`} detail={[guide.category, guide.isActive ? 'Active' : 'Paused', guide.instructionText].filter(Boolean).join(' · ')} />
               ))}
             </Section>
-            <Section title="Confidential directives" empty={secrets.length === 0} emptyLabel="No directives saved">
+            <Section title="Secure Information" empty={secrets.length === 0} emptyLabel="Secure information you save will appear here">
               {secrets.map((secret) => (
-                <Item key={secret.id} title={secret.instructionTitle} detail={[secret.instructionText, secret.releaseTrigger.replace(/_/g, ' '), secret.isReleased ? 'Released' : 'Sealed'].filter(Boolean).join(' · ')} />
+                <Item key={secret.id} title={secret.instructionTitle} detail={[secret.instructionText, secret.releaseTrigger.replace(/_/g, ' '), secret.isReleased ? 'Shared' : 'Private'].filter(Boolean).join(' · ')} />
               ))}
             </Section>
-            <Section title="Beneficiaries" empty={beneficiaries.length === 0} emptyLabel="No nominees saved">
+            <Section title="People You Care For" empty={beneficiaries.length === 0} emptyLabel="People you add will appear here">
               {beneficiaries.map((person) => (
                 <Item key={person.id} title={person.name.trim() || 'Not saved yet'} detail={[person.assetName, person.relationship, person.percentageShare == null ? null : `${person.percentageShare}%`].filter(Boolean).join(' · ')} />
               ))}
             </Section>
-            <Section title="Executors" empty={executors.length === 0} emptyLabel="No executors saved">
+            <Section title="Trusted Helpers" empty={executors.length === 0} emptyLabel="Trusted helpers you add will appear here">
               {executors.map((member) => (
                 <Item key={member.id} title={member.fullName} detail={[member.relationship, member.isVerified ? 'Verified' : 'Unverified'].filter(Boolean).join(' · ')} />
               ))}
@@ -89,10 +89,10 @@ function Item({ title, detail }: { title: string; detail: string }) {
 
 function releaseSummary(rule: LegacyReleaseRule): string {
   const parts = [
-    rule.status,
-    rule.inactivityDays == null ? null : `${rule.inactivityDays} inactive days`,
-    `${rule.requiredApprovals} approvals`,
-    rule.ownerReleaseEnabled ? 'Owner release on' : 'Owner release off',
+    rule.status === 'ACTIVE' ? 'Sharing on' : 'Sharing paused',
+    rule.inactivityDays == null ? null : `Check-in after ${rule.inactivityDays} days`,
+    rule.requiredApprovals > 0 ? `${rule.requiredApprovals} helper${rule.requiredApprovals === 1 ? '' : 's'} must agree` : null,
+    rule.ownerReleaseEnabled ? 'You approve sharing' : null,
   ].filter(Boolean);
   return parts.join(' · ');
 }
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
     fontFamily: stitchFontFamily,
     fontSize: 12,
     fontWeight: '700',
-    color: stitchColors.secondary,
+    color: stitchColors.onSurface,
   },
   empty: {
     fontFamily: stitchFontFamily,

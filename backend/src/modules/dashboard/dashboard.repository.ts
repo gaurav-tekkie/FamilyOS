@@ -11,7 +11,19 @@ export class DashboardRepository {
   }
 
   documentCount(familyId: string): Promise<number> {
-    return this.db.document.count({ where: { familyId, ...active } });
+    const storedFile = {
+      OR: [
+        { AND: [{ storageUrl: { startsWith: 'local:' } }, { fileSizeBytes: { gt: 0 } }] },
+        { storageUrl: { startsWith: 'http://' } },
+        { storageUrl: { startsWith: 'https://' } },
+      ],
+    };
+    return this.db.document.count({
+      where: {
+        familyId,
+        AND: [active, storedFile, { NOT: { fileName: '' } }],
+      },
+    });
   }
 
   unreadCount(familyId: string, userId: string): Promise<number> {
@@ -129,7 +141,22 @@ export class DashboardRepository {
   }
 
   emergencyContactCount(familyId: string): Promise<number> {
-    return this.db.emergencyContact.count({ where: { familyId, ...active } });
+    const reachable = {
+      OR: [
+        { AND: [{ phone: { not: null } }, { NOT: { phone: '' } }] },
+        { AND: [{ email: { not: null } }, { NOT: { email: '' } }] },
+      ],
+    };
+    return this.db.emergencyContact.count({
+      where: {
+        familyId,
+        AND: [
+          active,
+          reachable,
+          { OR: [{ familyMemberId: null }, { familyMember: { isDeleted: false } }] },
+        ],
+      },
+    });
   }
 }
 

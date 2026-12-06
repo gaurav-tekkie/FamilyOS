@@ -10,6 +10,9 @@ import { InstructionSheet, type InstructionDraft } from '@/components/legacy/Ins
 import { instructionCategories, type InstructionCategory } from '@/lib/instructions/api';
 import { LegacyModules } from '@/components/legacy/LegacyModules';
 import { LegacyPlanBanner } from '@/components/legacy/LegacyPlanBanner';
+import { LegacyPurpose } from '@/components/legacy/LegacyPurpose';
+import { LegacyNextStepCard } from '@/components/legacy/LegacyNextStepCard';
+import { LegacyReadinessModal } from '@/components/legacy/LegacyReadinessModal';
 import { LegacyStatusCard } from '@/components/legacy/LegacyStatusCard';
 import { ReleaseConditions } from '@/components/legacy/ReleaseConditions';
 import { RuleSheet } from '@/components/legacy/RuleSheet';
@@ -31,6 +34,7 @@ import * as instructionApi from '@/lib/instructions/api';
 import type { FamilyInstruction } from '@/lib/instructions/api';
 import * as legacyApi from '@/lib/legacy/api';
 import type { LegacyReleaseRule, LegacyRuleInput } from '@/lib/legacy/api';
+import { pickLegacyNextStep, type LegacyNextStepAction } from '@/lib/legacy/ux';
 
 export default function LegacyScreen() {
   useFonts({
@@ -38,6 +42,7 @@ export default function LegacyScreen() {
   });
   const { ref: scrollRef, onScroll } = useTabScroll('legacy');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
   const [instructions, setInstructions] = useState<FamilyInstruction[]>([]);
   const [secrets, setSecrets] = useState<ConfidentialInstruction[]>([]);
   const [secretOpen, setSecretOpen] = useState(false);
@@ -106,7 +111,7 @@ export default function LegacyScreen() {
         setExecutors([]);
         readyRef.current = true;
         setReady(true);
-        setNotice('Set up your family before adding guides or a release rule.');
+        setNotice('Set up your family before adding instructions or sharing preferences.');
       } else {
         setNotice(authErrorMessage(cause, 'Could not load legacy records'));
       }
@@ -134,6 +139,17 @@ export default function LegacyScreen() {
   useFocusEffect(useCallback(() => {
     void load(readyRef.current ? 'silent' : 'initial');
   }, [load]));
+
+  const nextStep = useMemo(
+    () =>
+      pickLegacyNextStep({
+        status,
+        guideCount: instructions.length,
+        secretCount: secrets.length,
+        hasRule: rule != null,
+      }),
+    [status, instructions.length, secrets.length, rule],
+  );
 
   const guideDraft = useMemo(() => (editingGuide ? {
     title: editingGuide.title,
@@ -181,7 +197,7 @@ export default function LegacyScreen() {
       setEditingSecret(null);
       await load('silent');
     } catch (cause) {
-      setError(authErrorMessage(cause, 'Could not save the directive'));
+      setError(authErrorMessage(cause, 'Could not save secure information'));
     } finally {
       setSavingSecret(false);
     }
@@ -192,9 +208,9 @@ export default function LegacyScreen() {
     try {
       const updated = await confidentialApi.releaseConfidential(secret.id);
       await load('silent');
-      setNotice(`${updated.instructionTitle} released`);
+      setNotice(`${updated.instructionTitle} is now shared`);
     } catch (cause) {
-      setNotice(authErrorMessage(cause, 'Could not release the directive'));
+      setNotice(authErrorMessage(cause, 'Could not share this information'));
     } finally {
       endPending(secret.id);
     }
@@ -231,12 +247,12 @@ export default function LegacyScreen() {
   }
 
   function archiveSecret(secret: ConfidentialInstruction) {
-    confirmArchive(secret.id, 'Archive permanently?', 'This directive will leave the active list and cannot be restored.', async () => {
+    confirmArchive(secret.id, 'Archive permanently?', 'This item will leave the active list and cannot be restored.', async () => {
       try {
         await confidentialApi.deleteConfidential(secret.id);
         await load('silent');
       } catch (cause) {
-        setNotice(authErrorMessage(cause, 'Could not archive the directive'));
+        setNotice(authErrorMessage(cause, 'Could not archive secure information'));
       }
     });
   }
@@ -298,7 +314,7 @@ export default function LegacyScreen() {
       setRuleOpen(false);
       await load('silent');
     } catch (cause) {
-      setError(authErrorMessage(cause, 'Could not save the release rule'));
+      setError(authErrorMessage(cause, 'Could not save sharing preferences'));
     } finally {
       setSavingRule(false);
       endPending('rule');
@@ -310,7 +326,7 @@ export default function LegacyScreen() {
     try {
       const assets = (await assetApi.listAssets()).filter((asset) => !asset.isDeleted);
       if (assets.length === 0) {
-        setNotice('Add a vault record before naming an heir.');
+        setNotice('Add a family record before adding someone you care for.');
         return;
       }
       setHeirAssets(assets);
@@ -380,12 +396,45 @@ export default function LegacyScreen() {
       setRuleOpen(false);
       await load('silent');
     } catch (cause) {
-      setError(authErrorMessage(cause, 'Could not delete the release rule'));
+      setError(authErrorMessage(cause, 'Could not remove sharing preferences'));
     } finally {
       setSavingRule(false);
       endPending('rule');
     }
   }
+
+  const runNextStep = useCallback((action: LegacyNextStepAction) => {
+    switch (action) {
+      case 'rule':
+        setError(null);
+        setRuleOpen(true);
+        break;
+      case 'executor':
+        router.push({ pathname: '/family', params: { create: 'executor' } });
+        break;
+      case 'secret':
+        setEditingSecret(null);
+        setError(null);
+        setSecretOpen(true);
+        break;
+      case 'beneficiary':
+        void startHeir();
+        break;
+      case 'guide':
+        setEditingGuide(null);
+        setError(null);
+        setGuideOpen(true);
+        break;
+      case 'vault':
+        router.push('/vault');
+        break;
+      case 'family':
+        router.push('/family');
+        break;
+      default:
+        break;
+    }
+  }, []);
 
   return (
     <View style={styles.screen}>
@@ -401,7 +450,7 @@ export default function LegacyScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} tintColor={stitchColors.secondary} colors={[stitchColors.secondary]} />}>
         {notice ? <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
-        {loading ? <Text accessibilityLiveRegion="polite" style={styles.notice}>Loading legacy records...</Text> : null}
+        {loading ? <Text accessibilityLiveRegion="polite" style={styles.notice}>Loading your family plan...</Text> : null}
         {ready ? (
         <>
         <LegacyPlanBanner
@@ -412,13 +461,15 @@ export default function LegacyScreen() {
           busy={checkingIn}
           onCheckIn={() => void checkIn()}
         />
-        <LegacyStatusCard status={status} />
+        <LegacyPurpose />
+        <LegacyStatusCard status={status} onOpenReadiness={() => setReadinessOpen(true)} />
+        <LegacyNextStepCard step={nextStep} onPress={() => runNextStep(nextStep.action)} />
         <Pressable
           accessibilityRole="button"
           onPress={() => setPreviewOpen(true)}
           style={({ pressed }) => [styles.preview, pressed && styles.previewPressed]}>
           <MaterialSymbol ios="eye" android="visibility" size={19} color={stitchColors.secondary} />
-          <Text style={styles.previewLabel}>Preview Family Experience</Text>
+          <Text style={styles.previewLabel}>Preview what your family would see</Text>
           <MaterialSymbol ios="arrow.right" android="arrow_forward" size={16} color={stitchColors.secondary} />
         </Pressable>
         <ReleaseConditions rule={rule} onEdit={() => { setError(null); setRuleOpen(true); }} />
@@ -447,11 +498,11 @@ export default function LegacyScreen() {
       <Modal visible={assetPickerOpen} transparent animationType="fade" onRequestClose={() => setAssetPickerOpen(false)}>
         <Pressable style={styles.pickerBackdrop} onPress={() => setAssetPickerOpen(false)}>
           <Pressable style={styles.pickerSheet} onPress={() => {}}>
-            <Text style={styles.pickerTitle}>Choose a record</Text>
-            <Text style={styles.pickerDetail}>The heir is saved on one vault record.</Text>
+            <Text style={styles.pickerTitle}>Choose a family record</Text>
+            <Text style={styles.pickerDetail}>Link someone you care for to one of your saved records.</Text>
             <ScrollView style={styles.pickerList}>
               {heirAssets.map((asset) => (
-                <Pressable key={asset.id} accessibilityRole="button" accessibilityLabel={`Add heir to ${asset.assetName}`} onPress={() => void openNomineeAsset(asset)} style={styles.pickerRow}>
+                <Pressable key={asset.id} accessibilityRole="button" accessibilityLabel={`Link someone you care for to ${asset.assetName}`} onPress={() => void openNomineeAsset(asset)} style={styles.pickerRow}>
                   <Text style={styles.pickerName}>{asset.assetName}</Text>
                 </Pressable>
               ))}
@@ -469,6 +520,7 @@ export default function LegacyScreen() {
         onSave={saveNominee}
         onRemove={(nominee) => void removeNominee(nominee)}
       />
+      <LegacyReadinessModal visible={readinessOpen} onClose={() => setReadinessOpen(false)} status={status} />
       <FamilyExperienceSheet
         visible={previewOpen}
         onClose={() => setPreviewOpen(false)}
@@ -480,8 +532,8 @@ export default function LegacyScreen() {
       />
       <InstructionSheet
         visible={guideOpen}
-        heading={editingGuide ? 'Edit execution stage' : 'Add execution stage'}
-        saveLabel={editingGuide ? 'Update stage' : 'Save stage'}
+        heading={editingGuide ? 'Edit family instruction' : 'Add family instruction'}
+        saveLabel={editingGuide ? 'Save changes' : 'Save instruction'}
         initial={guideDraft}
         busy={savingGuide}
         error={error}
@@ -490,8 +542,8 @@ export default function LegacyScreen() {
       />
       <InstructionSheet
         visible={secretOpen}
-        heading={editingSecret ? 'Edit directive' : 'Seal a directive'}
-        saveLabel={editingSecret ? 'Update directive' : 'Seal directive'}
+        heading={editingSecret ? 'Edit secure information' : 'Add secure information'}
+        saveLabel={editingSecret ? 'Save changes' : 'Save'}
         initial={secretDraft}
         triggers={releaseTriggers}
         busy={savingSecret}

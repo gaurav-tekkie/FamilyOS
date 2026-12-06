@@ -4,6 +4,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ArchiveBulkBar, ArchiveCheck } from '@/components/archive/ArchiveBulkBar';
 import { AssetSheet, type AssetDraft } from '@/components/vault/AssetSheet';
 import { DocumentSheet, type DocumentDraft } from '@/components/vault/DocumentSheet';
 import { NomineeSheet } from '@/components/vault/NomineeSheet';
@@ -45,6 +46,7 @@ export default function VaultCategoryScreen() {
   const [nomineeError, setNomineeError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; onUndo?: () => void } | null>(null);
   const [hidingId, setHidingId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const pendingArchive = useRef<{ id: string; kind: 'document' | 'asset'; document?: VaultDocument; asset?: FinancialAsset } | null>(null);
   const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -58,6 +60,7 @@ export default function VaultCategoryScreen() {
       ]);
       setAssets(holdings.filter((asset) => !group || group.assets.includes(asset.assetType)));
       setDocuments(files.filter((document) => !group || group.documents.includes(document.documentType ?? 'OTHER')));
+      setSelected(new Set());
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not open this category'));
     } finally {
@@ -104,6 +107,13 @@ export default function VaultCategoryScreen() {
   const choices = quickAddChoices(group);
   const showQuickAdd = !loading;
   const empty = !loading && assets.length === 0 && documents.length === 0;
+  const fullVault = group == null;
+  const visibleDocuments = [...flaggedDocuments, ...readyDocuments];
+  const visibleAssets = [...flaggedAssets, ...readyAssets];
+  const visibleKeys = [
+    ...visibleDocuments.map((document) => documentKey(document.id)),
+    ...visibleAssets.map((asset) => assetKey(asset.id)),
+  ];
   const attentionCount = flaggedAssets.length + flaggedDocuments.length;
 
   async function fixAsset(asset: FinancialAsset) {
@@ -334,6 +344,85 @@ export default function VaultCategoryScreen() {
     beginArchive({ id: asset.id, kind: 'asset', name: asset.assetName, asset });
   }
 
+  function toggleSelected(key: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected(selected.size === visibleKeys.length ? new Set() : new Set(visibleKeys));
+  }
+
+  function confirmDeleteSelected() {
+    const count = selected.size;
+    if (count === 0) return;
+    Alert.alert('Delete all', `Remove ${count} ${count === 1 ? 'record' : 'records'} from the vault? You can restore them later from Unarchive records.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete all', style: 'destructive', onPress: () => void deleteSelected() },
+    ]);
+  }
+
+  async function deleteSelected() {
+    if (pendingArchive.current) await commitArchive();
+    const chosenDocuments = visibleDocuments.filter((document) => selected.has(documentKey(document.id)));
+    const chosenAssets = visibleAssets.filter((asset) => selected.has(assetKey(asset.id)));
+    setBusyId('bulk');
+    setError(null);
+    const archivedDocuments: VaultDocument[] = [];
+    const archivedAssets: FinancialAsset[] = [];
+    const failures: string[] = [];
+    for (const document of chosenDocuments) {
+      try {
+        await documentApi.deleteDocument(document.id);
+        archivedDocuments.push(document);
+      } catch (cause) {
+        failures.push(authErrorMessage(cause, document.fileName));
+      }
+    }
+    for (const asset of chosenAssets) {
+      try {
+        await assetApi.deleteAsset(asset.id);
+        archivedAssets.push(asset);
+      } catch (cause) {
+        failures.push(authErrorMessage(cause, asset.assetName));
+      }
+    }
+    const removedDocuments = new Set(archivedDocuments.map((document) => document.id));
+    const removedAssets = new Set(archivedAssets.map((asset) => asset.id));
+    if (removedDocuments.size > 0) setDocuments((current) => current.filter((document) => !removedDocuments.has(document.id)));
+    if (removedAssets.size > 0) setAssets((current) => current.filter((asset) => !removedAssets.has(asset.id)));
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const document of archivedDocuments) next.delete(documentKey(document.id));
+      for (const asset of archivedAssets) next.delete(assetKey(asset.id));
+      return next;
+    });
+    const removed = archivedDocuments.length + archivedAssets.length;
+    if (removed > 0) {
+      const undo = () => {
+        void (async () => {
+          try {
+            await Promise.all([
+              ...archivedDocuments.map((document) => documentApi.restoreDocument(document.id)),
+              ...archivedAssets.map((asset) => assetApi.restoreAsset(asset.id)),
+            ]);
+            setToast(null);
+            await load();
+          } catch (cause) {
+            setError(authErrorMessage(cause, 'Could not restore every record'));
+          }
+        })();
+      };
+      setToast({ message: removed === 1 ? '1 record archived' : `${removed} records archived`, onUndo: undo });
+    }
+    if (failures.length > 0) setError(failures[0] ?? 'Could not delete every selected record');
+    setBusyId(null);
+  }
+
   async function fixDocument(document: VaultDocument) {
     const reason = documentAttention(document);
     setBusyId(document.id);
@@ -429,6 +518,15 @@ export default function VaultCategoryScreen() {
             {attentionCount === 1 ? '1 record needs attention.' : `${attentionCount} records need attention.`} Use Fix to clear it.
           </Text>
         ) : null}
+        {fullVault && visibleKeys.length > 0 ? (
+          <ArchiveBulkBar
+            total={visibleKeys.length}
+            selectedCount={selected.size}
+            disabled={busyId != null}
+            onToggleAll={toggleAll}
+            onDeleteSelected={confirmDeleteSelected}
+          />
+        ) : null}
         {empty ? <Text style={styles.empty}>Nothing is filed in {title.toLowerCase()} yet.</Text> : null}
         {showQuickAdd ? (
           <Pressable
@@ -462,6 +560,8 @@ export default function VaultCategoryScreen() {
             action={busyId === document.id ? 'Saving...' : fixLabel(documentAttention(document))}
             disabled={busyId === document.id}
             flagged
+            selected={fullVault && selected.has(documentKey(document.id))}
+            onSelect={fullVault ? () => toggleSelected(documentKey(document.id)) : undefined}
             onPress={() => void fixDocument(document)}
             onUpdate={() => setEditing(document)}
             onDelete={() => askDelete(document)}
@@ -476,6 +576,8 @@ export default function VaultCategoryScreen() {
             action={busyId === asset.id ? 'Saving...' : fixLabel(assetAttention(asset))}
             disabled={busyId === asset.id}
             flagged
+            selected={fullVault && selected.has(assetKey(asset.id))}
+            onSelect={fullVault ? () => toggleSelected(assetKey(asset.id)) : undefined}
             onPress={() => void fixAsset(asset)}
             onUpdate={() => setEditingAsset(asset)}
             onDelete={() => askDeleteAsset(asset)}
@@ -492,6 +594,8 @@ export default function VaultCategoryScreen() {
               detail={notes || `${assetMeta(asset)} · ${assetDetail(asset)}`}
               action={attachment ? 'Open' : notes ? 'View' : undefined}
               onPress={attachment ? () => void openDocument(attachment, setError) : notes ? () => Alert.alert(asset.assetName, notes) : undefined}
+              selected={fullVault && selected.has(assetKey(asset.id))}
+              onSelect={fullVault ? () => toggleSelected(assetKey(asset.id)) : undefined}
               onUpdate={() => setEditingAsset(asset)}
               onDelete={() => askDeleteAsset(asset)}
               onNominee={acceptsNominee(asset) ? () => void openNominees(asset) : undefined}
@@ -505,6 +609,8 @@ export default function VaultCategoryScreen() {
             detail={`${documentMeta(document)} · ${documentDetail(document)}`}
             action="Open"
             onPress={() => void openDocument(document, setError)}
+            selected={fullVault && selected.has(documentKey(document.id))}
+            onSelect={fullVault ? () => toggleSelected(documentKey(document.id)) : undefined}
             onUpdate={() => setEditing(document)}
             onDelete={() => askDelete(document)}
             onNominee={nomineeAction(document)}
@@ -565,12 +671,14 @@ export default function VaultCategoryScreen() {
   );
 }
 
-function RecordRow({ title, detail, action, flagged, disabled, onPress, onUpdate, onDelete, onNominee }: {
+function RecordRow({ title, detail, action, flagged, disabled, selected, onSelect, onPress, onUpdate, onDelete, onNominee }: {
   title: string;
   detail: string;
   action?: string;
   flagged?: boolean;
   disabled?: boolean;
+  selected?: boolean;
+  onSelect?: () => void;
   onPress?: () => void;
   onUpdate?: () => void;
   onDelete?: () => void;
@@ -578,6 +686,7 @@ function RecordRow({ title, detail, action, flagged, disabled, onPress, onUpdate
 }) {
   return (
     <View style={[styles.row, flagged && styles.flagged]}>
+      {onSelect ? <ArchiveCheck selected={selected === true} label={`Select ${title}`} onPress={onSelect} /> : null}
       <View style={styles.copy}>
         <Text style={styles.rowTitle} numberOfLines={1}>{title}</Text>
         <Text style={styles.rowDetail} numberOfLines={2}>{detail}</Text>
@@ -608,6 +717,14 @@ function RecordRow({ title, detail, action, flagged, disabled, onPress, onUpdate
       ) : null}
     </View>
   );
+}
+
+function documentKey(id: string): string {
+  return `document:${id}`;
+}
+
+function assetKey(id: string): string {
+  return `asset:${id}`;
 }
 
 const DAY = 24 * 60 * 60 * 1000;

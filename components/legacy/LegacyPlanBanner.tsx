@@ -35,7 +35,7 @@ export function LegacyPlanBanner({ armed, hasRule, inactivityDays, lastCheckInAt
         </View>
         <View style={styles.text}>
           <View style={styles.titleRow}>
-            <Text style={styles.title}>{armed ? 'Legacy plan active' : hasRule ? 'Legacy plan standby' : 'No legacy plan'}</Text>
+            <Text style={styles.title}>{armed ? 'Family plan is on' : hasRule ? 'Family plan saved' : 'Set up your family plan'}</Text>
             <View style={styles.armed}>
               <Animated.View style={[styles.armedDot, { opacity: pulse }]} />
               <Text style={styles.armedLabel}>{planLabel(armed, hasRule, inactivityDays)}</Text>
@@ -56,8 +56,8 @@ export function LegacyPlanBanner({ armed, hasRule, inactivityDays, lastCheckInAt
 
 function planLabel(armed: boolean, hasRule: boolean, inactivityDays: number | null): string {
   if (!hasRule) return 'Not set';
-  if (!armed) return 'Standby';
-  return inactivityDays == null ? 'Armed' : `Armed • ${inactivityDays}d`;
+  if (!armed) return 'Private';
+  return inactivityDays == null ? 'Sharing on' : `Sharing on • ${inactivityDays}d check-in`;
 }
 
 function checkInLabel(value: string | null): string {

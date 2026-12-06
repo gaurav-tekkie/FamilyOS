@@ -2,6 +2,7 @@ import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { LegacySectionHelp } from '@/components/legacy/LegacySectionHelp';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import type { LegacyBeneficiary, LegacyExecutor } from '@/lib/dashboard/types';
@@ -11,10 +12,10 @@ import type { FamilyInstruction } from '@/lib/instructions/api';
 type TabId = 'instructions' | 'confidential' | 'beneficiaries' | 'executors';
 
 const TABS: { id: TabId; ios: SFSymbol; android: AndroidSymbol; label: string; detail: string }[] = [
-  { id: 'instructions', ios: 'doc.text', android: 'description', label: 'Guides', detail: 'Guides' },
-  { id: 'confidential', ios: 'lock', android: 'lock', label: 'Secrets', detail: 'Sealed PINs' },
-  { id: 'beneficiaries', ios: 'person.2', android: 'family_restroom', label: 'Beneficiaries', detail: 'Heirs' },
-  { id: 'executors', ios: 'checkmark.shield', android: 'verified_user', label: 'Executors', detail: 'Stewards' },
+  { id: 'instructions', ios: 'doc.text', android: 'description', label: 'Instructions', detail: 'Guidance' },
+  { id: 'confidential', ios: 'lock', android: 'lock', label: 'Secure info', detail: 'Private' },
+  { id: 'beneficiaries', ios: 'person.2', android: 'family_restroom', label: 'People', detail: 'Cared for' },
+  { id: 'executors', ios: 'checkmark.shield', android: 'verified_user', label: 'Helpers', detail: 'Trusted' },
 ];
 
 const EMERALD = '#059669';
@@ -41,6 +42,33 @@ type LegacyModulesProps = {
   pendingIds: ReadonlySet<string>;
 };
 
+function EmptyState({
+  title,
+  examples,
+  buttonLabel,
+  onPress,
+}: {
+  title: string;
+  examples: string[];
+  buttonLabel: string;
+  onPress: () => void;
+}) {
+  return (
+    <View style={styles.emptyBlock}>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptyExamplesLead}>Examples:</Text>
+      {examples.map((line) => (
+        <Text key={line} style={styles.emptyExampleLine}>
+          {`• ${line}`}
+        </Text>
+      ))}
+      <Pressable accessibilityRole="button" accessibilityLabel={buttonLabel} onPress={onPress} style={styles.emptyButton}>
+        <Text style={styles.emptyButtonLabel}>{buttonLabel}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export function LegacyModules({
   instructions,
   secrets,
@@ -64,7 +92,7 @@ export function LegacyModules({
 
   return (
     <View style={styles.section}>
-      <Text style={styles.kicker}>Contributors & Handover Modules</Text>
+      <Text style={styles.kicker}>Details for your family</Text>
       <View accessibilityRole="tablist" style={styles.tabs}>
         {TABS.map((item) => {
           const selected = item.id === tab;
@@ -84,13 +112,13 @@ export function LegacyModules({
               <Text style={[styles.tabLabel, selected && styles.tabLabelSelected]}>{item.label}</Text>
               <Text style={[styles.tabDetail, selected && styles.tabDetailSelected]}>
                 {item.id === 'instructions'
-                  ? `${instructions.length} Guides`
+                  ? `${instructions.length} saved`
                   : item.id === 'confidential'
-                    ? `${secrets.length} Sealed`
+                    ? `${secrets.length} saved`
                     : item.id === 'beneficiaries'
-                      ? `${beneficiaries.length} Heirs`
+                      ? `${beneficiaries.length} people`
                       : item.id === 'executors'
-                        ? `${executors.length} Stewards`
+                        ? `${executors.length} helpers`
                         : item.detail}
               </Text>
             </Pressable>
@@ -109,6 +137,33 @@ export function LegacyModules({
       </View>
     </View>
   );
+}
+
+function instructionSteps(text: string): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return ['No details saved for this instruction yet.'];
+  const lines = trimmed.split(/\n+/).map((line) => line.replace(/^\s*(?:\d+[.)]|[-•])\s*/, '').trim()).filter(Boolean);
+  if (lines.length > 1) return lines;
+  const numbered = trimmed.split(/\s(?=\d+[.)]\s)/).map((part) => part.replace(/^\d+[.)]\s*/, '').trim()).filter(Boolean);
+  if (numbered.length > 1) return numbered;
+  const sentences = splitSentences(trimmed);
+  return sentences.length > 0 ? sentences : [trimmed];
+}
+
+function splitSentences(text: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  for (const char of text) {
+    current += char;
+    if (char === '.' || char === '!' || char === '?') {
+      const sentence = current.trim();
+      if (sentence) parts.push(sentence);
+      current = '';
+    }
+  }
+  const rest = current.trim();
+  if (rest) parts.push(rest);
+  return parts;
 }
 
 function GuidesPanel({
@@ -136,11 +191,31 @@ function GuidesPanel({
   const ready = armed && stages.some((stage) => stage.isActive);
   return (
     <View style={styles.playbook}>
+      <View style={styles.panelTitleBlock}>
+        <View style={styles.panelTitleRow}>
+          <Text style={styles.panelTitle}>Family Instructions</Text>
+          <LegacySectionHelp
+            accessibilityLabel="Help about family instructions"
+            title="Family Instructions"
+            message="Practical guidance for important situations."
+          />
+        </View>
+        <Text style={styles.panelHelper}>Practical guidance for important situations.</Text>
+      </View>
+      {instructions.length === 0 ? (
+        <EmptyState
+          title="Leave practical guidance for the people you trust."
+          examples={['Insurance information', 'Important contacts', 'Home responsibilities', 'Financial guidance', 'Document locations']}
+          buttonLabel="Create first instruction"
+          onPress={onAdd}
+        />
+      ) : null}
       <View style={styles.guideList}>
-        <Pressable accessibilityRole="button" onPress={onAdd} style={styles.addGuide}>
-          <Text style={styles.addGuideLabel}>Add guide</Text>
-        </Pressable>
-        {instructions.length === 0 ? <Text style={styles.emptyGuide}>No guides yet</Text> : null}
+        {instructions.length > 0 ? (
+          <Pressable accessibilityRole="button" onPress={onAdd} style={styles.addGuide}>
+            <Text style={styles.addGuideLabel}>Add instruction</Text>
+          </Pressable>
+        ) : null}
         {instructions.map((instruction) => {
           const pending = pendingIds.has(instruction.id);
           return (
@@ -173,26 +248,26 @@ function GuidesPanel({
           </View>
           <View style={styles.playbookText}>
             <View style={styles.roadmapRow}>
-              <Text style={styles.roadmap}>Action Roadmap</Text>
+              <Text style={styles.roadmap}>Instruction order</Text>
               <View style={styles.readyPill}>
                 <View style={styles.readyDot} />
-                <Text style={styles.readyLabel}>{ready ? 'Ready to trigger' : 'Standby'}</Text>
+                <Text style={styles.readyLabel}>{ready ? 'Available when you choose' : 'Not shared yet'}</Text>
               </View>
             </View>
-            <Text style={styles.playbookTitle}>Immediate Handover Playbook</Text>
+            <Text style={styles.playbookTitle}>Step-by-step for your family</Text>
           </View>
         </View>
         <Pressable accessibilityRole="button" onPress={onAdd} style={styles.customize}>
           <MaterialSymbol ios="slider.horizontal.3" android="tune" size={14} color={stitchColors.onSurface} />
-          <Text style={styles.customizeLabel}>Add stage</Text>
+          <Text style={styles.customizeLabel}>Add instruction</Text>
         </Pressable>
       </View>
       <Text style={styles.body}>
         {stages.length === 0
-          ? 'No execution stages yet. Add one to build the handover sequence.'
+          ? 'Your instructions will appear here in the order your family should follow.'
           : stewards.length
-            ? `Step-by-step guidance for ${stewards.join(', ')}, in priority order.`
-            : 'Step-by-step guidance in priority order. No executor is designated yet.'}
+            ? `Guidance for ${stewards.join(', ')}, in priority order.`
+            : 'Guidance in priority order. Add a trusted helper when you are ready.'}
       </Text>
       {stages.map((stage, index) => {
         const open = openId === stage.id;
@@ -200,7 +275,7 @@ function GuidesPanel({
           <View key={stage.id} style={styles.phase}>
             <View style={styles.phaseTop}>
               <View style={styles.phaseMeta}>
-                <Text style={index === 0 ? styles.phaseOne : styles.phaseTwo}>{`Phase ${String(index + 1).padStart(2, '0')}`}</Text>
+                <Text style={index === 0 ? styles.phaseOne : styles.phaseTwo}>{`Step ${String(index + 1).padStart(2, '0')}`}</Text>
                 <View style={styles.phaseTime}>
                   <MaterialSymbol ios="tag" android="tag" size={13} color={stitchColors.onSurfaceVariant} />
                   <Text style={styles.phaseTimeMuted}>{stage.category}</Text>
@@ -213,16 +288,33 @@ function GuidesPanel({
                 <MaterialSymbol ios={index === 0 ? 'house' : 'building.columns'} android={index === 0 ? 'emergency_home' : 'account_balance'} size={20} color={index === 0 ? stitchColors.secondary : stitchColors.primary} />
               </View>
               <View style={styles.phaseCopy}>
-                <Text style={styles.phaseTitle} numberOfLines={open ? undefined : 1}>{stage.title}</Text>
-                <Text style={styles.phaseDetail} numberOfLines={open ? undefined : 2}>{stage.instructionText}</Text>
+                <Text style={styles.phaseTitle} numberOfLines={1}>{stage.title}</Text>
+                <Text style={styles.phaseDetail} numberOfLines={2}>{stage.instructionText || 'No details saved yet'}</Text>
               </View>
             </Pressable>
+            {open ? (
+              <View accessibilityRole="summary" style={styles.flow}>
+                <Text style={styles.flowTitle}>What your family would follow</Text>
+                {instructionSteps(stage.instructionText).map((step, stepIndex) => (
+                  <View key={`${stage.id}-step-${stepIndex}`} style={styles.flowStep}>
+                    <Text style={styles.flowIndex}>{stepIndex + 1}</Text>
+                    <Text style={styles.flowText}>{step}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             <View style={styles.phaseFooter}>
               <View style={styles.checkpoint}>
                 <MaterialSymbol ios="checkmark.circle" android="check_circle" size={13} color={stage.isActive ? EMERALD : stitchColors.onSurfaceVariant} />
                 <Text style={styles.checkpointLabel}>{`Priority ${stage.priorityOrder ?? index + 1}`}</Text>
               </View>
-              <Pressable accessibilityLabel={`${open ? 'Hide steps' : 'Preview flow'} for ${stage.title}`} accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpenId(open ? null : stage.id)} style={styles.link}>
+              <Pressable
+                accessibilityLabel={`${open ? 'Hide steps' : 'Preview flow'} for ${stage.title}`}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: open }}
+                hitSlop={8}
+                onPress={() => setOpenId(open ? null : stage.id)}
+                style={styles.link}>
                 <MaterialSymbol ios="eye" android="visibility" size={15} color={stitchColors.primary} />
                 <Text style={styles.linkLabel}>{open ? 'Hide steps' : 'Preview flow'}</Text>
               </Pressable>
@@ -232,7 +324,7 @@ function GuidesPanel({
       })}
       <Pressable accessibilityRole="button" onPress={onAdd} style={styles.dashed}>
         <MaterialSymbol ios="plus.rectangle" android="add_task" size={16} color={stitchColors.onSurfaceVariant} />
-        <Text style={styles.dashedLabel}>Add Execution Stage / Playbook</Text>
+        <Text style={styles.dashedLabel}>Add another instruction</Text>
       </Pressable>
     </View>
   );
@@ -258,22 +350,35 @@ function SecretsPanel({
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
-        <View>
-          <View style={styles.kickerRow}>
-            <MaterialSymbol ios="lock.shield" android="enhanced_encryption" size={18} color={stitchColors.secondary} />
-            <Text style={styles.cardKicker}>Release Conditions</Text>
+        <View style={styles.cardHeading}>
+          <View style={styles.panelTitleRow}>
+            <MaterialSymbol ios="lock.shield" android="enhanced_encryption" size={18} color={stitchColors.onTertiaryContainer} />
+            <Text style={styles.cardTitle}>Secure Information</Text>
+            <LegacySectionHelp
+              accessibilityLabel="Help about secure information"
+              title="Secure Information"
+              message="Sensitive information stored privately until your chosen sharing conditions are met."
+            />
           </View>
-          <Text style={styles.cardTitle}>Confidential Directives</Text>
+          <Text style={styles.panelHelper}>Sensitive information stored privately until your chosen sharing conditions are met.</Text>
         </View>
-        <View style={styles.sealPill}>
-          <MaterialSymbol ios="lock" android="lock" size={12} color={stitchColors.secondary} />
-          <Text style={styles.sealLabel}>{secrets.length} sealed</Text>
-        </View>
+        {secrets.length > 0 ? (
+          <View style={styles.sealPill}>
+            <MaterialSymbol ios="lock" android="lock" size={12} color={stitchColors.onSurfaceVariant} />
+            <Text style={styles.sealLabel}>{secrets.length} saved</Text>
+          </View>
+        ) : null}
       </View>
-      <Text style={styles.body}>
-        Sealed instructions stay hidden until a manager releases them. The text shown here follows the access rules already stored with each record.
-      </Text>
-      {secrets.length === 0 ? <Text style={styles.body}>No confidential directives yet.</Text> : null}
+      {secrets.length === 0 ? (
+        <EmptyState
+          title="Keep private details safe until your sharing preferences allow access."
+          examples={['Account passwords', 'Safe combinations', 'Medical notes', 'Policy numbers', 'Where to find key documents']}
+          buttonLabel="Add secure information"
+          onPress={onAdd}
+        />
+      ) : (
+        <Text style={styles.body}>Private notes stay hidden until your sharing preferences allow access.</Text>
+      )}
       {secrets.map((secret) => {
         const pending = pendingIds.has(secret.id);
         return (
@@ -285,12 +390,12 @@ function SecretsPanel({
             <View style={styles.personText}>
               <Text style={styles.personName} numberOfLines={1}>{secret.instructionTitle}</Text>
               <Text style={styles.personDetail} numberOfLines={2}>
-                {secret.instructionText ?? 'Sealed until release'} • {secret.releaseTrigger.replace(/_/g, ' ')}
+                {secret.instructionText ?? 'Private until shared'} • {secret.releaseTrigger.replace(/_/g, ' ')}
               </Text>
             </View>
           </View>
           <View style={styles.personActions}>
-            <Text style={styles.statusWarm}>{secret.isReleased ? 'Released' : 'Sealed'}</Text>
+            <Text style={styles.statusWarm}>{secret.isReleased ? 'Shared' : 'Private'}</Text>
             <Pressable accessibilityLabel={`Edit ${secret.instructionTitle}`} accessibilityRole="button" onPress={() => onEdit(secret)} style={styles.iconButton}>
               <MaterialSymbol ios="pencil" android="edit" size={16} color={stitchColors.onSurfaceVariant} />
             </Pressable>
@@ -298,7 +403,7 @@ function SecretsPanel({
               <MaterialSymbol ios="list.bullet" android="history" size={16} color={stitchColors.onSurfaceVariant} />
             </Pressable>
             {secret.isReleased ? null : (
-              <Pressable accessibilityLabel={`Release ${secret.instructionTitle}`} accessibilityRole="button" accessibilityState={{ disabled: pending }} disabled={pending} onPress={() => onRelease(secret)} style={[styles.iconButton, pending && styles.pendingAction]}>
+              <Pressable accessibilityLabel={`Share ${secret.instructionTitle}`} accessibilityRole="button" accessibilityState={{ disabled: pending }} disabled={pending} onPress={() => onRelease(secret)} style={[styles.iconButton, pending && styles.pendingAction]}>
                 <MaterialSymbol ios="lock.open" android="lock_open" size={16} color={stitchColors.onSurfaceVariant} />
               </Pressable>
             )}
@@ -309,10 +414,12 @@ function SecretsPanel({
         </View>
         );
       })}
-      <Pressable accessibilityRole="button" onPress={onAdd} style={styles.dashed}>
-        <MaterialSymbol ios="person.badge.shield.checkmark" android="add_moderator" size={16} color={stitchColors.onSurfaceVariant} />
-        <Text style={styles.dashedLabel}>Seal New Confidential Directive</Text>
-      </Pressable>
+      {secrets.length > 0 ? (
+        <Pressable accessibilityRole="button" onPress={onAdd} style={styles.dashed}>
+          <MaterialSymbol ios="plus" android="add" size={16} color={stitchColors.onSurfaceVariant} />
+          <Text style={styles.dashedLabel}>Add secure information</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -366,24 +473,39 @@ function BeneficiariesPanel({ beneficiaries, onAdd }: { beneficiaries: LegacyBen
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <View style={styles.cardHeading}>
-          <View style={styles.kickerRow}>
+          <View style={styles.panelTitleRow}>
             <MaterialSymbol
               ios="figure.2.and.child.holdinghands"
               android="diversity_1"
               size={18}
-              color={stitchColors.secondary}
+              color={stitchColors.onTertiaryContainer}
             />
-            <Text style={styles.cardKicker}>Release Conditions</Text>
+            <Text style={styles.cardTitle}>People You Care For</Text>
+            <LegacySectionHelp
+              accessibilityLabel="Help about people you care for"
+              title="People You Care For"
+              message="Individuals who may benefit from the guidance and information you leave behind."
+            />
           </View>
-          <Text style={styles.cardTitle}>Designated Beneficiaries</Text>
+          <Text style={styles.panelHelper}>Individuals who may benefit from the guidance and information you leave behind.</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={onAdd} style={styles.primaryPill}>
-          <MaterialSymbol ios="person.crop.circle.badge.plus" android="person_add" size={14} color={stitchColors.onPrimary} />
-          <Text style={styles.primaryPillLabel}>Add Heir</Text>
-        </Pressable>
+        {beneficiaries.length > 0 ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Add person" onPress={onAdd} style={styles.outlinePill}>
+            <MaterialSymbol ios="person.crop.circle.badge.plus" android="person_add" size={14} color={stitchColors.secondary} />
+            <Text style={styles.outlinePillLabel}>Add person</Text>
+          </Pressable>
+        ) : null}
       </View>
-      <Text style={styles.body}>People named on the family’s assets, with the share recorded for each nomination.</Text>
-      {beneficiaries.length === 0 ? <Text style={styles.body}>No nominees yet.</Text> : null}
+      {beneficiaries.length === 0 ? (
+        <EmptyState
+          title="Name the people who matter on your family records."
+          examples={['Partner or spouse', 'Children', 'A parent you support', 'A close friend', 'Extended family']}
+          buttonLabel="Add someone you care for"
+          onPress={onAdd}
+        />
+      ) : (
+        <Text style={styles.body}>People named on your records, with the share saved for each person.</Text>
+      )}
       {beneficiaries.map((person) => (
         <Heir
           key={person.id}
@@ -447,15 +569,28 @@ function ExecutorsPanel({ executors, onAdd }: { executors: LegacyExecutor[]; onA
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <View style={styles.cardHeading}>
-          <View style={styles.kickerRow}>
-            <MaterialSymbol ios="hammer" android="gavel" size={18} color={stitchColors.secondary} />
-            <Text style={styles.cardKicker}>Release Conditions</Text>
+          <View style={styles.panelTitleRow}>
+            <MaterialSymbol ios="checkmark.shield" android="verified_user" size={18} color={stitchColors.onTertiaryContainer} />
+            <Text style={styles.cardTitle}>Trusted Helpers</Text>
+            <LegacySectionHelp
+              accessibilityLabel="Help about trusted helpers"
+              title="Trusted Helpers"
+              message="People you choose who can assist your family according to your sharing preferences."
+            />
           </View>
-          <Text style={styles.cardTitle}>Appointed Executors</Text>
+          <Text style={styles.panelHelper}>People you choose who can assist your family according to your sharing preferences.</Text>
         </View>
       </View>
-      <Text style={styles.body}>Family members marked as executors.</Text>
-      {executors.length === 0 ? <Text style={styles.body}>No executors yet.</Text> : null}
+      {executors.length === 0 ? (
+        <EmptyState
+          title="Choose people who can help your family follow your plan."
+          examples={['A sibling', 'An adult child', 'A close friend', 'A trusted neighbor', 'Your partner']}
+          buttonLabel="Add a trusted helper"
+          onPress={onAdd}
+        />
+      ) : (
+        <Text style={styles.body}>Family members who can support your plan when needed.</Text>
+      )}
       {executors.map((member) => (
         <View key={member.id} style={styles.person}>
           <View style={styles.personCopy}>
@@ -471,7 +606,7 @@ function ExecutorsPanel({ executors, onAdd }: { executors: LegacyExecutor[]; onA
             <View style={styles.personText}>
               <View style={styles.nameRow}>
                 <Text style={styles.personName} numberOfLines={1}>{member.fullName}</Text>
-                <Text style={styles.primaryBadge}>Executor</Text>
+                <Text style={styles.primaryBadge}>Helper</Text>
               </View>
               <Text style={styles.personDetail} numberOfLines={1}>{label(member.relationship)}</Text>
             </View>
@@ -481,10 +616,12 @@ function ExecutorsPanel({ executors, onAdd }: { executors: LegacyExecutor[]; onA
           </View>
         </View>
       ))}
-      <Pressable accessibilityRole="button" onPress={onAdd} style={styles.dashed}>
-        <MaterialSymbol ios="person.crop.circle.badge.plus" android="person_add" size={16} color={stitchColors.onSurfaceVariant} />
-        <Text style={styles.dashedLabel}>Add Executor</Text>
-      </Pressable>
+      {executors.length > 0 ? (
+        <Pressable accessibilityRole="button" onPress={onAdd} style={styles.dashed}>
+          <MaterialSymbol ios="person.crop.circle.badge.plus" android="person_add" size={16} color={stitchColors.onSurfaceVariant} />
+          <Text style={styles.dashedLabel}>Add trusted helper</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -508,8 +645,58 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     letterSpacing: 0.55,
     fontWeight: '600',
-    color: stitchColors.secondary,
+    color: stitchColors.onSurfaceVariant,
     textTransform: 'uppercase',
+  },
+  panelTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  panelTitle: {
+    fontFamily: stitchFontFamily,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
+    color: stitchColors.onSurface,
+  },
+  emptyBlock: {
+    gap: 8,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLow,
+  },
+  emptyTitle: {
+    fontFamily: stitchFontFamily,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+    color: stitchColors.onSurface,
+  },
+  emptyBody: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    color: stitchColors.onSurfaceVariant,
+  },
+  emptyButton: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    minHeight: 44,
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: stitchColors.secondary,
+    backgroundColor: 'transparent',
+  },
+  emptyButtonLabel: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    fontWeight: '700',
+    color: stitchColors.secondary,
   },
   tabs: {
     flexDirection: 'row',
@@ -529,7 +716,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   tabSelected: {
-    backgroundColor: stitchColors.primary,
+    backgroundColor: stitchColors.primaryContainer,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.12,
@@ -580,18 +767,43 @@ const styles = StyleSheet.create({
   guideList: {
     gap: 8,
   },
+  panelTitleBlock: {
+    gap: 4,
+  },
+  panelHelper: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    color: stitchColors.onSurfaceVariant,
+  },
+  emptyExamplesLead: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: stitchColors.onSurfaceVariant,
+  },
+  emptyExampleLine: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    lineHeight: 20,
+    color: stitchColors.onSurfaceVariant,
+  },
   addGuide: {
     alignSelf: 'flex-start',
     borderRadius: 999,
-    backgroundColor: stitchColors.secondary,
+    borderWidth: 1,
+    borderColor: stitchColors.secondary,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 8,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   addGuideLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 12,
     fontWeight: '700',
-    color: stitchColors.onSecondary,
+    color: stitchColors.secondary,
   },
   emptyGuide: {
     fontFamily: stitchFontFamily,
@@ -866,10 +1078,54 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: stitchColors.onSurfaceVariant,
   },
+  flow: {
+    gap: 8,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: 'rgba(198, 198, 205, 0.35)',
+  },
+  flowTitle: {
+    fontFamily: stitchFontFamily,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: stitchColors.onSurface,
+  },
+  flowStep: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  flowIndex: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    overflow: 'hidden',
+    textAlign: 'center',
+    lineHeight: 22,
+    backgroundColor: stitchColors.primaryContainer,
+    fontFamily: stitchFontFamily,
+    fontSize: 11,
+    fontWeight: '700',
+    color: stitchColors.onPrimary,
+  },
+  flowText: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    color: stitchColors.onSurface,
+  },
   link: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
+    minHeight: 44,
+    paddingHorizontal: 8,
   },
   linkLabel: {
     fontFamily: stitchFontFamily,
@@ -948,30 +1204,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 218, 210, 0.5)',
+    backgroundColor: stitchColors.surfaceContainerHigh,
   },
   sealLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '600',
-    color: stitchColors.secondary,
+    color: stitchColors.onSurfaceVariant,
   },
-  primaryPill: {
+  outlinePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 8,
+    minHeight: 44,
     borderRadius: 999,
-    backgroundColor: stitchColors.primary,
+    borderWidth: 1,
+    borderColor: 'rgba(161, 62, 40, 0.45)',
   },
-  primaryPillLabel: {
+  outlinePillLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '700',
-    color: stitchColors.onPrimary,
+    color: stitchColors.secondary,
   },
   person: {
     flexDirection: 'row',
@@ -1070,12 +1328,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 218, 210, 0.5)',
+    backgroundColor: stitchColors.surfaceContainerHigh,
     fontFamily: stitchFontFamily,
     fontSize: 10,
     lineHeight: 14,
     fontWeight: '500',
-    color: stitchColors.secondary,
+    color: stitchColors.onSurfaceVariant,
   },
   shareGreen: {
     overflow: 'hidden',
