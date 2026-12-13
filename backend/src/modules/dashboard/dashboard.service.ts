@@ -1,3 +1,4 @@
+import type { FamilyRole } from '@prisma/client';
 import { dateOnly, decimal, iso } from '../../utils/http.js';
 import type { FamilyService } from '../families/family.service.js';
 import type { FamilyResponse } from '../families/families.types.js';
@@ -89,13 +90,16 @@ export class DashboardService {
 
   async home(actorId: string): Promise<HomeDashboard> {
     const family = await this.families.currentFamily(actorId);
-    const [assets, documents, memberCount, unreadNotifications] = await Promise.all([
+    const membership = await this.families.authorizeMember(family.id, actorId);
+    const [assets, storedDocuments, memberCount, unreadNotifications] = await Promise.all([
       this.dashboard.vaultAssets(family.id),
       this.dashboard.homeDocuments(family.id),
       this.dashboard.memberCount(family.id),
       this.dashboard.unreadCount(family.id, actorId),
     ]);
-    const metrics = buildMetrics(assets, documents);
+    const documents = storedDocuments.filter((document) => canSeeDocument(membership.role, document.isSharedWithFamily, document.uploadedById, actorId));
+    const visibleAssets = assets.filter((asset) => canSeeAsset(membership.role, asset.familyAccessible));
+    const metrics = buildMetrics(visibleAssets, documents);
     const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
     return {
       summary: {
@@ -106,7 +110,7 @@ export class DashboardService {
         unreadNotifications,
         documentCount: documents.length,
       },
-      tasks: attentionTasks(assets, documents),
+      tasks: attentionTasks(visibleAssets, documents),
       documents: [...documents]
         .sort((left, right) => (right.uploadedAt?.getTime() ?? 0) - (left.uploadedAt?.getTime() ?? 0))
         .slice(0, 5)
@@ -124,11 +128,12 @@ export class DashboardService {
 
   async summary(actorId: string): Promise<DashboardSummary> {
     const family = await this.families.currentFamily(actorId);
+    const membership = await this.families.authorizeMember(family.id, actorId);
     const [memberCount, documentCount, unreadNotifications, metrics] = await Promise.all([
       this.dashboard.memberCount(family.id),
-      this.dashboard.documentCount(family.id),
+      this.visibleDocumentCount(family.id, membership.role, actorId),
       this.dashboard.unreadCount(family.id, actorId),
-      this.metricsFor(family.id),
+      this.metricsFor(family.id, membership.role, actorId),
     ]);
     const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
     const overallScore = scoreFromMetrics(metrics);
@@ -167,12 +172,13 @@ export class DashboardService {
 
   async legacyStatus(actorId: string): Promise<LegacyStatus> {
     const family = await this.families.currentFamily(actorId);
+    const membership = await this.families.authorizeMember(family.id, actorId);
     const [assessment, rule, nominees, executors, documents, contacts] = await Promise.all([
       this.dashboard.assessment(family.id),
       this.dashboard.legacyRule(family.id),
       this.dashboard.nomineeCount(family.id),
       this.dashboard.executorCount(family.id),
-      this.dashboard.documentCount(family.id),
+      this.visibleDocumentCount(family.id, membership.role, actorId),
       this.dashboard.emergencyContactCount(family.id),
     ]);
     const score = assessment ? decimal(assessment.overallScore) : null;
@@ -190,17 +196,34 @@ export class DashboardService {
 
   async vaultMetrics(actorId: string): Promise<VaultMetric[]> {
     const family = await this.families.currentFamily(actorId);
-    return this.metricsFor(family.id);
+    const membership = await this.families.authorizeMember(family.id, actorId);
+    return this.metricsFor(family.id, membership.role, actorId);
   }
 
-  private async metricsFor(familyId: string): Promise<VaultMetric[]> {
+  private async visibleDocumentCount(familyId: string, role: FamilyRole, actorId: string): Promise<number> {
+    const documents = await this.dashboard.vaultDocuments(familyId);
+    return documents.filter((document) => canSeeDocument(role, document.isSharedWithFamily, document.uploadedById, actorId)).length;
+  }
+
+  private async metricsFor(familyId: string, role: FamilyRole, actorId: string): Promise<VaultMetric[]> {
     const [assets, documents] = await Promise.all([
       this.dashboard.vaultAssets(familyId),
       this.dashboard.vaultDocuments(familyId),
     ]);
-    return buildMetrics(assets, documents);
+    const visibleAssets = assets.filter((asset) => canSeeAsset(role, asset.familyAccessible));
+    return buildMetrics(visibleAssets, documents.filter((document) => canSeeDocument(role, document.isSharedWithFamily, document.uploadedById, actorId)));
   }
 
+}
+
+function canSeeAsset(role: FamilyRole, shared: boolean | null | undefined): boolean {
+  if (role === 'OWNER' || role === 'ADMIN') return true;
+  return Boolean(shared);
+}
+
+function canSeeDocument(role: FamilyRole, shared: boolean | null | undefined, _uploadedById: string | null | undefined, _actorId: string): boolean {
+  if (role === 'OWNER' || role === 'ADMIN') return true;
+  return Boolean(shared);
 }
 
 function buildMetrics(

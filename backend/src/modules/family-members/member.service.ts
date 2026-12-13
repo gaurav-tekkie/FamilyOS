@@ -1,9 +1,11 @@
-import type { FamilyMember } from '@prisma/client';
+import type { FamilyMember, FamilyRole } from '@prisma/client';
 import { AppError } from '../../utils/app-error.js';
+import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
 import { assertPhoto, readPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
 import type { UserRepository } from '../auth/user.repository.js';
 import type { FamilyRepository } from '../families/family.repository.js';
 import type { FamilyService } from '../families/family.service.js';
+import { recordActivity } from '../notifications/activity.js';
 import type { CreateMemberInput, FamilyMemberResponse, UpdateMemberInput } from './members.types.js';
 import type { MemberRepository, UpdateMemberData } from './member.repository.js';
 
@@ -24,12 +26,24 @@ export class MemberService {
   async create(familyId: string, actorId: string, input: CreateMemberInput): Promise<FamilyMemberResponse> {
     await this.families.authorizeManager(familyId, actorId);
     await this.assertLinkedUser(familyId, input.userId);
+    const mobile = mobileValue(input.mobile);
+    if (mobile) {
+      const existing = await this.members.findActiveByPhone(familyId, mobile);
+      if (existing?.linkEnabled === false) return this.relink(existing, input, actorId);
+      if (existing) {
+        await this.joinMatchingAccount(mobile);
+        throw new AppError(409, 'Conflict', 'A household member with this phone number already exists');
+      }
+    } else {
+      const existing = await this.members.findActiveByIdentity(familyId, input.fullName.trim(), input.relationship);
+      if (existing) throw new AppError(409, 'Conflict', 'This household member already exists');
+    }
     const member = await this.members.create({
       familyId,
       userId: input.userId ?? null,
       fullName: input.fullName.trim(),
       nickname: clean(input.nickname),
-      mobile: clean(input.mobile),
+      mobile,
       email: normalizeEmail(input.email),
       relationship: input.relationship,
       dateOfBirth: parseDate(input.dateOfBirth),
@@ -40,7 +54,18 @@ export class MemberService {
       isEmergencyContact: input.isEmergencyContact ?? false,
       accessLevel: input.accessLevel ?? 0,
     });
-    return toMember(member);
+    await this.joinMatchingAccount(mobile);
+    const saved = toMember(member);
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Family member added',
+      message: `${saved.fullName} was added.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'family_member',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async get(familyId: string, memberId: string, actorId: string): Promise<FamilyMemberResponse> {
@@ -59,13 +84,19 @@ export class MemberService {
     if (input.userId !== undefined) data.userId = input.userId;
     if (input.fullName !== undefined) data.fullName = input.fullName.trim();
     if (input.nickname !== undefined) data.nickname = clean(input.nickname);
-    if (input.mobile !== undefined) data.mobile = clean(input.mobile);
+    if (input.mobile !== undefined) {
+      data.mobile = mobileValue(input.mobile);
+      if (data.mobile) data.linkEnabled = true;
+    }
     if (input.email !== undefined) data.email = normalizeEmail(input.email);
-    if (input.relationship !== undefined) data.relationship = input.relationship;
+    if (input.relationship !== undefined && member.relationship === 'SELF') data.relationship = 'SELF';
+    else if (input.relationship !== undefined) data.relationship = input.relationship;
     if (input.dateOfBirth !== undefined) data.dateOfBirth = parseDate(input.dateOfBirth);
     if (input.photoUrl !== undefined) data.photoUrl = clean(input.photoUrl);
     if (input.isPrimaryFinancialManager !== undefined) data.isPrimaryFinancialManager = input.isPrimaryFinancialManager;
     if (input.isExecutor !== undefined) data.isExecutor = input.isExecutor;
+    if (input.accessLevel !== undefined && input.accessLevel >= 4) data.isExecutor = false;
+    if (input.accessLevel === 2) data.isExecutor = true;
     if (input.isGuardian !== undefined) data.isGuardian = input.isGuardian;
     if (input.isEmergencyContact !== undefined) data.isEmergencyContact = input.isEmergencyContact;
     if (input.emergencyOptOut !== undefined) data.emergencyOptOut = input.emergencyOptOut;
@@ -78,7 +109,18 @@ export class MemberService {
       data.lastReviewedAt = input.lastReviewedAt === null ? null : new Date(input.lastReviewedAt);
     }
 
-    return toMember(await this.members.update(member.id, data));
+    const saved = toMember(await this.members.update(member.id, data));
+    if (data.mobile) await this.joinMatchingAccount(data.mobile);
+    await recordActivity({
+      familyId: member.familyId,
+      actorId,
+      title: 'Family member updated',
+      message: `${saved.fullName} was updated.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'family_member',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async savePhoto(familyId: string, memberId: string, actorId: string, file: { buffer: Buffer; mimetype: string; size: number }): Promise<FamilyMemberResponse> {
@@ -86,7 +128,17 @@ export class MemberService {
     assertPhoto(file);
     const member = await this.requireMember(familyId, memberId);
     const photoUrl = await writePhoto(`members/${familyId}/${member.id}`, file.mimetype, file.buffer);
-    return toMember(await this.members.update(member.id, { photoUrl }));
+    const saved = toMember(await this.members.update(member.id, { photoUrl }));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Family photo updated',
+      message: `${saved.fullName}'s photo was updated.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'family_member',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async openPhoto(familyId: string, memberId: string, actorId: string): Promise<StoredPhoto> {
@@ -106,7 +158,17 @@ export class MemberService {
     if (!member.isDeleted) {
       return toMember(member);
     }
-    return toMember(await this.members.restore(member.id));
+    const saved = toMember(await this.members.restore(member.id));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Family member restored',
+      message: `${saved.fullName} was restored.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'family_member',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async purge(familyId: string, memberId: string, actorId: string): Promise<void> {
@@ -128,7 +190,58 @@ export class MemberService {
     if (ownedAssets > 0) {
       throw new AppError(400, 'Bad Request', 'Member still owns assets');
     }
+    if (member.userId) {
+      const membership = await this.familyRecords.findMembership(member.familyId, member.userId);
+      if (membership && membership.role !== 'OWNER') await this.familyRecords.deleteMembership(membership.id);
+    }
     await this.members.softDelete(member.id);
+    await recordActivity({
+      familyId: member.familyId,
+      actorId,
+      title: 'Family member archived',
+      message: `${member.fullName} was archived.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'family_member',
+      relatedEntityId: member.id,
+    });
+  }
+
+  private async relink(existing: FamilyMember, input: CreateMemberInput, actorId: string): Promise<FamilyMemberResponse> {
+    const mobile = mobileValue(input.mobile);
+    const linkedUser = mobile ? await this.users.findActiveByMobile(mobile) : null;
+    const userId = input.userId ?? linkedUser?.id ?? null;
+    if (userId) {
+      const membership = await this.familyRecords.findMembership(existing.familyId, userId);
+      if (!membership) {
+        await this.familyRecords.createMembership({ familyId: existing.familyId, userId, role: 'MEMBER' satisfies FamilyRole });
+      }
+    }
+    const saved = toMember(await this.members.update(existing.id, {
+      userId,
+      fullName: input.fullName.trim(),
+      mobile,
+      email: input.email === undefined ? existing.email : normalizeEmail(input.email),
+      relationship: input.relationship,
+      linkEnabled: true,
+      isGuardian: input.isGuardian ?? existing.isGuardian,
+    }));
+    await this.joinMatchingAccount(mobile);
+    await recordActivity({
+      familyId: existing.familyId,
+      actorId,
+      title: 'Family member updated',
+      message: `${saved.fullName} was updated.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'family_member',
+      relatedEntityId: saved.id,
+    });
+    return saved;
+  }
+
+  private async joinMatchingAccount(mobile: string | null): Promise<void> {
+    if (!mobile) return;
+    const account = await this.users.findActiveByMobile(mobile);
+    if (account) await this.families.prepareHousehold(account.id);
   }
 
   private async requireMember(familyId: string, memberId: string): Promise<FamilyMember> {
@@ -179,6 +292,13 @@ function toMember(member: FamilyMember): FamilyMemberResponse {
     createdAt: member.createdAt.toISOString(),
     updatedAt: member.updatedAt.toISOString(),
   };
+}
+
+function mobileValue(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null;
+  const mobile = nationalMobile(value);
+  if (!mobile) throw new AppError(400, 'Bad Request', MOBILE_MESSAGE);
+  return mobile;
 }
 
 function clean(value: string | null | undefined): string | null {

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ArchiveBulkBar, ArchiveCheck } from '@/components/archive/ArchiveBulkBar';
 import { AssetSheet, type AssetDraft } from '@/components/vault/AssetSheet';
@@ -26,6 +26,8 @@ import type { DocumentCategory } from '@/lib/documents/types';
 
 export default function VaultCategoryScreen() {
   const { id, choice } = useLocalSearchParams<{ id?: string; choice?: string }>();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Platform.OS === 'android' ? Math.max(insets.bottom, 48) : insets.bottom;
   const openedChoice = useRef(false);
   const group = vaultGroup(typeof id === 'string' ? id : undefined);
   const title = group?.title ?? 'Full vault';
@@ -47,8 +49,11 @@ export default function VaultCategoryScreen() {
   const [toast, setToast] = useState<{ message: string; onUndo?: () => void } | null>(null);
   const [hidingId, setHidingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const pendingArchive = useRef<{ id: string; kind: 'document' | 'asset'; document?: VaultDocument; asset?: FinancialAsset } | null>(null);
+  const pendingArchive = useRef<{ id: string; kind: 'document' | 'asset'; document?: VaultDocument; asset?: FinancialAsset; attachedDocuments: VaultDocument[]; cancelled: boolean; committed: boolean; reverted: boolean } | null>(null);
   const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressedIds = useRef(new Set<string>());
+  const revivingIds = useRef(new Set<string>());
+  const mounted = useRef(true);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -58,8 +63,26 @@ export default function VaultCategoryScreen() {
         group ? Promise.all(group.assets.map((assetType) => assetApi.listAssets(assetType))).then((groups) => groups.flat()) : assetApi.listAssets(),
         documentApi.listDocuments(),
       ]);
-      setAssets(holdings.filter((asset) => !group || group.assets.includes(asset.assetType)));
-      setDocuments(files.filter((document) => !group || group.documents.includes(document.documentType ?? 'OTHER')));
+      const visibleAssets = holdings.filter((asset) => !group || group.assets.includes(asset.assetType));
+      const visibleFiles = files.filter((document) => !group || group.documents.includes(document.documentType ?? 'OTHER'));
+      for (const id of suppressedIds.current) {
+        if (!visibleAssets.some((asset) => asset.id === id) && !visibleFiles.some((document) => document.id === id)) {
+          suppressedIds.current.delete(id);
+        }
+      }
+      for (const id of revivingIds.current) {
+        if (visibleAssets.some((asset) => asset.id === id) || visibleFiles.some((document) => document.id === id)) {
+          revivingIds.current.delete(id);
+        }
+      }
+      setAssets((current) => [
+        ...current.filter((asset) => revivingIds.current.has(asset.id) && !visibleAssets.some((item) => item.id === asset.id)),
+        ...visibleAssets.filter((asset) => !suppressedIds.current.has(asset.id)),
+      ]);
+      setDocuments((current) => [
+        ...current.filter((document) => revivingIds.current.has(document.id) && !visibleFiles.some((item) => item.id === document.id)),
+        ...visibleFiles.filter((document) => !suppressedIds.current.has(document.id)),
+      ]);
       setSelected(new Set());
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not open this category'));
@@ -69,12 +92,8 @@ export default function VaultCategoryScreen() {
   }, [group]);
 
   useEffect(() => () => {
+    mounted.current = false;
     if (archiveTimer.current) clearTimeout(archiveTimer.current);
-    const pending = pendingArchive.current;
-    pendingArchive.current = null;
-    if (!pending) return;
-    const request = pending.kind === 'asset' ? assetApi.deleteAsset(pending.id) : documentApi.deleteDocument(pending.id);
-    void request;
   }, []);
 
   useEffect(() => {
@@ -241,7 +260,7 @@ export default function VaultCategoryScreen() {
       if (draft.file) saved = await documentApi.uploadDocument(editing.id, draft.file);
       setEditing(null);
       setDocuments((current) => current.map((item) => (item.id === saved.id ? saved : item)));
-      await load();
+      void load();
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not update this document'));
     } finally {
@@ -249,10 +268,17 @@ export default function VaultCategoryScreen() {
     }
   }
 
-  function restorePending(pending: { document?: VaultDocument; asset?: FinancialAsset }) {
+  function restorePending(pending: { document?: VaultDocument; asset?: FinancialAsset; attachedDocuments?: VaultDocument[] }) {
     if (pending.document) {
       const document = pending.document;
       setDocuments((current) => current.some((item) => item.id === document.id) ? current : [document, ...current]);
+    }
+    if (pending.attachedDocuments && pending.attachedDocuments.length > 0) {
+      const attachedDocuments = pending.attachedDocuments;
+      setDocuments((current) => {
+        const ids = new Set(current.map((item) => item.id));
+        return [...attachedDocuments.filter((item) => !ids.has(item.id)), ...current];
+      });
     }
     if (pending.asset) {
       const asset = pending.asset;
@@ -260,43 +286,101 @@ export default function VaultCategoryScreen() {
     }
   }
 
-  async function commitArchive() {
-    const pending = pendingArchive.current;
-    if (!pending) return;
-    pendingArchive.current = null;
-    if (archiveTimer.current) clearTimeout(archiveTimer.current);
-    archiveTimer.current = null;
+  async function undoArchive(pending: { id: string; kind: 'document' | 'asset'; reverted: boolean }) {
+    if (pending.reverted) return;
+    pending.reverted = true;
+    const request = pending.kind === 'asset' ? assetApi.restoreAsset(pending.id) : documentApi.restoreDocument(pending.id);
     try {
-      if (pending.kind === 'asset') await assetApi.deleteAsset(pending.id);
-      else await documentApi.deleteDocument(pending.id);
-      if (pending.document) setDocuments((current) => current.filter((item) => item.id !== pending.id));
-      if (pending.asset) setAssets((current) => current.filter((item) => item.id !== pending.id));
+      await request;
+      revivingIds.current.delete(pending.id);
     } catch (cause) {
-      restorePending(pending);
-      setError(authErrorMessage(cause, 'Could not archive this record'));
-    } finally {
-      setHidingId((current) => (current === pending.id ? null : current));
+      const message = authErrorMessage(cause, 'Could not undo the archive');
+      revivingIds.current.delete(pending.id);
+      suppressedIds.current.add(pending.id);
+      if (mounted.current) {
+        setHidingId(pending.id);
+        setError(message);
+      }
+      Alert.alert('Could not undo', message);
     }
   }
 
   function beginArchive(item: { id: string; kind: 'document' | 'asset'; name: string; document?: VaultDocument; asset?: FinancialAsset }) {
-    if (pendingArchive.current && pendingArchive.current.id !== item.id) void commitArchive();
-    pendingArchive.current = { id: item.id, kind: item.kind, document: item.document, asset: item.asset };
-    setHidingId(item.id);
-    if (archiveTimer.current) clearTimeout(archiveTimer.current);
-    const undo = () => {
-      if (pendingArchive.current?.id !== item.id) return;
+    if (pendingArchive.current && pendingArchive.current.id !== item.id) {
       pendingArchive.current = null;
       if (archiveTimer.current) clearTimeout(archiveTimer.current);
       archiveTimer.current = null;
+    }
+    const attachedDocuments = item.asset ? documents.filter((document) => document.assetId === item.asset?.id) : [];
+    const pending = { id: item.id, kind: item.kind, document: item.document, asset: item.asset, attachedDocuments, cancelled: false, committed: false, reverted: false };
+    pendingArchive.current = pending;
+    suppressedIds.current.add(item.id);
+    for (const document of attachedDocuments) suppressedIds.current.add(document.id);
+    setHidingId(item.id);
+    if (archiveTimer.current) clearTimeout(archiveTimer.current);
+    const undo = () => {
+      if (pending.cancelled || pendingArchive.current?.id !== item.id) return;
+      pending.cancelled = true;
+      pendingArchive.current = null;
+      if (archiveTimer.current) clearTimeout(archiveTimer.current);
+      archiveTimer.current = null;
+      suppressedIds.current.delete(item.id);
+      for (const document of pending.attachedDocuments) suppressedIds.current.delete(document.id);
+      if (pending.committed) {
+        revivingIds.current.add(item.id);
+        for (const document of pending.attachedDocuments) revivingIds.current.add(document.id);
+      }
       setHidingId((current) => (current === item.id ? null : current));
+      restorePending(pending);
       setToast(null);
+      if (pending.committed) void undoArchive(pending);
     };
     setToast({ message: `${item.name} archived`, onUndo: undo });
     archiveTimer.current = setTimeout(() => {
+      if (pendingArchive.current?.id === item.id) pendingArchive.current = null;
       setToast((current) => (current?.onUndo === undo ? null : current));
-      void commitArchive();
+      if ((pending.committed || pending.cancelled) && mounted.current) {
+        setHidingId((current) => (current === item.id ? null : current));
+      }
     }, 5000);
+    void (async () => {
+      try {
+        if (pending.kind === 'asset') await assetApi.deleteAsset(pending.id);
+        else await documentApi.deleteDocument(pending.id);
+        pending.committed = true;
+        if (pending.cancelled) {
+          revivingIds.current.add(item.id);
+          await undoArchive(pending);
+          return;
+        }
+        if (!mounted.current) return;
+        if (pending.document) setDocuments((current) => current.filter((row) => row.id !== pending.id));
+        if (pending.asset) {
+          const attached = new Set(pending.attachedDocuments.map((document) => document.id));
+          setAssets((current) => current.filter((row) => row.id !== pending.id));
+          if (attached.size > 0) setDocuments((current) => current.filter((row) => !attached.has(row.id)));
+        }
+        setHidingId((current) => (current === pending.id ? null : current));
+      } catch (cause) {
+        if (pending.cancelled) return;
+        pending.cancelled = true;
+        suppressedIds.current.delete(item.id);
+        for (const document of pending.attachedDocuments) suppressedIds.current.delete(document.id);
+        if (pendingArchive.current?.id === item.id) {
+          pendingArchive.current = null;
+          if (archiveTimer.current) clearTimeout(archiveTimer.current);
+          archiveTimer.current = null;
+        }
+        const message = authErrorMessage(cause, 'Could not archive this record');
+        if (mounted.current) {
+          restorePending(pending);
+          setHidingId((current) => (current === pending.id ? null : current));
+          setError(message);
+          setToast({ message });
+        }
+        Alert.alert('Could not archive', message);
+      }
+    })();
   }
 
   function askDelete(document: VaultDocument) {
@@ -367,7 +451,7 @@ export default function VaultCategoryScreen() {
   }
 
   async function deleteSelected() {
-    if (pendingArchive.current) await commitArchive();
+    if (pendingArchive.current) pendingArchive.current = null;
     const chosenDocuments = visibleDocuments.filter((document) => selected.has(documentKey(document.id)));
     const chosenAssets = visibleAssets.filter((asset) => selected.has(assetKey(asset.id)));
     setBusyId('bulk');
@@ -394,7 +478,10 @@ export default function VaultCategoryScreen() {
     const removedDocuments = new Set(archivedDocuments.map((document) => document.id));
     const removedAssets = new Set(archivedAssets.map((asset) => asset.id));
     if (removedDocuments.size > 0) setDocuments((current) => current.filter((document) => !removedDocuments.has(document.id)));
-    if (removedAssets.size > 0) setAssets((current) => current.filter((asset) => !removedAssets.has(asset.id)));
+    if (removedAssets.size > 0) {
+      setAssets((current) => current.filter((asset) => !removedAssets.has(asset.id)));
+      setDocuments((current) => current.filter((document) => !document.assetId || !removedAssets.has(document.assetId)));
+    }
     setSelected((current) => {
       const next = new Set(current);
       for (const document of archivedDocuments) next.delete(documentKey(document.id));
@@ -419,7 +506,11 @@ export default function VaultCategoryScreen() {
       };
       setToast({ message: removed === 1 ? '1 record archived' : `${removed} records archived`, onUndo: undo });
     }
-    if (failures.length > 0) setError(failures[0] ?? 'Could not delete every selected record');
+    if (failures.length > 0) {
+      const message = failures[0] ?? 'Could not archive every selected record';
+      setError(message);
+      Alert.alert('Could not archive', message);
+    }
     setBusyId(null);
   }
 
@@ -619,7 +710,7 @@ export default function VaultCategoryScreen() {
       </ScrollView>
       <Modal visible={chooserOpen} transparent animationType="fade" onRequestClose={() => setChooserOpen(false)}>
         <Pressable style={styles.chooserBackdrop} onPress={() => setChooserOpen(false)}>
-          <Pressable style={styles.chooserSheet} onPress={() => {}}>
+          <Pressable style={[styles.chooserSheet, { paddingBottom: 20 + bottomInset }]} onPress={() => {}}>
             <Text style={styles.chooserTitle}>Add to {title}</Text>
             {choices.map((choice) => (
               <Pressable key={choice.id} accessibilityRole="button" onPress={() => openChoice(choice)} style={styles.chooserChoice}>
@@ -627,6 +718,7 @@ export default function VaultCategoryScreen() {
                 <Text style={styles.chooserLabel}>{choice.label}</Text>
               </Pressable>
             ))}
+            <View style={{ height: bottomInset }} />
           </Pressable>
         </Pressable>
       </Modal>
@@ -802,7 +894,7 @@ async function openDocument(document: VaultDocument, setError: (message: string 
 
 const styles = StyleSheet.create({
   chooserBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(27, 28, 26, 0.4)' },
-  chooserSheet: { gap: 8, padding: 20, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: stitchColors.surface },
+  chooserSheet: { gap: 8, paddingHorizontal: 20, paddingTop: 20, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: stitchColors.surface },
   chooserTitle: { fontFamily: stitchFontFamily, fontSize: 18, fontWeight: '700', color: stitchColors.onSurface, marginBottom: 4 },
   chooserChoice: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   chooserLabel: { fontFamily: stitchFontFamily, fontSize: 16, color: stitchColors.onSurface },

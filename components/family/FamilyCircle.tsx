@@ -59,10 +59,10 @@ export function FamilyCircle({ members, onArchive, onEdit }: FamilyCircleProps) 
                   accessibilityRole="button"
                   onPress={() => onArchive(member)}
                   style={styles.archive}>
-                  <MaterialSymbol ios="archivebox" android="archive" size={18} color={stitchColors.outline} />
+                  <MaterialSymbol ios="archivebox" android="archive" size={28} color={stitchColors.outline} />
                 </Pressable>
               ) : null}
-              <Pressable accessibilityLabel={`Edit ${member.name}`} accessibilityRole="button" onPress={() => onEdit(member)}>
+              <Pressable accessibilityLabel={`Edit ${member.name}`} accessibilityRole="button" onPress={() => onEdit(member)} style={styles.edit}>
                 <MaterialSymbol ios="chevron.right" android="chevron_right" size={20} color={stitchColors.onSurfaceVariant} />
               </Pressable>
             </View>
@@ -197,11 +197,15 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginLeft: 8,
+    gap: 20,
+    marginLeft: 16,
   },
   archive: {
-    padding: 6,
+    padding: 10,
+    borderRadius: 8,
+  },
+  edit: {
+    padding: 10,
     borderRadius: 8,
   },
 });

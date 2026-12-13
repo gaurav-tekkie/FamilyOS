@@ -5,12 +5,15 @@ type NotificationsProps = {
   items: AppNotification[];
   onRead: (item: AppNotification) => void;
   onReadAll: () => void;
+  onClearAll: () => void;
 };
 
-export function Notifications({ items, onRead, onReadAll }: NotificationsProps) {
+export function Notifications({ items, onRead, onReadAll, onClearAll }: NotificationsProps) {
   const unread = items.filter((item) => !item.isRead).length;
-  const ordered = [...items].sort((left, right) => Number(left.isRead) - Number(right.isRead));
-  const cards: PriorityItem[] = ordered.map((item) => ({
+  const recent = [...items]
+    .sort((left, right) => Date.parse(right.createdAt ?? '') - Date.parse(left.createdAt ?? ''))
+    .slice(0, 5);
+  const cards: PriorityItem[] = recent.map((item) => ({
     id: item.id,
     title: item.title,
     detail: item.message,
@@ -24,8 +27,8 @@ export function Notifications({ items, onRead, onReadAll }: NotificationsProps) 
     <PrioritySection
       title="Notifications"
       icon={{ ios: 'bell', android: 'notifications' }}
-      aside={unread > 0 ? 'Mark all read' : items.length === 0 ? 'All clear' : `${items.length} read`}
-      onAside={unread > 0 ? onReadAll : undefined}
+      aside={unread > 0 ? 'Mark as read' : items.length > 0 ? 'Clear all' : 'All clear'}
+      onAside={unread > 0 ? onReadAll : items.length > 0 ? onClearAll : undefined}
       items={cards}
       empty="Nothing new"
     />

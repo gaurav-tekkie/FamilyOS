@@ -46,6 +46,10 @@ export class NotificationRepository {
   markAllRead(familyId: string, userId: string): Promise<unknown> {
     return this.db.notification.updateMany({ where: { familyId, userId, ...active }, data: { isRead: true } });
   }
+
+  clearAll(familyId: string, userId: string): Promise<unknown> {
+    return this.db.notification.updateMany({ where: { familyId, userId, ...active }, data: { isDeleted: true } });
+  }
 }
 
 export const notificationRepository = new NotificationRepository(prisma);

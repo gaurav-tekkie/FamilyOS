@@ -1,6 +1,7 @@
 import { Prisma, type LegacyReleaseRule } from '@prisma/client';
 import { AppError } from '../../utils/app-error.js';
 import type { FamilyService } from '../families/family.service.js';
+import { recordActivity } from '../notifications/activity.js';
 import type { LegacyRuleResponse, LegacyRuleWrite } from './legacy.types.js';
 import type { LegacyRepository } from './legacy.repository.js';
 
@@ -19,7 +20,17 @@ export class LegacyService {
 
   async save(familyId: string, actorId: string, input: LegacyRuleWrite): Promise<LegacyRuleResponse> {
     await this.families.authorizeManager(familyId, actorId);
-    return toRule(await this.legacy.save(familyId, input));
+    const saved = toRule(await this.legacy.save(familyId, input));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Sharing preferences updated',
+      message: 'Sharing preferences were saved.',
+      notificationType: 'ACCESS',
+      relatedEntityType: 'legacy_rule',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async list(familyId: string, actorId: string): Promise<LegacyRuleResponse[]> {
@@ -30,7 +41,17 @@ export class LegacyService {
   async create(familyId: string, actorId: string, input: LegacyRuleWrite): Promise<LegacyRuleResponse> {
     await this.families.authorizeManager(familyId, actorId);
     try {
-      return toRule(await this.legacy.create(familyId, input));
+      const saved = toRule(await this.legacy.create(familyId, input));
+      await recordActivity({
+        familyId,
+        actorId,
+        title: 'Sharing preferences added',
+        message: 'Sharing preferences were added.',
+        notificationType: 'ACCESS',
+        relatedEntityType: 'legacy_rule',
+        relatedEntityId: saved.id,
+      });
+      return saved;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new AppError(409, 'Conflict', 'This family already has a legacy release rule');
@@ -42,13 +63,32 @@ export class LegacyService {
   async update(familyId: string, ruleId: string, actorId: string, input: Partial<LegacyRuleWrite>): Promise<LegacyRuleResponse> {
     await this.families.authorizeManager(familyId, actorId);
     const current = await this.requireRule(familyId, ruleId);
-    return toRule(await this.legacy.update(current.id, input));
+    const saved = toRule(await this.legacy.update(current.id, input));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Sharing preferences updated',
+      message: 'Sharing preferences were updated.',
+      notificationType: 'ACCESS',
+      relatedEntityType: 'legacy_rule',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async remove(familyId: string, ruleId: string, actorId: string): Promise<void> {
     await this.families.authorizeManager(familyId, actorId);
     const current = await this.requireRule(familyId, ruleId);
     await this.legacy.remove(current.id);
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Sharing preferences removed',
+      message: 'Sharing preferences were removed.',
+      notificationType: 'ACCESS',
+      relatedEntityType: 'legacy_rule',
+      relatedEntityId: current.id,
+    });
   }
 
   private async requireRule(familyId: string, ruleId: string): Promise<LegacyReleaseRule> {

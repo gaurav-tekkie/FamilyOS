@@ -4,7 +4,7 @@ const uuid = z.string().uuid();
 const contactFields = {
   familyMemberId: uuid.nullable().optional(),
   contactName: z.string().trim().min(1).max(200).nullable().optional(),
-  phone: z.string().trim().min(1).max(20).nullable().optional(),
+  phone: z.string().trim().min(1).max(24).nullable().optional(),
   email: z.string().trim().email().max(255).nullable().optional(),
   priorityOrder: z.number().int().positive().nullable().optional(),
   isExternal: z.boolean().optional(),

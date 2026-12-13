@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalMobile } from '../../utils/mobile-field.js';
 import { relationshipTypes } from './members.types.js';
 
 const relationship = z.enum(relationshipTypes);
@@ -9,7 +10,7 @@ const memberFields = {
   userId: uuid.nullable().optional(),
   fullName: z.string().trim().min(1).max(200),
   nickname: z.string().trim().min(1).max(100).nullable().optional(),
-  mobile: z.string().trim().min(1).max(20).nullable().optional(),
+  mobile: optionalMobile,
   email: z.string().trim().email().max(255).nullable().optional(),
   relationship,
   dateOfBirth: dateOnly.nullable().optional(),

@@ -2,8 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-
 import { ActionRequired } from '@/components/home/ActionRequired';
 import { FamilyCollage } from '@/components/home/FamilyCollage';
 import { FamilyEssentials } from '@/components/home/FamilyEssentials';
@@ -14,6 +12,7 @@ import { ReadinessCard } from '@/components/home/ReadinessCard';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/session';
 import * as dashboardApi from '@/lib/dashboard/api';
 import type { DashboardSummary, HomeDashboard, RecentDocument, UpcomingTask } from '@/lib/dashboard/types';
 import * as familyApi from '@/lib/family/api';
@@ -41,8 +40,10 @@ export default function HomeScreen() {
   const [members, setMembers] = useState<FamilyMemberRecord[]>([]);
   const [faces, setFaces] = useState<{ id: string; name: string; uri: string | null }[]>([]);
   const [coverUri, setCoverUri] = useState<string | null>(null);
+  const { user } = useAuth();
   const requestId = useRef(0);
   const hasContent = useRef(false);
+  const ensuredFamily = useRef(false);
   const { ref: scrollRef, onScroll } = useTabScroll('index');
 
   const load = useCallback(async () => {
@@ -76,7 +77,20 @@ export default function HomeScreen() {
       setCoverUri((current) => cover ?? (current?.startsWith('data:') ? current : null));
     } catch (cause) {
       if (request !== requestId.current) return;
-      if (cause instanceof ApiError && cause.status === 404) {
+      const missing = cause instanceof ApiError && cause.status === 404 && /family not found/i.test(cause.message);
+      if (missing && !ensuredFamily.current) {
+        ensuredFamily.current = true;
+        const name = user?.fullName?.trim();
+        try {
+          await familyApi.createFamily(name ? `${name}'s family` : 'My family');
+          if (request !== requestId.current) return;
+          void load();
+          return;
+        } catch (createCause) {
+          if (request !== requestId.current) return;
+          setError(createCause instanceof ApiError ? createCause.message : 'Could not open the family dashboard');
+        }
+      } else if (missing) {
         hasContent.current = false;
         setMissingFamily(true);
         setSummary(null);
@@ -89,7 +103,7 @@ export default function HomeScreen() {
     } finally {
       if (request === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [user?.fullName]);
 
   useEffect(() => {
     void load();
@@ -116,9 +130,9 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
+      <View style={styles.header}>
         <StitchHeader title="Home" />
-      </SafeAreaView>
+      </View>
       <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={16} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -152,18 +166,32 @@ export default function HomeScreen() {
           <Notifications
             items={notes}
             onRead={(item) => {
-              if (item.isRead) return;
-              void notificationApi.markNotificationRead(item.id).then((updated) => {
-                setNotes((current) => current.map((note) => (note.id === updated.id ? updated : note)));
-              }).catch((cause: unknown) => {
-                setError(cause instanceof ApiError ? cause.message : 'Could not update the notification');
-              });
+              if (!item.isRead) {
+                void notificationApi.markNotificationRead(item.id).then((updated) => {
+                  setNotes((current) => current.map((note) => (note.id === updated.id ? updated : note)));
+                }).catch((cause: unknown) => {
+                  setError(cause instanceof ApiError ? cause.message : 'Could not update the notification');
+                });
+              }
+              const entity = item.relatedEntityType?.toLowerCase();
+              if (entity === 'document') {
+                router.push('/vault');
+                return;
+              }
+              router.push('/family');
             }}
             onReadAll={() => {
               void notificationApi.markAllNotificationsRead().then(() => {
                 setNotes((current) => current.map((note) => ({ ...note, isRead: true })));
               }).catch((cause: unknown) => {
                 setError(cause instanceof ApiError ? cause.message : 'Could not update the notifications');
+              });
+            }}
+            onClearAll={() => {
+              void notificationApi.clearAllNotifications().then(() => {
+                setNotes([]);
+              }).catch((cause: unknown) => {
+                setError(cause instanceof ApiError ? cause.message : 'Could not clear the notifications');
               });
             }}
           />

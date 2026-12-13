@@ -126,6 +126,49 @@ export default function RestoreArchiveScreen() {
     setSelected(selected.size === keys.length ? new Set() : new Set(keys));
   }
 
+  function confirmUnarchiveSelected() {
+    const count = selected.size;
+    if (count === 0) return;
+    Alert.alert('Unarchive all', `Restore ${count} archived ${count === 1 ? 'item' : 'items'}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Unarchive all', onPress: () => void unarchiveSelected() },
+    ]);
+  }
+
+  async function unarchiveSelected() {
+    setBusyId('bulk');
+    setError(null);
+    const failures: string[] = [];
+    for (const member of members.filter((member) => selected.has(memberKey(member.id)))) {
+      try {
+        await familyApi.restoreMember(member.id);
+        setMembers((current) => current.filter((item) => item.id !== member.id));
+        setSelected((current) => {
+          const next = new Set(current);
+          next.delete(memberKey(member.id));
+          return next;
+        });
+      } catch (cause) {
+        failures.push(cause instanceof ApiError ? cause.message : member.fullName);
+      }
+    }
+    for (const contact of contacts.filter((contact) => selected.has(contactKey(contact.id)))) {
+      try {
+        await emergencyApi.restoreContact(contact.id);
+        setContacts((current) => current.filter((item) => item.id !== contact.id));
+        setSelected((current) => {
+          const next = new Set(current);
+          next.delete(contactKey(contact.id));
+          return next;
+        });
+      } catch (cause) {
+        failures.push(cause instanceof ApiError ? cause.message : (contact.contactName ?? 'Contact'));
+      }
+    }
+    if (failures.length > 0) setError(failures[0] ?? 'Could not restore every selected item');
+    setBusyId(null);
+  }
+
   function confirmDeleteSelected() {
     const count = selected.size;
     if (count === 0) return;
@@ -186,6 +229,7 @@ export default function RestoreArchiveScreen() {
           selectedCount={selected.size}
           disabled={busyId != null}
           onToggleAll={toggleAll}
+          onUnarchiveSelected={confirmUnarchiveSelected}
           onDeleteSelected={confirmDeleteSelected}
         />
         {members.length > 0 ? <Text style={styles.section}>Family members</Text> : null}

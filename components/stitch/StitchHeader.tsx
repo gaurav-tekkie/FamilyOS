@@ -1,40 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AccountMenu, accountInitials } from '@/components/stitch/AccountMenu';
-import { stitchAssets, stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { useAuth } from '@/lib/auth/session';
 import { useProfilePhoto } from '@/lib/auth/use-profile-photo';
 
 export function StitchHeader({ title }: { title: string }) {
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const [logoWidth, setLogoWidth] = useState(32);
   const [accountOpen, setAccountOpen] = useState(false);
   const accountName = user?.fullName?.trim() || 'Your account';
   const photoUri = useProfilePhoto(user);
 
-  useEffect(() => {
-    Image.getSize(
-      stitchAssets.logo,
-      (width, height) => {
-        if (height > 0) {
-          setLogoWidth(Math.round((32 * width) / height));
-        }
-      },
-      () => {
-        setLogoWidth(32);
-      },
-    );
-  }, []);
-
   return (
+    <View style={[styles.safe, { paddingTop: insets.top }]}>
     <View style={styles.bar}>
       <View style={styles.brand}>
         <Image
-          accessibilityLabel="Family OS Logo"
-          source={{ uri: stitchAssets.logo }}
-          resizeMode="contain"
-          style={[styles.logo, { width: logoWidth }]}
+          accessibilityLabel="Family OS"
+          source={require('@/assets/images/icon.png')}
+          resizeMode="cover"
+          style={styles.logo}
         />
         <View style={styles.titles}>
           <Text numberOfLines={1} style={styles.brandName}>Family OS</Text>
@@ -59,10 +47,14 @@ export function StitchHeader({ title }: { title: string }) {
       </View>
       <AccountMenu visible={accountOpen} onClose={() => setAccountOpen(false)} />
     </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  safe: {
+    backgroundColor: stitchColors.surface,
+  },
   bar: {
     height: 72,
     paddingHorizontal: 20,
@@ -85,11 +77,14 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   logo: {
+    width: 32,
     height: 32,
-    flexShrink: 1,
+    borderRadius: 8,
+    flexShrink: 0,
   },
   titles: {
-    flexShrink: 0,
+    flex: 1,
+    minWidth: 0,
   },
   brandName: {
     fontFamily: stitchFontFamily,

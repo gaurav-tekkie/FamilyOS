@@ -208,8 +208,8 @@ export function pickLegacyNextStep({ status, guideCount, secretCount, hasRule }:
       return {
         action: 'family',
         headline: 'Add important contacts',
-        detail: 'Save contacts your family can reach if they need help.',
-        buttonLabel: 'View family',
+        detail: 'On the Family tab, scroll to Emergency Contacts. A spouse, parent, or guardian with a phone number counts, or add someone there.',
+        buttonLabel: 'Open emergency contacts',
         recommendedSafeguardId: 'contacts',
       };
     }

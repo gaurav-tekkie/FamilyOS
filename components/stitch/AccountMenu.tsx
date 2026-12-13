@@ -65,6 +65,11 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
     router.push('/family');
   }
 
+  function openLeaveFamily() {
+    onClose();
+    router.push('/leave-family');
+  }
+
   async function choosePhoto() {
     setError(null);
     try {
@@ -223,6 +228,13 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                 <View style={styles.choiceText}>
                   <Text style={styles.choiceLabel}>Family</Text>
                   <Text style={styles.choiceDetail}>People who share this account</Text>
+                </View>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={openLeaveFamily} style={styles.choice}>
+                <MaterialSymbol ios="rectangle.portrait.and.arrow.right" android="logout" size={20} color={stitchColors.secondary} />
+                <View style={styles.choiceText}>
+                  <Text style={styles.choiceLabel}>Family management</Text>
+                  <Text style={styles.choiceDetail}>Transfer ownership or leave family</Text>
                 </View>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={() => { setError(null); setConfirmation(''); setDeleting(true); }} style={styles.choice}>

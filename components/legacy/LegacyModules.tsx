@@ -408,7 +408,7 @@ function SecretsPanel({
               </Pressable>
             )}
             <Pressable accessibilityLabel={`Archive ${secret.instructionTitle} permanently`} accessibilityRole="button" accessibilityState={{ disabled: pending }} disabled={pending} onPress={() => onArchive(secret)} style={[styles.iconButton, pending && styles.pendingAction]}>
-              <MaterialSymbol ios="archivebox" android="archive" size={16} color={stitchColors.onSurfaceVariant} />
+              <MaterialSymbol ios="archivebox" android="archive" size={28} color={stitchColors.onSurfaceVariant} />
             </Pressable>
           </View>
         </View>
@@ -1396,9 +1396,9 @@ const styles = StyleSheet.create({
     color: stitchColors.onTertiaryContainer,
   },
   iconButton: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

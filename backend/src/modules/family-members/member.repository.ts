@@ -1,5 +1,6 @@
 import type { FamilyMember, PrismaClient, RelationshipType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { phoneKey } from '../../utils/phone.js';
 
 const activeAsset = {
   OR: [{ isDeleted: false }, { isDeleted: null }],
@@ -27,6 +28,7 @@ export type UpdateMemberData = Partial<Omit<CreateMemberData, 'familyId'>> & {
   profileCompletionPct?: number;
   lastReviewedAt?: Date | null;
   emergencyOptOut?: boolean;
+  linkEnabled?: boolean;
 };
 
 export class MemberRepository {
@@ -42,6 +44,24 @@ export class MemberRepository {
   findActiveById(familyId: string, id: string): Promise<FamilyMember | null> {
     return this.db.familyMember.findFirst({
       where: { id, familyId, isDeleted: false },
+    });
+  }
+
+  async findActiveByPhone(familyId: string, mobile: string): Promise<FamilyMember | null> {
+    const key = phoneKey(mobile);
+    if (!key) return null;
+    const members = await this.db.familyMember.findMany({ where: { familyId, isDeleted: false, mobile: { not: null } } });
+    return members.find((member) => phoneKey(member.mobile) === key) ?? null;
+  }
+
+  findActiveByIdentity(familyId: string, fullName: string, relationship: RelationshipType): Promise<FamilyMember | null> {
+    return this.db.familyMember.findFirst({
+      where: {
+        familyId,
+        isDeleted: false,
+        relationship,
+        fullName: { equals: fullName, mode: 'insensitive' },
+      },
     });
   }
 

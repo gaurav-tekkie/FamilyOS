@@ -1,10 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../utils/app-error.js';
+import { optionalMobile } from '../../utils/mobile-field.js';
 
 const identifier = {
   email: z.string().trim().email().max(255).nullable().optional(),
-  mobile: z.string().trim().min(1).max(20).nullable().optional(),
+  mobile: optionalMobile,
 };
 
 function requireEmailOrMobile(value: { email?: string | null; mobile?: string | null }, ctx: z.RefinementCtx): void {

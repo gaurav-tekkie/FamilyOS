@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { assetTypes, type AssetType } from '@/lib/assets/types';
 import type { PickedFile } from '@/lib/documents/types';
@@ -81,16 +82,14 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
+    <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <View style={styles.header}>
             <Text style={styles.title}>{initial ? 'Update record' : 'Record an asset'}</Text>
             <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose}>
               <MaterialSymbol ios="xmark" android="close" size={20} color={stitchColors.onSurfaceVariant} />
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={styles.form}>
+          <ScrollView style={styles.formScroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
             <Text style={styles.label}>Name</Text>
             <TextInput
               value={name}
@@ -221,20 +220,12 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
               <Text style={styles.saveLabel}>{busy ? 'Saving...' : initial ? 'Save changes' : 'Save asset'}</Text>
             </Pressable>
           </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </FormSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(27, 28, 26, 0.4)',
-    justifyContent: 'flex-end',
-  },
   sheet: {
-    maxHeight: '88%',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     backgroundColor: stitchColors.surface,
@@ -252,6 +243,10 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     color: stitchColors.onSurface,
+  },
+  formScroll: {
+    flex: 1,
+    minHeight: 0,
   },
   form: {
     gap: 10,

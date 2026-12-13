@@ -2,6 +2,7 @@ import type { FinancialAsset, ReadinessAssessment, PrismaClient } from '@prisma/
 import { prisma } from '../../config/prisma.js';
 
 const active = { OR: [{ isDeleted: false }, { isDeleted: null }] };
+const liveParent = { OR: [{ assetId: null }, { asset: active }] };
 
 export class DashboardRepository {
   constructor(private readonly db: PrismaClient) {}
@@ -21,7 +22,7 @@ export class DashboardRepository {
     return this.db.document.count({
       where: {
         familyId,
-        AND: [active, storedFile, { NOT: { fileName: '' } }],
+        AND: [active, liveParent, storedFile, { NOT: { fileName: '' } }],
       },
     });
   }
@@ -68,6 +69,7 @@ export class DashboardRepository {
         assetType: true,
         estimatedValue: true,
         documentAvailable: true,
+        familyAccessible: true,
         assetStatus: true,
         renewalDate: true,
         maturityDate: true,
@@ -119,14 +121,14 @@ export class DashboardRepository {
 
   vaultDocuments(familyId: string) {
     return this.db.document.findMany({
-      where: { familyId, ...active },
-      select: { assetId: true, documentType: true, expiryDate: true, storageUrl: true },
+      where: { familyId, AND: [active, liveParent] },
+      select: { assetId: true, documentType: true, expiryDate: true, storageUrl: true, isSharedWithFamily: true, uploadedById: true },
     });
   }
 
   homeDocuments(familyId: string) {
     return this.db.document.findMany({
-      where: { familyId, ...active },
+      where: { familyId, AND: [active, liveParent] },
       select: {
         id: true,
         fileName: true,
@@ -136,28 +138,61 @@ export class DashboardRepository {
         storageUrl: true,
         uploadedAt: true,
         isSharedWithFamily: true,
+        uploadedById: true,
       },
     });
   }
 
-  emergencyContactCount(familyId: string): Promise<number> {
-    const reachable = {
-      OR: [
-        { AND: [{ phone: { not: null } }, { NOT: { phone: '' } }] },
-        { AND: [{ email: { not: null } }, { NOT: { email: '' } }] },
-      ],
-    };
-    return this.db.emergencyContact.count({
-      where: {
-        familyId,
-        AND: [
-          active,
-          reachable,
-          { OR: [{ familyMemberId: null }, { familyMember: { isDeleted: false } }] },
-        ],
-      },
-    });
+  async emergencyContactCount(familyId: string): Promise<number> {
+    const [contacts, members] = await Promise.all([
+      this.db.emergencyContact.findMany({
+        where: { familyId },
+        select: { contactName: true, phone: true, email: true, familyMemberId: true, isDeleted: true },
+      }),
+      this.db.familyMember.findMany({
+        where: { familyId, isDeleted: false },
+        select: {
+          id: true,
+          fullName: true,
+          mobile: true,
+          email: true,
+          relationship: true,
+          isGuardian: true,
+          isEmergencyContact: true,
+          emergencyOptOut: true,
+        },
+      }),
+    ]);
+    const activeMembers = new Map(members.map((member) => [member.id, member]));
+    const archivedMemberIds = new Set(contacts.filter((contact) => contact.isDeleted && contact.familyMemberId).map((contact) => contact.familyMemberId as string));
+    const coveredIds = new Set<string>();
+    const coveredNames = new Set<string>();
+    let count = 0;
+    for (const contact of contacts) {
+      if (contact.isDeleted || !canReach(contact.phone, contact.email)) continue;
+      if (contact.familyMemberId && !activeMembers.has(contact.familyMemberId)) continue;
+      if (contact.familyMemberId && activeMembers.get(contact.familyMemberId)?.emergencyOptOut) continue;
+      count += 1;
+      if (contact.familyMemberId) coveredIds.add(contact.familyMemberId);
+      const name = normalizePerson(contact.contactName);
+      if (name) coveredNames.add(name);
+    }
+    for (const member of members) {
+      if (member.emergencyOptOut || archivedMemberIds.has(member.id) || coveredIds.has(member.id) || coveredNames.has(normalizePerson(member.fullName))) continue;
+      const listed = member.isEmergencyContact || member.isGuardian || member.relationship === 'PARENT' || (member.relationship === 'SPOUSE' && Boolean(member.mobile?.trim()));
+      if (!listed || !canReach(member.mobile, member.email)) continue;
+      count += 1;
+    }
+    return count;
   }
+}
+
+function canReach(phone: string | null | undefined, email: string | null | undefined): boolean {
+  return Boolean(phone?.trim() || email?.trim());
+}
+
+function normalizePerson(value: string | null | undefined): string {
+  return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 export const dashboardRepository = new DashboardRepository(prisma);

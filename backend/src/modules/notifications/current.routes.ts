@@ -16,6 +16,7 @@ export const currentNotificationsRouter = Router();
 currentNotificationsRouter.use(authenticate);
 currentNotificationsRouter.get('/', validateQuery(notificationListQuerySchema), bindFamily(controller.list));
 currentNotificationsRouter.patch('/read-all', bindFamily(controller.markAllRead));
+currentNotificationsRouter.delete('/', bindFamily(controller.clearAll));
 currentNotificationsRouter.patch('/:id/read', validateParams(notificationIdSchema), bindFamily(controller.markRead));
 
 function bindFamily(action: (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => Promise<void>) {

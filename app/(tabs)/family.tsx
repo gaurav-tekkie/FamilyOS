@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddMemberSheet } from '@/components/family/AddMemberSheet';
 import { ContactSheet, type ContactDraft } from '@/components/family/ContactSheet';
 import { pickPhonebookContact, singleName, storedPhone } from '@/lib/family/phonebook';
+import { MOBILE_MESSAGE, nationalMobile } from '@/lib/phone/national';
 import { EmergencyContacts } from '@/components/family/EmergencyContacts';
 import { FamilyCircle, type FamilyMember } from '@/components/family/FamilyCircle';
 import { FamilyHero } from '@/components/family/FamilyHero';
@@ -14,12 +14,13 @@ import { InviteSheet } from '@/components/family/InviteSheet';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
-import { ApiError } from '@/lib/api/client';
+import { authErrorMessage } from '@/lib/auth/errors';
 import { useAuth } from '@/lib/auth/session';
 import { listedEmergencyContacts } from '@/lib/emergency/roster';
 import * as emergencyApi from '@/lib/emergency/api';
 import type { EmergencyContact } from '@/lib/emergency/api';
 import * as familyApi from '@/lib/family/api';
+import { leaveImpact } from '@/lib/family/leave';
 import { emptyMemberForm, formToMember, isMinorRecord, memberToForm, needsGuardian, relationshipText, sortMembers, type MemberFormValues } from '@/lib/family/member-form';
 import { memberPhotoUri, uploadMemberPhoto } from '@/lib/family/photos';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
@@ -39,6 +40,7 @@ export default function FamilyScreen() {
   const [photoUris, setPhotoUris] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
   const [familyName, setFamilyName] = useState('');
   const [renaming, setRenaming] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -75,6 +77,9 @@ export default function FamilyScreen() {
       if (id !== requestId.current) return;
       setFamily(current);
       setRecords(sortMembers(members));
+      const impact = await leaveImpact().catch(() => null);
+      if (id !== requestId.current) return;
+      setIsOwner(impact?.role === 'OWNER');
       setContacts(savedContacts);
       setFamilyName(current.familyName);
       setMissing(false);
@@ -85,6 +90,7 @@ export default function FamilyScreen() {
     } catch (cause) {
       if (familyApi.isMissingFamily(cause)) {
         setFamily(null);
+        setIsOwner(false);
         setRecords([]);
         setPhotoUris({});
         setContacts([]);
@@ -188,7 +194,13 @@ export default function FamilyScreen() {
     setBusy(true);
     setFormError(null);
     try {
-      const phone = storedPhone(draft.phone);
+      const typedPhone = draft.phone.trim();
+      if (typedPhone && !storedPhone(typedPhone)) {
+        setFormError(MOBILE_MESSAGE);
+        setBusy(false);
+        return false;
+      }
+      const phone = storedPhone(typedPhone);
       const body = {
         contactName: singleName(draft.contactName),
         phone: phone || null,
@@ -196,10 +208,16 @@ export default function FamilyScreen() {
         isExternal: true,
       };
       if (existingId?.startsWith('member:')) {
+        const mobile = nationalMobile(typedPhone);
+        if (typedPhone && !mobile) {
+          setFormError(MOBILE_MESSAGE);
+          setBusy(false);
+          return false;
+        }
         const memberId = existingId.slice('member:'.length);
         const member = await familyApi.updateMember(memberId, {
           fullName: singleName(draft.contactName),
-          mobile: phone || null,
+          mobile: mobile,
           email: draft.email || null,
           isEmergencyContact: true,
         });
@@ -332,11 +350,20 @@ export default function FamilyScreen() {
   }
 
   async function saveMember(values: MemberFormValues) {
+    if (values.phone.trim() && !nationalMobile(values.phone)) {
+      setFormError(MOBILE_MESSAGE);
+      return;
+    }
     const id = ++requestId.current;
     setBusy(true);
     setFormError(null);
     try {
       const body = formToMember(values);
+      const ownProfile = Boolean(editing && (editing.relationship === 'SELF' || (user && editing.userId === user.id)));
+      if (ownProfile) {
+        body.relationship = 'SELF';
+        if (values.relationshipLabel !== 'Legal Guardian') body.isGuardian = editing?.isGuardian ?? body.isGuardian;
+      }
       let saved = editing ? await familyApi.updateMember(editing.id, body) : await familyApi.createMember(body);
       if (values.photo) {
         try {
@@ -351,7 +378,9 @@ export default function FamilyScreen() {
           return;
         }
       }
-      if (values.executorId && values.executorId !== 'self') {
+      if (values.executorId === 'self' && !saved.isExecutor) {
+        saved = await familyApi.updateMember(saved.id, { isExecutor: true });
+      } else if (values.executorId && values.executorId !== 'self') {
         try {
           const executor = await familyApi.updateMember(values.executorId, { isExecutor: true });
           setRecords((current) => sortMembers(current.map((item) => (item.id === executor.id ? { ...item, ...executor } : item))));
@@ -363,10 +392,16 @@ export default function FamilyScreen() {
           return;
         }
       }
+      let guardianNotice: string | null = null;
       if (values.guardianId) {
         try {
           const guardian = await familyApi.updateMember(values.guardianId, { isGuardian: true });
           setRecords((current) => sortMembers(current.map((item) => (item.id === guardian.id ? { ...item, ...guardian } : item))));
+          if (!guardian.userId) {
+            guardianNotice = guardian.mobile
+              ? `${guardian.fullName} is the guardian, but is not signed up. Register with ${guardian.mobile} before they can sign in.`
+              : `${guardian.fullName} is the guardian, but has no mobile number, so there is no account to sign in.`;
+          }
         } catch (cause) {
           setRecords((current) => sortMembers(editing ? current.map((item) => (item.id === saved.id ? saved : item)) : [...current, saved]));
           setAddOpen(false);
@@ -377,7 +412,8 @@ export default function FamilyScreen() {
       }
       if (id !== requestId.current) return;
       setRecords((current) => sortMembers(editing ? current.map((item) => (item.id === saved.id ? saved : item)) : [...current, saved]));
-      setToast({ message: `${saved.fullName} ${editing ? 'updated' : 'added'}` });
+      if (guardianNotice) setError(guardianNotice);
+      setToast({ message: guardianNotice ?? `${saved.fullName} ${editing ? 'updated' : 'added'}` });
       setAddOpen(false);
       setEditing(null);
       setMemberDraft(null);
@@ -478,9 +514,9 @@ export default function FamilyScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
+      <View style={styles.header}>
         <StitchHeader title="Family" />
-      </SafeAreaView>
+      </View>
       <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={16} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -524,6 +560,15 @@ export default function FamilyScreen() {
               }}
               onPulse={() => void pulse()}
             />
+            {isOwner ? (
+              <Pressable accessibilityRole="button" onPress={() => router.push('/leave-family?intent=transfer')} style={styles.transfer}>
+                <MaterialSymbol ios="key" android="key" size={20} color={stitchColors.secondary} />
+                <View style={styles.addText}>
+                  <Text style={styles.transferLabel}>Transfer ownership</Text>
+                  <Text style={styles.transferDetail}>Choose an adult member to own this family. You stay a member.</Text>
+                </View>
+              </Pressable>
+            ) : null}
             {renaming ? (
               <View style={styles.rename}>
                 <TextInput value={familyName} onChangeText={setFamilyName} style={styles.setupInput} />
@@ -582,7 +627,7 @@ export default function FamilyScreen() {
         initial={formInitial}
         guardians={guardianChoices}
         executors={guardianChoices}
-        executorRequired={!records.some((member) => member.isExecutor && !member.isDeleted)}
+        executorRequired={false}
         busy={busy}
         error={formError}
         onClose={() => {
@@ -640,11 +685,7 @@ async function displayPhotos(members: FamilyMemberRecord[]): Promise<Record<stri
 }
 
 function message(cause: unknown, fallback: string): string {
-  if (cause instanceof ApiError) return cause.message;
-  if (cause instanceof Error && /network request failed|failed to fetch/i.test(cause.message)) {
-    return 'Could not reach the Family OS API on this computer.';
-  }
-  return cause instanceof Error && cause.message ? cause.message : fallback;
+  return authErrorMessage(cause, fallback);
 }
 
 const styles = StyleSheet.create({
@@ -683,6 +724,18 @@ const styles = StyleSheet.create({
   },
   setupButtonLabel: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.onPrimary },
   rename: { gap: 8 },
+  transfer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderWidth: 1,
+    borderColor: stitchColors.surfaceContainerHighest,
+  },
+  transferLabel: { fontFamily: stitchFontFamily, fontSize: 16, color: stitchColors.onSurface },
+  transferDetail: { fontFamily: stitchFontFamily, fontSize: 13, color: stitchColors.onSurfaceVariant },
   addBar: {
     flexDirection: 'row',
     alignItems: 'center',

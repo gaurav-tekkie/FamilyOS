@@ -10,15 +10,16 @@ export function ReadinessRing({ score }: { score: number | null }) {
   const progress = Math.max(0, Math.min(100, score ?? 0));
   const rightRotation = progress >= 50 ? '180deg' : `${progress * 3.6}deg`;
   const leftRotation = progress >= 50 ? `${(progress - 50) * 3.6}deg` : '0deg';
+  const color = ringColor(progress);
 
   return (
     <View style={styles.wrap}>
       <View style={styles.track}>
         <View style={styles.halfClipLeft}>
-          <View style={[styles.leftFill, { transform: leftTurn(leftRotation) }]} />
+          <View style={[styles.leftFill, { backgroundColor: color, transform: leftTurn(leftRotation) }]} />
         </View>
         <View style={styles.halfClipRight}>
-          <View style={[styles.rightFill, { transform: rightTurn(rightRotation) }]} />
+          <View style={[styles.rightFill, { backgroundColor: color, transform: rightTurn(rightRotation) }]} />
         </View>
         <View style={styles.center}>
           <Text style={styles.score}>
@@ -30,6 +31,13 @@ export function ReadinessRing({ score }: { score: number | null }) {
       </View>
     </View>
   );
+}
+
+function ringColor(score: number): string {
+  if (score >= 100) return '#1F7A6B';
+  if (score >= 75) return '#E07A2F';
+  if (score > 50) return '#D4A017';
+  return '#C24141';
 }
 
 function leftTurn(rotate: string) {

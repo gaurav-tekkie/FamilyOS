@@ -1,19 +1,28 @@
+import { useFonts } from 'expo-font';
 import { Redirect, Tabs } from 'expo-router';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, StyleSheet, Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabIcon } from '@/components/ui/TabIcon';
+import { stitchFontFamily } from '@/constants/stitch';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/lib/auth/session';
 import { scrollTabToTop } from '@/lib/navigation/tab-scroll';
 
 export default function TabLayout() {
+  useFonts({
+    PlusJakartaSans: require('@/assets/fonts/PlusJakartaSans.ttf'),
+  });
   const { status } = useAuth();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Platform.OS === 'android' ? Math.max(insets.bottom, 48) : insets.bottom;
   if (status === 'signedOut') {
     return <Redirect href="/(auth)/login" />;
   }
 
   return (
     <Tabs
+      safeAreaInsets={{ top: insets.top, right: 0, bottom: 0, left: 0 }}
       screenListeners={({ route }) => ({
         tabPress: () => scrollTabToTop(route.name),
       })}
@@ -21,8 +30,14 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.teal,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: styles.tabBar,
-        tabBarLabelStyle: styles.label,
+        tabBarAllowFontScaling: false,
+        tabBarLabelPosition: 'below-icon',
+        tabBarStyle: [styles.tabBar, { height: (Platform.OS === 'ios' ? 56 : 58) + bottomInset, paddingBottom: bottomInset }],
+        tabBarLabel: ({ color, children }) => (
+          <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.label, { color }]}>
+            {children}
+          </Text>
+        ),
         tabBarItemStyle: styles.item,
       }}>
       <Tabs.Screen
@@ -76,14 +91,18 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 6,
-    height: Platform.OS === 'ios' ? 88 : 64,
   },
   label: {
-    fontSize: 9,
-    fontWeight: '600',
-    letterSpacing: 0.1,
+    fontFamily: stitchFontFamily,
+    fontSize: 11,
+    letterSpacing: 0,
+    textAlign: 'center',
+    width: '100%',
   },
   item: {
+    flex: 1,
+    minWidth: 0,
     paddingTop: 4,
+    paddingHorizontal: 1,
   },
 });

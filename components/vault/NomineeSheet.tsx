@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import type { AssetNominee } from '@/lib/assets/api';
 
@@ -32,9 +33,7 @@ export function NomineeSheet({ visible, assetName, nominees, busy, error, onClos
   }, [visible]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
+    <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <Text style={styles.title}>Nominees</Text>
           <Text style={styles.detail}>{assetName}</Text>
           {nominees.length === 0 ? <Text style={styles.detail}>No nominees yet</Text> : null}
@@ -85,18 +84,11 @@ export function NomineeSheet({ visible, assetName, nominees, busy, error, onClos
             style={styles.save}>
             <Text style={styles.saveLabel}>{busy ? 'Saving...' : editingId ? 'Update nominee' : 'Add nominee'}</Text>
           </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </FormSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(27, 28, 26, 0.4)',
-  },
   sheet: {
     gap: 10,
     padding: 20,

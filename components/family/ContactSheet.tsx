@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 
 export type ContactDraft = {
@@ -25,15 +26,11 @@ export function ContactSheet({ visible, editing = false, initial, busy, error, o
   const draftKey = `${editing ? 'edit' : 'new'}:${initial?.contactName ?? ''}:${initial?.phone ?? ''}:${initial?.email ?? ''}`;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
-          {visible ? (
-            <ContactFields key={draftKey} editing={editing} initial={initial} busy={busy} error={error} onSave={onSave} />
-          ) : null}
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+      {visible ? (
+        <ContactFields key={draftKey} editing={editing} initial={initial} busy={busy} error={error} onSave={onSave} />
+      ) : null}
+    </FormSheet>
   );
 }
 
@@ -58,7 +55,7 @@ function ContactFields({
     <>
       <Text style={styles.title}>{editing ? 'Edit emergency contact' : 'Emergency contact'}</Text>
       <TextInput value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={stitchColors.outline} style={styles.input} />
-      <TextInput value={phone} onChangeText={setPhone} placeholder="Phone" placeholderTextColor={stitchColors.outline} keyboardType="phone-pad" style={styles.input} />
+      <TextInput value={phone} onChangeText={setPhone} placeholder="10-digit mobile number" placeholderTextColor={stitchColors.outline} keyboardType="phone-pad" maxLength={16} style={styles.input} />
       <TextInput value={email} onChangeText={setEmail} placeholder="Email" placeholderTextColor={stitchColors.outline} autoCapitalize="none" keyboardType="email-address" style={styles.input} />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Pressable
@@ -73,11 +70,6 @@ function ContactFields({
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(27, 28, 26, 0.4)',
-  },
   sheet: {
     gap: 12,
     padding: 20,

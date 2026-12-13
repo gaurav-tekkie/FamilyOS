@@ -26,6 +26,10 @@ export function markAllNotificationsRead(): Promise<void> {
   return api<void>('/notifications/read-all', { method: 'PATCH' });
 }
 
+export function clearAllNotifications(): Promise<void> {
+  return api<void>('/notifications', { method: 'DELETE' });
+}
+
 export function isMissingFamily(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }

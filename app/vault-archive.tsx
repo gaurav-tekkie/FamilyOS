@@ -89,6 +89,7 @@ export default function VaultArchiveScreen() {
     try {
       await assetApi.restoreAsset(asset.id);
       setAssets((current) => current.filter((item) => item.id !== asset.id));
+      setDocuments((current) => current.filter((item) => item.assetId !== asset.id));
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not unarchive the record'));
     } finally {
@@ -109,6 +110,7 @@ export default function VaultArchiveScreen() {
     try {
       await assetApi.purgeAsset(asset.id);
       setAssets((current) => current.filter((item) => item.id !== asset.id));
+      setDocuments((current) => current.filter((item) => item.assetId !== asset.id));
       setSelected((current) => {
         const next = new Set(current);
         next.delete(assetKey(asset.id));
@@ -135,6 +137,56 @@ export default function VaultArchiveScreen() {
 
   function toggleAll() {
     setSelected(selected.size === keys.length ? new Set() : new Set(keys));
+  }
+
+  function confirmUnarchiveSelected() {
+    const count = selected.size;
+    if (count === 0) return;
+    Alert.alert('Unarchive all', `Restore ${count} archived ${count === 1 ? 'item' : 'items'}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Unarchive all', onPress: () => void unarchiveSelected() },
+    ]);
+  }
+
+  async function unarchiveSelected() {
+    setBusyId('bulk');
+    setError(null);
+    const failures: string[] = [];
+    const restoredAssetIds = new Set<string>();
+    for (const asset of assets.filter((asset) => selected.has(assetKey(asset.id)))) {
+      try {
+        await assetApi.restoreAsset(asset.id);
+        restoredAssetIds.add(asset.id);
+        setAssets((current) => current.filter((item) => item.id !== asset.id));
+        setDocuments((current) => current.filter((item) => item.assetId !== asset.id));
+        setSelected((current) => {
+          const next = new Set(current);
+          next.delete(assetKey(asset.id));
+          for (const document of documents) {
+            if (document.assetId === asset.id) next.delete(documentKey(document.id));
+          }
+          return next;
+        });
+      } catch (cause) {
+        failures.push(authErrorMessage(cause, asset.assetName));
+      }
+    }
+    for (const document of documents.filter((document) => selected.has(documentKey(document.id)))) {
+      if (document.assetId && restoredAssetIds.has(document.assetId)) continue;
+      try {
+        await documentApi.restoreDocument(document.id);
+        setDocuments((current) => current.filter((item) => item.id !== document.id));
+        setSelected((current) => {
+          const next = new Set(current);
+          next.delete(documentKey(document.id));
+          return next;
+        });
+      } catch (cause) {
+        failures.push(authErrorMessage(cause, document.fileName));
+      }
+    }
+    if (failures.length > 0) setError(failures[0] ?? 'Could not restore every selected item');
+    setBusyId(null);
   }
 
   function confirmDeleteSelected() {
@@ -167,6 +219,7 @@ export default function VaultArchiveScreen() {
       try {
         await assetApi.purgeAsset(asset.id);
         setAssets((current) => current.filter((item) => item.id !== asset.id));
+        setDocuments((current) => current.filter((item) => item.assetId !== asset.id));
         setSelected((current) => {
           const next = new Set(current);
           next.delete(assetKey(asset.id));
@@ -197,6 +250,7 @@ export default function VaultArchiveScreen() {
           selectedCount={selected.size}
           disabled={busyId != null}
           onToggleAll={toggleAll}
+          onUnarchiveSelected={confirmUnarchiveSelected}
           onDeleteSelected={confirmDeleteSelected}
         />
         {documents.length > 0 ? <Text style={styles.section}>Documents</Text> : null}

@@ -1,5 +1,6 @@
 import type { PickedFile } from '@/lib/documents/types';
-import { singleName, storedPhone } from '@/lib/family/phonebook';
+import { singleName } from '@/lib/family/phonebook';
+import { nationalMobile } from '@/lib/phone/national';
 import type { FamilyMemberRecord, MemberInput, RelationshipType } from '@/lib/family/types';
 
 export const RELATIONSHIP_LABELS = [
@@ -78,7 +79,7 @@ export function formToMember(values: MemberFormValues): MemberInput {
   const input: MemberInput = {
     fullName: singleName(values.fullName.trim()),
     relationship,
-    isExecutor: values.executorId === 'self' || values.relationshipLabel === 'Trustee / Advisor' || values.access === 'Designated Trustee',
+    isExecutor: values.access === 'Designated Trustee' || values.relationshipLabel === 'Trustee / Advisor',
     isGuardian: values.relationshipLabel === 'Legal Guardian',
     isEmergencyContact: values.access === 'Emergency Access Only',
     accessLevel: accessLevel(values.access),
@@ -86,7 +87,7 @@ export function formToMember(values: MemberFormValues): MemberInput {
   const phone = values.phone.trim();
   const email = values.email.trim();
   const dob = values.dob.trim();
-  if (phone) input.mobile = storedPhone(phone) || null;
+  if (phone) input.mobile = nationalMobile(phone);
   if (email) input.email = email;
   if (/^\d{4}-\d{2}-\d{2}$/.test(dob)) input.dateOfBirth = dob;
   return input;
@@ -97,16 +98,24 @@ export function sortMembers(members: FamilyMemberRecord[]): FamilyMemberRecord[]
 }
 
 function memberRank(member: FamilyMemberRecord): number {
+  if (member.relationship === 'SELF') return -1;
   const rank = RELATIONSHIP_ORDER.indexOf(relationshipLabel(member) as (typeof RELATIONSHIP_ORDER)[number]);
   return rank === -1 ? RELATIONSHIP_ORDER.length : rank;
 }
 
 export function relationshipText(member: FamilyMemberRecord): string {
+  if (member.relationship === 'SELF') {
+    const parts = ['You'];
+    if (member.isGuardian) parts.push('Legal Guardian');
+    if (member.isExecutor) parts.push('Executor');
+    return parts.join(' · ');
+  }
   const label = relationshipLabel(member);
   return member.isExecutor && label !== 'Trustee / Advisor' ? `${label} · Executor` : label;
 }
 
 function relationshipLabel(member: FamilyMemberRecord): string {
+  if (member.relationship === 'SELF') return 'You';
   if (member.isGuardian) return 'Legal Guardian';
   if (member.isExecutor && member.relationship === 'OTHER') return 'Trustee / Advisor';
   switch (member.relationship) {
@@ -141,9 +150,12 @@ function relationshipFromLabel(label: string): RelationshipType {
 }
 
 function accessLabel(member: FamilyMemberRecord): string {
+  if (member.accessLevel >= 4) return 'Full Access / Co-Admin';
+  if (member.accessLevel === 2) return 'Designated Trustee';
+  if (member.accessLevel === 1 && member.relationship === 'CHILD') return 'Protected Minor';
+  if (member.accessLevel === 1 || member.isEmergencyContact) return 'Emergency Access Only';
   if (member.isExecutor) return 'Designated Trustee';
-  if (member.isEmergencyContact) return 'Emergency Access Only';
-  if (member.accessLevel <= 1 && member.relationship === 'CHILD') return 'Protected Minor';
+  if (member.relationship === 'CHILD') return 'Protected Minor';
   return 'Full Access / Co-Admin';
 }
 

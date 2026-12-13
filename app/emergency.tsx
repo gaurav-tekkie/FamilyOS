@@ -14,6 +14,7 @@ import { shareLiveLocation } from '@/lib/emergency/location';
 import { saveEmergencyProfile, type EmergencyProfileInput } from '@/lib/emergency/profile';
 import { updateMember } from '@/lib/family/api';
 import { storedPhone } from '@/lib/family/phonebook';
+import { nationalMobile } from '@/lib/phone/national';
 import { dial, dialable } from '@/lib/phone/dial';
 
 const EMPTY = 'Not saved yet';
@@ -126,7 +127,11 @@ export default function EmergencyScreen() {
   async function savePhone(person: EmergencyPerson, phone: string) {
     setNotice(null);
     try {
-      const phoneNumber = storedPhone(phone) || phone;
+      const phoneNumber = nationalMobile(phone);
+      if (!phoneNumber) {
+        setNotice('Enter a 10-digit mobile number, without the country code.');
+        return;
+      }
       await updateMember(person.id, { mobile: phoneNumber, isEmergencyContact: true });
       const match = contacts.find((contact) => !contact.isDeleted && (contact.familyMemberId === person.id || samePerson(contact.contactName, person.name)));
       if (match && !match.id.startsWith('member:')) {
@@ -438,15 +443,15 @@ function PhoneSaver({ onSave }: { onSave: (phone: string) => Promise<void> }) {
         accessibilityLabel="Phone number"
         value={phone}
         onChangeText={setPhone}
-        placeholder="Add phone number"
+        placeholder="10-digit mobile number"
         placeholderTextColor={stitchColors.onSurfaceVariant}
         keyboardType="phone-pad"
-        maxLength={20}
+        maxLength={16}
         style={styles.input}
       />
       <Pressable
         accessibilityRole="button"
-        disabled={busy || !dialable(phone)}
+        disabled={busy || !nationalMobile(phone)}
         onPress={() => {
           setBusy(true);
           void onSave(phone.trim()).finally(() => setBusy(false));

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
@@ -52,6 +51,10 @@ type PendingArchive = {
   kind: VaultEntry['kind'];
   document?: VaultDocument;
   asset?: FinancialAsset;
+  attachedDocuments: VaultDocument[];
+  cancelled: boolean;
+  committed: boolean;
+  reverted: boolean;
 };
 
 export default function VaultScreen() {
@@ -64,6 +67,9 @@ export default function VaultScreen() {
   const categoriesOffset = useRef(0);
   const pendingArchive = useRef<PendingArchive | null>(null);
   const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressedIds = useRef(new Set<string>());
+  const revivingIds = useRef(new Set<string>());
+  const mounted = useRef(true);
   const [chip, setChip] = useState<Chip>('all');
   const [category, setCategory] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReadinessFilter | null>(null);
@@ -93,8 +99,26 @@ export default function VaultScreen() {
         dashboardApi.vaultMetrics(),
         emergencyApi.listContacts(),
       ]);
-      setDocuments(rows.filter((document) => !document.isDeleted));
-      setAssets(holdings.filter((asset) => !asset.isDeleted));
+      const activeDocuments = rows.filter((document) => !document.isDeleted);
+      const activeAssets = holdings.filter((asset) => !asset.isDeleted);
+      for (const id of suppressedIds.current) {
+        if (!activeDocuments.some((document) => document.id === id) && !activeAssets.some((asset) => asset.id === id)) {
+          suppressedIds.current.delete(id);
+        }
+      }
+      for (const id of revivingIds.current) {
+        if (activeDocuments.some((document) => document.id === id) || activeAssets.some((asset) => asset.id === id)) {
+          revivingIds.current.delete(id);
+        }
+      }
+      setDocuments((current) => [
+        ...current.filter((document) => revivingIds.current.has(document.id) && !activeDocuments.some((item) => item.id === document.id)),
+        ...activeDocuments.filter((document) => !suppressedIds.current.has(document.id)),
+      ]);
+      setAssets((current) => [
+        ...current.filter((asset) => revivingIds.current.has(asset.id) && !activeAssets.some((item) => item.id === asset.id)),
+        ...activeAssets.filter((asset) => !suppressedIds.current.has(asset.id)),
+      ]);
       setHasArchived(rows.some((document) => document.isDeleted) || holdings.some((asset) => asset.isDeleted));
       setMetrics(tiles);
       setRetrieval(retrievalLabel(contacts.map((contact) => contact.contactName).filter((name): name is string => Boolean(name))));
@@ -118,12 +142,8 @@ export default function VaultScreen() {
   }, [load]));
 
   useEffect(() => () => {
+    mounted.current = false;
     if (archiveTimer.current) clearTimeout(archiveTimer.current);
-    const pending = pendingArchive.current;
-    pendingArchive.current = null;
-    if (!pending) return;
-    const request = pending.kind === 'asset' ? assetApi.deleteAsset(pending.id) : documentApi.deleteDocument(pending.id);
-    void request;
   }, []);
 
   useEffect(() => {
@@ -245,10 +265,10 @@ export default function VaultScreen() {
         });
         if (draft.file) saved = await documentApi.uploadDocument(editing.id, draft.file);
         setDocuments((current) => current.map((item) => (item.id === saved.id ? saved : item)));
-        await refreshMetrics();
         setSheetOpen(false);
         setEditing(null);
         setToast({ message: `${saved.fileName} updated` });
+        void refreshMetrics();
         return;
       }
       const expiryDate = optionalDate(draft.expiryDate);
@@ -272,9 +292,9 @@ export default function VaultScreen() {
         }
       }
       setDocuments((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
-      await refreshMetrics();
       setSheetOpen(false);
       setToast({ message: draft.file ? `${saved.fileName} filed` : `${saved.fileName} saved. Add a file when you are ready.` });
+      void refreshMetrics();
     } catch (cause) {
       setFormError(authErrorMessage(cause, 'Could not save the document'));
     } finally {
@@ -372,27 +392,16 @@ export default function VaultScreen() {
     setSheetOpen(true);
   }
 
-  async function commitArchive() {
-    const pending = pendingArchive.current;
-    if (!pending) return;
-    pendingArchive.current = null;
-    if (archiveTimer.current) clearTimeout(archiveTimer.current);
-    archiveTimer.current = null;
-    try {
-      if (pending.kind === 'asset') await assetApi.deleteAsset(pending.id);
-      else await documentApi.deleteDocument(pending.id);
-      setHasArchived(true);
-      await refreshMetrics();
-    } catch (cause) {
-      restorePending(pending);
-      setToast({ message: authErrorMessage(cause, 'Could not archive the record') });
-    }
-  }
-
   function restorePending(pending: PendingArchive) {
     if (pending.document) {
       const document = pending.document;
       setDocuments((current) => current.some((item) => item.id === document.id) ? current : [document, ...current]);
+    }
+    if (pending.attachedDocuments.length > 0) {
+      setDocuments((current) => {
+        const ids = new Set(current.map((item) => item.id));
+        return [...pending.attachedDocuments.filter((item) => !ids.has(item.id)), ...current];
+      });
     }
     if (pending.asset) {
       const asset = pending.asset;
@@ -400,31 +409,106 @@ export default function VaultScreen() {
     }
   }
 
+  function hidePending(pending: PendingArchive) {
+    if (pending.document) setDocuments((current) => current.filter((document) => document.id !== pending.id));
+    const attached = new Set(pending.attachedDocuments.map((document) => document.id));
+    if (attached.size > 0) setDocuments((current) => current.filter((document) => !attached.has(document.id)));
+    if (pending.asset) setAssets((current) => current.filter((asset) => asset.id !== pending.id));
+  }
+
+  async function undoArchive(pending: PendingArchive) {
+    if (pending.reverted) return;
+    pending.reverted = true;
+    const request = pending.kind === 'asset' ? assetApi.restoreAsset(pending.id) : documentApi.restoreDocument(pending.id);
+    try {
+      await request;
+      revivingIds.current.delete(pending.id);
+    } catch (cause) {
+      revivingIds.current.delete(pending.id);
+      for (const document of pending.attachedDocuments) revivingIds.current.delete(document.id);
+      suppressedIds.current.add(pending.id);
+      for (const document of pending.attachedDocuments) suppressedIds.current.add(document.id);
+      if (mounted.current) hidePending(pending);
+      const message = authErrorMessage(cause, 'Could not undo the archive');
+      if (mounted.current) setToast({ message });
+      Alert.alert('Could not undo', message);
+    }
+  }
+
   function archive(entry: VaultEntry) {
-    if (pendingArchive.current && pendingArchive.current.id !== entry.id) void commitArchive();
+    if (pendingArchive.current && pendingArchive.current.id !== entry.id) {
+      pendingArchive.current = null;
+      if (archiveTimer.current) clearTimeout(archiveTimer.current);
+      archiveTimer.current = null;
+    }
+    const attachedDocuments = entry.kind === 'asset' ? documents.filter((document) => document.assetId === entry.id) : [];
     const pending: PendingArchive = {
       id: entry.id,
       kind: entry.kind,
       document: entry.kind === 'document' ? documents.find((document) => document.id === entry.id) : undefined,
       asset: entry.kind === 'asset' ? assets.find((asset) => asset.id === entry.id) : undefined,
+      attachedDocuments,
+      cancelled: false,
+      committed: false,
+      reverted: false,
     };
     pendingArchive.current = pending;
-    if (pending.document) setDocuments((current) => current.filter((document) => document.id !== entry.id));
-    if (pending.asset) setAssets((current) => current.filter((asset) => asset.id !== entry.id));
+    suppressedIds.current.add(entry.id);
+    for (const document of attachedDocuments) suppressedIds.current.add(document.id);
+    hidePending(pending);
     if (archiveTimer.current) clearTimeout(archiveTimer.current);
     const undo = () => {
-      if (pendingArchive.current?.id !== entry.id) return;
+      if (pending.cancelled || pendingArchive.current?.id !== entry.id) return;
+      pending.cancelled = true;
       pendingArchive.current = null;
       if (archiveTimer.current) clearTimeout(archiveTimer.current);
       archiveTimer.current = null;
+      suppressedIds.current.delete(entry.id);
+      for (const document of pending.attachedDocuments) suppressedIds.current.delete(document.id);
+      if (pending.committed) {
+        revivingIds.current.add(entry.id);
+        for (const document of pending.attachedDocuments) revivingIds.current.add(document.id);
+      }
       restorePending(pending);
       setToast(null);
+      if (pending.committed) void undoArchive(pending);
     };
     setToast({ message: `${entry.title} archived`, onUndo: undo });
     archiveTimer.current = setTimeout(() => {
+      if (pendingArchive.current?.id === entry.id) pendingArchive.current = null;
       setToast((current) => (current?.onUndo === undo ? null : current));
-      void commitArchive();
     }, 5000);
+    void (async () => {
+      try {
+        if (pending.kind === 'asset') await assetApi.deleteAsset(pending.id);
+        else await documentApi.deleteDocument(pending.id);
+        pending.committed = true;
+        if (pending.cancelled) {
+          revivingIds.current.add(entry.id);
+          await undoArchive(pending);
+          return;
+        }
+        if (!mounted.current) return;
+        setHasArchived(true);
+        await refreshMetrics();
+      } catch (cause) {
+        if (pending.cancelled) return;
+        pending.cancelled = true;
+        suppressedIds.current.delete(entry.id);
+        for (const document of pending.attachedDocuments) suppressedIds.current.delete(document.id);
+        if (pendingArchive.current?.id === entry.id) {
+          pendingArchive.current = null;
+          if (archiveTimer.current) clearTimeout(archiveTimer.current);
+          archiveTimer.current = null;
+        }
+        const message = authErrorMessage(cause, 'Could not archive the record');
+        if (mounted.current) {
+          restorePending(pending);
+          setToast({ message });
+        }
+        Alert.alert('Could not archive', message);
+      }
+    })();
   }
 
   async function share(entry: VaultEntry) {
@@ -526,9 +610,9 @@ export default function VaultScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
+      <View style={styles.header}>
         <StitchHeader title="Vault" />
-      </SafeAreaView>
+      </View>
       <ScrollView
         ref={scrollRef}
         onScroll={onScroll}

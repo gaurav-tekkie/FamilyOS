@@ -11,6 +11,7 @@ import { currentEmergencyContactsRouter } from './modules/emergency-contacts/cur
 import { emergencyContactsRouter } from './modules/emergency-contacts/index.js';
 import { dashboardRouter } from './modules/dashboard/index.js';
 import { currentFamilyRouter } from './modules/families/current.routes.js';
+import { familyLifecycleRouter } from './modules/families/family-lifecycle.routes.js';
 import { familiesRouter } from './modules/families/index.js';
 import { familyMembersRouter } from './modules/family-members/index.js';
 import { currentAiRouter } from './modules/ai/current.routes.js';
@@ -40,6 +41,7 @@ app.use('/api/v1/notifications', currentNotificationsRouter);
 app.use('/api/v1/emergency-contacts', currentEmergencyContactsRouter);
 app.use('/api/v1/confidential-instructions', currentConfidentialRouter);
 app.use('/api/v1/ai', currentAiRouter);
+app.use('/api/v1/family', familyLifecycleRouter);
 app.use('/api/v1/families', currentFamilyRouter);
 app.use('/api/v1/families', familiesRouter);
 app.use('/api/v1/families', familyMembersRouter);

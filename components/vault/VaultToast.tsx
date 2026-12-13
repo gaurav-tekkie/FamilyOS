@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
@@ -10,8 +11,11 @@ type VaultToastProps = {
 };
 
 export function VaultToast({ message, onUndo, onDismiss }: VaultToastProps) {
+  const insets = useSafeAreaInsets();
+  const bottomInset = Platform.OS === 'android' ? Math.max(insets.bottom, 48) : insets.bottom;
+
   return (
-    <View accessibilityRole="alert" style={styles.toast}>
+    <View accessibilityRole="alert" style={[styles.toast, { bottom: 16 + bottomInset }]}>
       <View style={styles.copy}>
         <View style={styles.icon}>
           <MaterialSymbol ios="archivebox" android="archive" size={17} color={stitchColors.tertiaryFixed} />
@@ -39,7 +43,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
-    bottom: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

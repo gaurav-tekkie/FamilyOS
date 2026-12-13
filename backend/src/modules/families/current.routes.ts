@@ -10,6 +10,7 @@ import { requireUserId } from '../../utils/http.js';
 import { memberService } from '../family-members/index.js';
 import { createMemberSchema, listMembersQuerySchema, updateMemberSchema } from '../family-members/members.validation.js';
 import type { CreateMemberInput, UpdateMemberInput } from '../family-members/members.types.js';
+import { familyLifecycle } from './family-lifecycle.service.js';
 import { familyRepository, familyService } from './index.js';
 import { updateFamilySchema } from './families.validation.js';
 import type { UpdateFamilyInput } from './families.types.js';
@@ -51,6 +52,15 @@ function sendPhoto(res: import('express').Response, filePath: string, mimeType: 
 export const currentFamilyRouter = Router();
 
 currentFamilyRouter.use(authenticate);
+
+currentFamilyRouter.post('/current/leave', async (req, res, next) => {
+  try {
+    const confirmation = typeof req.body?.confirmation === 'string' ? req.body.confirmation : '';
+    res.status(200).json(await familyLifecycle.leave(requireUserId(req), confirmation));
+  } catch (error) {
+    next(error);
+  }
+});
 
 currentFamilyRouter.get('/current', async (req, res, next) => {
   try {

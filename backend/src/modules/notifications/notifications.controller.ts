@@ -26,6 +26,11 @@ export class NotificationController {
     res.status(204).send();
   });
 
+  clearAll = handle(async (req, res) => {
+    await this.notifications.clearAll(param(req, 'familyId'), requireUserId(req));
+    res.status(204).send();
+  });
+
   markRead = handle(async (req, res) => {
     res.status(200).json(await this.notifications.update(param(req, 'familyId'), param(req, 'id'), requireUserId(req), true));
   });

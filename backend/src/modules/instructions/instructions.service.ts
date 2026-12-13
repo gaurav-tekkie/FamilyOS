@@ -3,6 +3,7 @@ import { iso } from '../../utils/http.js';
 import { AppError } from '../../utils/app-error.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
+import { recordActivity } from '../notifications/activity.js';
 import type { AuditResponse, ConfidentialResponse, ConfidentialWrite, InstructionResponse, InstructionWrite } from './instructions.types.js';
 import type { InstructionRepository } from './instructions.repository.js';
 
@@ -23,7 +24,7 @@ export class InstructionService {
     if (!input.category || !input.title || !input.instructionText) {
       throw new AppError(400, 'Bad Request', 'Category, title, and instruction text are required');
     }
-    return toInstruction(await this.instructions.create({
+    const saved = toInstruction(await this.instructions.create({
       familyId,
       createdById: actorId,
       category: input.category,
@@ -33,6 +34,16 @@ export class InstructionService {
       isActive: input.isActive ?? true,
       isDeleted: false,
     }));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Family instruction added',
+      message: `${saved.title} was added.`,
+      notificationType: 'SYSTEM',
+      relatedEntityType: 'instruction',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async get(familyId: string, instructionId: string, actorId: string): Promise<InstructionResponse> {
@@ -43,7 +54,7 @@ export class InstructionService {
   async update(familyId: string, instructionId: string, actorId: string, input: InstructionWrite): Promise<InstructionResponse> {
     const current = await this.requireInstruction(familyId, instructionId);
     await this.assertEditor(familyId, actorId, current.createdById);
-    return toInstruction(await this.instructions.update(current.id, {
+    const saved = toInstruction(await this.instructions.update(current.id, {
       category: input.category,
       title: input.title?.trim(),
       instructionText: input.instructionText?.trim(),
@@ -51,12 +62,31 @@ export class InstructionService {
       isActive: input.isActive,
       updatedAt: new Date(),
     }));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Family instruction updated',
+      message: `${saved.title} was updated.`,
+      notificationType: 'SYSTEM',
+      relatedEntityType: 'instruction',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async remove(familyId: string, instructionId: string, actorId: string): Promise<void> {
     const current = await this.requireInstruction(familyId, instructionId);
     await this.assertEditor(familyId, actorId, current.createdById);
     await this.instructions.update(current.id, { isDeleted: true, updatedAt: new Date() });
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Family instruction archived',
+      message: `${current.title} was archived.`,
+      notificationType: 'SYSTEM',
+      relatedEntityType: 'instruction',
+      relatedEntityId: current.id,
+    });
   }
 
   async listConfidential(familyId: string, actorId: string, includeDeleted: boolean): Promise<ConfidentialResponse[]> {
@@ -87,6 +117,16 @@ export class InstructionService {
       performedByUserId: actorId,
       performedForMemberId: instruction.recipientMemberId,
       actionType: 'CREATED',
+    });
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Secure information added',
+      message: `${instruction.instructionTitle} was added.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'confidential_instruction',
+      relatedEntityId: instruction.id,
+      audience: 'actor',
     });
     return toConfidential(instruction, true);
   }
@@ -128,6 +168,16 @@ export class InstructionService {
       performedForMemberId: instruction.recipientMemberId,
       actionType: 'UPDATED',
     });
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Secure information updated',
+      message: `${instruction.instructionTitle} was updated.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'confidential_instruction',
+      relatedEntityId: instruction.id,
+      audience: 'actor',
+    });
     return toConfidential(instruction, true);
   }
 
@@ -140,6 +190,16 @@ export class InstructionService {
       performedByUserId: actorId,
       performedForMemberId: current.recipientMemberId,
       actionType: 'DELETED',
+    });
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Secure information removed',
+      message: `${current.instructionTitle} was removed.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'confidential_instruction',
+      relatedEntityId: current.id,
+      audience: 'actor',
     });
   }
 

@@ -1,7 +1,10 @@
+import type { FamilyRole } from '@prisma/client';
 import type { DashboardService } from '../dashboard/dashboard.service.js';
 import type { FamilyService } from '../families/family.service.js';
 import { buildEmergencyBrief } from './emergency-brief.js';
 import type { AiRepository } from './ai.repository.js';
+import { rankCitations } from './ai.search.js';
+import type { FamilySnapshot } from './family-snapshot.js';
 import type { AskCitation, AskRequest, AskResponse, EmergencyBrief } from './ai.types.js';
 
 export class AiService {
@@ -12,7 +15,7 @@ export class AiService {
   ) {}
 
   async ask(familyId: string, actorId: string, input: AskRequest): Promise<AskResponse> {
-    await this.families.authorizeMember(familyId, actorId);
+    const membership = await this.families.authorizeMember(familyId, actorId);
     const query = input.query.trim();
     const topic = input.topic ?? null;
     if (asksForReadiness(query)) {
@@ -28,7 +31,8 @@ export class AiService {
       };
       return { answer: `Family readiness is ${score}%.`, topic, citations: [citation] };
     }
-    const citations = await this.ai.search(familyId, query, topic);
+    const snapshot = visibleSnapshot(await this.ai.snapshot(familyId), membership.role, actorId);
+    const citations = rankCitations(snapshot, query, topic);
     const answer = citations.length
       ? `Found ${citations.length} family record${citations.length === 1 ? '' : 's'} for "${query}".`
       : `No family records matched "${query}".`;
@@ -36,9 +40,18 @@ export class AiService {
   }
 
   async emergency(familyId: string, actorId: string): Promise<EmergencyBrief> {
-    await this.families.authorizeMember(familyId, actorId);
-    return buildEmergencyBrief(await this.ai.snapshot(familyId));
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    return buildEmergencyBrief(visibleSnapshot(await this.ai.snapshot(familyId), membership.role, actorId));
   }
+}
+
+function visibleSnapshot(snapshot: FamilySnapshot, role: FamilyRole, actorId: string): FamilySnapshot {
+  if (role === 'OWNER' || role === 'ADMIN') return snapshot;
+  return {
+    ...snapshot,
+    documents: snapshot.documents.filter((document) => Boolean(document.isSharedWithFamily)),
+    assets: snapshot.assets.filter((asset) => Boolean(asset.familyAccessible)),
+  };
 }
 
 function asksForReadiness(query: string): boolean {

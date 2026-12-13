@@ -1,8 +1,10 @@
 import type { EmergencyContact } from '@prisma/client';
 import { clean, iso } from '../../utils/http.js';
 import { AppError } from '../../utils/app-error.js';
+import { MOBILE_MESSAGE, nationalMobile, serviceNumber } from '../../utils/phone.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
+import { recordActivity } from '../notifications/activity.js';
 import type { EmergencyContactResponse, EmergencyContactWrite } from './emergency-contacts.types.js';
 import type { EmergencyContactRepository } from './emergency-contacts.repository.js';
 
@@ -21,16 +23,26 @@ export class EmergencyContactService {
   async create(familyId: string, actorId: string, input: EmergencyContactWrite): Promise<EmergencyContactResponse> {
     await this.families.authorizeManager(familyId, actorId);
     await this.assertMember(familyId, input.familyMemberId);
-    return toContact(await this.contacts.create({
+    const saved = toContact(await this.contacts.create({
       familyId,
       familyMemberId: input.familyMemberId ?? null,
       contactName: clean(input.contactName),
-      phone: clean(input.phone),
+      phone: contactPhone(input.phone),
       email: normalizeEmail(input.email),
       priorityOrder: input.priorityOrder ?? null,
       isExternal: input.isExternal ?? false,
       isDeleted: false,
     }));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Emergency contact added',
+      message: `${saved.contactName || 'A contact'} was added.`,
+      notificationType: 'EMERGENCY',
+      relatedEntityType: 'emergency_contact',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async update(familyId: string, contactId: string, actorId: string, input: EmergencyContactWrite): Promise<EmergencyContactResponse> {
@@ -39,15 +51,25 @@ export class EmergencyContactService {
     if (input.familyMemberId !== undefined) {
       await this.assertMember(familyId, input.familyMemberId);
     }
-    return toContact(await this.contacts.update(current.id, {
+    const saved = toContact(await this.contacts.update(current.id, {
       familyMemberId: input.familyMemberId,
       contactName: input.contactName === undefined ? undefined : clean(input.contactName),
-      phone: input.phone === undefined ? undefined : clean(input.phone),
+      phone: input.phone === undefined ? undefined : contactPhone(input.phone),
       email: input.email === undefined ? undefined : normalizeEmail(input.email),
       priorityOrder: input.priorityOrder,
       isExternal: input.isExternal,
       updatedAt: new Date(),
     }));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Emergency contact updated',
+      message: `${saved.contactName || 'A contact'} was updated.`,
+      notificationType: 'EMERGENCY',
+      relatedEntityType: 'emergency_contact',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   async purge(familyId: string, contactId: string, actorId: string): Promise<void> {
@@ -66,6 +88,15 @@ export class EmergencyContactService {
     await this.families.authorizeManager(familyId, actorId);
     const contact = await this.requireContact(familyId, contactId);
     await this.contacts.update(contact.id, { isDeleted: true, updatedAt: new Date() });
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Emergency contact archived',
+      message: `${contact.contactName || 'A contact'} was archived.`,
+      notificationType: 'EMERGENCY',
+      relatedEntityType: 'emergency_contact',
+      relatedEntityId: contact.id,
+    });
   }
 
   async restore(familyId: string, contactId: string, actorId: string): Promise<EmergencyContactResponse> {
@@ -77,7 +108,17 @@ export class EmergencyContactService {
     if (!contact.isDeleted) {
       return toContact(contact);
     }
-    return toContact(await this.contacts.update(contact.id, { isDeleted: false, updatedAt: new Date() }));
+    const saved = toContact(await this.contacts.update(contact.id, { isDeleted: false, updatedAt: new Date() }));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Emergency contact restored',
+      message: `${saved.contactName || 'A contact'} was restored.`,
+      notificationType: 'EMERGENCY',
+      relatedEntityType: 'emergency_contact',
+      relatedEntityId: saved.id,
+    });
+    return saved;
   }
 
   private async requireContact(familyId: string, contactId: string): Promise<EmergencyContact> {
@@ -113,6 +154,15 @@ function toContact(contact: EmergencyContact): EmergencyContactResponse {
     createdAt: iso(contact.createdAt),
     updatedAt: iso(contact.updatedAt),
   };
+}
+
+function contactPhone(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null;
+  const mobile = nationalMobile(value);
+  if (mobile) return mobile;
+  const service = serviceNumber(value);
+  if (service) return service;
+  throw new AppError(400, 'Bad Request', MOBILE_MESSAGE);
 }
 
 function normalizeEmail(email: string | null | undefined): string | null {

@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AnswerCard } from '@/components/ask/AnswerCard';
 import { EmergencyButton } from '@/components/ask/EmergencyButton';
@@ -61,9 +60,9 @@ export default function AskScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
+      <View style={styles.header}>
         <StitchHeader title="Ask AI" />
-      </SafeAreaView>
+      </View>
       <ScrollView
         ref={scrollRef}
         onScroll={onScroll}

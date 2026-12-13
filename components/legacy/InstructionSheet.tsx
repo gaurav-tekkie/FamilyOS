@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { instructionCategories, type InstructionCategory } from '@/lib/instructions/api';
 
@@ -42,9 +43,7 @@ export function InstructionSheet({ visible, heading = 'Add a guide', saveLabel =
   }, [visible, initial, triggers]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
+    <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <Text style={styles.heading}>{heading}</Text>
           <TextInput accessibilityLabel="Title" value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={stitchColors.onSurfaceVariant} style={styles.input} />
           <TextInput
@@ -86,14 +85,11 @@ export function InstructionSheet({ visible, heading = 'Add a guide', saveLabel =
             style={styles.save}>
             <Text style={styles.saveLabel}>{busy ? 'Saving...' : saveLabel}</Text>
           </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </FormSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(27, 28, 26, 0.4)', justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: stitchColors.surface, padding: 20, gap: 10 },
   heading: { fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: stitchColors.onSurface },
   input: { borderRadius: 12, backgroundColor: stitchColors.surfaceContainerLowest, paddingHorizontal: 14, paddingVertical: 12, fontFamily: stitchFontFamily, fontSize: 16, color: stitchColors.onSurface },

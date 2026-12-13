@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import type { PickedFile } from '@/lib/documents/types';
 import { pickPhonebookContact, singleName } from '@/lib/family/phonebook';
+import { MOBILE_MESSAGE, nationalMobile } from '@/lib/phone/national';
 import { pickPhoto } from '@/lib/family/photos';
 import {
   ACCESS_OPTIONS,
@@ -60,6 +62,7 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
   const [photo, setPhoto] = useState<PickedFile | null>(seed.photo);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [phonebookError, setPhonebookError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const appointGuardian = needsGuardian({ relationshipLabel: relationship, dob, access });
   const guardianName = guardians.find((guardian) => guardian.id === guardianId)?.name;
   const executorChoices = appointGuardian ? executors : [{ id: 'self', name: name.trim() || 'This member' }, ...executors];
@@ -98,9 +101,7 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close}>
-        <Pressable style={styles.sheet} onPress={() => {}}>
+    <FormSheet visible={visible} onClose={close} style={styles.sheet}>
           <View style={styles.header}>
             <View style={styles.headerText}>
               <View style={styles.titleRow}>
@@ -118,7 +119,7 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
               <MaterialSymbol ios="xmark" android="close" size={20} color={stitchColors.onSurfaceVariant} />
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={styles.form} showsVerticalScrollIndicator={false}>
+          <ScrollView style={styles.formScroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <View style={styles.photoRow}>
               <Pressable accessibilityRole="button" onPress={() => void choosePhoto()} style={styles.photo}>
                 {photo ? (
@@ -179,13 +180,18 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
                 <MaterialSymbol ios="phone.fill" android="call" size={18} color={stitchColors.outline} />
                 <TextInput
                   value={phone}
-                  onChangeText={setPhone}
-                  placeholder="(555) 000-0000"
+                  onChangeText={(value) => {
+                    setPhone(value);
+                    setPhoneError(null);
+                  }}
+                  placeholder="10-digit mobile number"
                   placeholderTextColor={stitchColors.onSurfaceVariant}
                   keyboardType="phone-pad"
+                  maxLength={16}
                   style={styles.input}
                 />
               </View>
+              {phoneError ? <Text style={styles.error}>{phoneError}</Text> : null}
             </Field>
             <Field label="Email Address">
               <View style={styles.inputWrap}>
@@ -221,7 +227,10 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
               return (
                 <Pressable
                   key={item.value}
-                  onPress={() => setAccess(item.value)}
+                  onPress={() => {
+                    setAccess(item.value);
+                    if (item.value !== 'Designated Trustee') setExecutorId((current) => (current === 'self' ? null : current));
+                  }}
                   style={[styles.access, selected && styles.accessSelected]}>
                   <View style={[styles.radio, selected && styles.radioSelected]} />
                   <View style={styles.accessCopy}>
@@ -263,7 +272,7 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
             <Field label="Executor" required={executorRequired && executorChoices.length > 0}>
               <Pressable style={styles.inputWrap} onPress={() => executorChoices.length > 0 && setExecutorsOpen((open) => !open)}>
                 <MaterialSymbol ios="key" android="key" size={18} color={stitchColors.outline} />
-                <Text style={styles.selectValue}>{executorName ?? 'Select an executor'}</Text>
+                <Text style={styles.selectValue}>{executorName ?? 'Optional'}</Text>
                 <MaterialSymbol ios="chevron.down" android="expand_more" size={18} color={stitchColors.outline} />
               </Pressable>
               {executorsOpen ? (
@@ -283,7 +292,7 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
                 </View>
               ) : null}
               <Text style={styles.photoNote}>
-                {executorChoices.length > 0 ? 'This person carries out the family instructions.' : 'Add an adult family member before appointing an executor.'}
+                {executorChoices.length > 0 ? 'Optional. Choose this later if you want someone to carry out family instructions.' : 'You can appoint an executor later.'}
               </Text>
               {executorError ? <Text style={styles.error}>{executorError}</Text> : null}
             </Field>
@@ -298,6 +307,10 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
               disabled={busy}
               onPress={() => {
                 if (!name.trim() || busy) return;
+                if (phone.trim() && !nationalMobile(phone)) {
+                  setPhoneError(MOBILE_MESSAGE);
+                  return;
+                }
                 if (appointGuardian && guardians.length > 0 && !guardianId) {
                   setGuardianError('Choose a guardian for this minor');
                   return;
@@ -314,9 +327,7 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
               <Text style={styles.saveLabel}>Save & Invite Member</Text>
             </Pressable>
           </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </FormSheet>
   );
 }
 
@@ -341,13 +352,7 @@ function Field({
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-  },
   sheet: {
-    maxHeight: '90%',
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
     backgroundColor: stitchColors.surfaceContainerLowest,
@@ -403,6 +408,10 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  formScroll: {
+    flex: 1,
+    minHeight: 0,
   },
   form: {
     padding: 16,

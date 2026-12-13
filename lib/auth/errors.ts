@@ -1,3 +1,4 @@
+import { apiBaseUrl } from '@/lib/api/config';
 import { ApiError } from '@/lib/api/client';
 
 export function authErrorMessage(cause: unknown, fallback: string): string {
@@ -6,7 +7,7 @@ export function authErrorMessage(cause: unknown, fallback: string): string {
   }
   if (cause instanceof Error && cause.message) {
     if (/network request failed|failed to fetch|fetch failed|network error/i.test(cause.message)) {
-      return 'Could not reach the Family OS API on this computer.';
+      return `Could not reach the Family OS API at ${apiBaseUrl}. Use the same Wi-Fi as the computer running the API.`;
     }
     return cause.message;
   }

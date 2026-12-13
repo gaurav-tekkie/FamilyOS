@@ -66,12 +66,12 @@ export function EmergencyContacts({ contacts, onAdd, onPickPhonebook, onEdit, on
                   </Pressable>
                 ) : null}
                 {isFamilyMember(contact) ? (
-                  <Pressable accessibilityLabel={`Remove ${contact.contactName ?? 'contact'} from emergency contacts`} accessibilityRole="button" onPress={() => onRemove(contact)}>
+                  <Pressable accessibilityLabel={`Remove ${contact.contactName ?? 'contact'} from emergency contacts`} accessibilityRole="button" onPress={() => onRemove(contact)} style={styles.removeButton}>
                     <Text style={styles.remove}>Remove</Text>
                   </Pressable>
                 ) : (
                   <Pressable accessibilityLabel="Archive contact" accessibilityRole="button" onPress={() => onRemove(contact)} style={styles.directions}>
-                    <MaterialSymbol ios="archivebox" android="archive" size={18} color={stitchColors.onSurfaceVariant} />
+                    <MaterialSymbol ios="archivebox" android="archive" size={28} color={stitchColors.onSurfaceVariant} />
                   </Pressable>
                 )}
               </View>
@@ -202,13 +202,17 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginLeft: 8,
+    gap: 20,
+    marginLeft: 16,
+  },
+  removeButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 4,
   },
   directions: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: stitchColors.surfaceContainerLow,

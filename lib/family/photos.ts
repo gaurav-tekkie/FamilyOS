@@ -1,4 +1,4 @@
-import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
 import { File as ExpoFile, Paths } from 'expo-file-system';
 import { EncodingType, readAsStringAsync } from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
@@ -10,25 +10,21 @@ import type { PickedFile } from '@/lib/documents/types';
 import type { AuthUser } from '@/lib/auth/types';
 import type { FamilyMemberRecord } from '@/lib/family/types';
 
-const IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
-
 export async function pickPhoto(): Promise<PickedFile | null> {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: IMAGE_TYPES,
-    copyToCacheDirectory: true,
-    base64: false,
-    multiple: false,
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.9,
   });
-  if (result.canceled || !result.assets?.[0]) return null;
+  if (result.canceled || !result.assets[0]) return null;
   const asset = result.assets[0];
-  if (asset.size && asset.size > 5 * 1024 * 1024) {
+  if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
     throw new ApiError(400, 'Bad Request', 'Photo must be 5 MB or smaller');
   }
   const mimeType = asset.mimeType === 'image/jpg' ? 'image/jpeg' : (asset.mimeType ?? 'image/jpeg');
-  if (!IMAGE_TYPES.includes(mimeType)) {
-    throw new ApiError(400, 'Bad Request', 'Choose a PNG, JPG, or WEBP photo');
-  }
-  return { uri: asset.uri, name: asset.name, mimeType, file: asset.file };
+  const name = asset.fileName ?? (mimeType === 'image/png' ? 'photo.png' : mimeType === 'image/webp' ? 'photo.webp' : 'photo.jpg');
+  return { uri: asset.uri, name, mimeType, file: asset.file };
 }
 
 export async function uploadMemberPhoto(id: string, photo: PickedFile): Promise<{ member: FamilyMemberRecord; previewUri: string }> {

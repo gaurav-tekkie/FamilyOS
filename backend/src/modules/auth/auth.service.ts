@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { AppError } from '../../utils/app-error.js';
+import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
 import { assertPhoto, readPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
 import type {
   AuthResponse,
@@ -17,6 +18,7 @@ import type {
 import type { JwtService } from './jwt.service.js';
 import type { PasswordResetRepository } from './password-reset.repository.js';
 import type { RefreshTokenRepository } from './refresh-token.repository.js';
+import { familyService } from '../families/index.js';
 import type { UserRepository } from './user.repository.js';
 
 const BCRYPT_ROUNDS = 12;
@@ -37,6 +39,7 @@ export class AuthService {
     assertIdentifier(email, mobile);
 
     const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    await this.users.releaseDeletedContact(email, mobile);
     try {
       const user = await this.users.create({
         email,
@@ -44,6 +47,7 @@ export class AuthService {
         fullName: input.fullName.trim(),
         passwordHash,
       });
+      await familyService.prepareHousehold(user.id);
       return await this.tokensFor(user);
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -59,11 +63,18 @@ export class AuthService {
     assertIdentifier(email, mobile);
 
     const user = email ? await this.users.findActiveByEmail(email) : await this.users.findActiveByMobile(mobile as string);
+    if (!user) {
+      const deleted = email ? await this.users.findDeletedByEmail(email) : await this.users.findDeletedByMobile(mobile as string);
+      if (deleted) {
+        throw new AppError(401, 'Unauthorized', 'This account was deleted. Register again with the same mobile number.');
+      }
+    }
     const passwordHash = user?.passwordHash ?? (await this.placeholderHash());
     const matches = await bcrypt.compare(input.password, passwordHash);
     if (!user?.passwordHash || !matches) {
       throw new AppError(401, 'Unauthorized', 'Invalid email, mobile, or password');
     }
+    await familyService.prepareHousehold(user.id);
     return this.tokensFor(user);
   }
 
@@ -177,7 +188,7 @@ export class AuthService {
     if (!existing) {
       throw new AppError(401, 'Unauthorized', 'Invalid token');
     }
-    await this.users.update(userId, { isDeleted: true });
+    await this.users.update(userId, { isDeleted: true, email: null, mobile: null });
     await this.logout(userId, accessTokenId);
   }
 
@@ -216,8 +227,10 @@ function normalizeEmail(email: string | null | undefined): string | null {
 }
 
 function normalizeMobile(mobile: string | null | undefined): string | null {
-  const trimmed = mobile?.trim();
-  return trimmed ? trimmed : null;
+  if (!mobile?.trim()) return null;
+  const national = nationalMobile(mobile);
+  if (!national) throw new AppError(400, 'Bad Request', MOBILE_MESSAGE);
+  return national;
 }
 
 function assertIdentifier(email: string | null, mobile: string | null): void {

@@ -214,8 +214,23 @@ model Family {
   confidentialInstructions ConfidentialInstruction[]
   legacyReleaseRule        LegacyReleaseRule?
   invitations              FamilyInvitation[]
+  auditEvents              FamilyAuditEvent[]
 
   @@map("families")
+}
+
+model FamilyAuditEvent {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId    String   @map("family_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  eventType   String   @map("event_type") @db.VarChar(64)
+  message     String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([familyId], map: "idx_family_audit_events_family_id")
+  @@map("family_audit_events")
 }
 
 model FamilyInvitation {
@@ -267,6 +282,7 @@ model FamilyMember {
   isEmergencyContact         Boolean          @default(false) @map("is_emergency_contact")
   emergencyOptOut            Boolean          @default(false) @map("emergency_opt_out")
   accessLevel                Int              @default(0) @map("access_level") @db.SmallInt
+  linkEnabled                Boolean          @default(true) @map("link_enabled")
   isVerified                 Boolean          @default(false) @map("is_verified")
   profileCompletionPct       Decimal?         @default(0) @map("profile_completion_pct") @db.Decimal(5, 2)
   lastReviewedAt             DateTime?        @map("last_reviewed_at") @db.Timestamp(6)

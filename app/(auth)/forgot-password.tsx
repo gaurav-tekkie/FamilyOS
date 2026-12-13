@@ -6,7 +6,7 @@ import { AuthButton, AuthError, AuthField, AuthScreen } from '@/components/auth/
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import * as authApi from '@/lib/auth/api';
 import { authErrorMessage } from '@/lib/auth/errors';
-import { splitIdentifier } from '@/lib/auth/identifier';
+import { identifierIssue, splitIdentifier } from '@/lib/auth/identifier';
 
 export default function ForgotPasswordScreen() {
   const [identifier, setIdentifier] = useState('');
@@ -18,6 +18,12 @@ export default function ForgotPasswordScreen() {
     setBusy(true);
     setError(null);
     setMessage(null);
+    const issue = identifierIssue(identifier);
+    if (issue) {
+      setError(issue);
+      setBusy(false);
+      return;
+    }
     try {
       const result = await authApi.forgotPassword(splitIdentifier(identifier));
       if (result.resetToken) {
@@ -34,7 +40,7 @@ export default function ForgotPasswordScreen() {
 
   return (
     <AuthScreen title="Reset password" subtitle="Enter the email or mobile number for the account. A reset token opens the next step.">
-      <AuthField label="Email or mobile" value={identifier} onChangeText={setIdentifier} placeholder="name@email.com" />
+      <AuthField label="Email or mobile" value={identifier} onChangeText={setIdentifier} placeholder="name@email.com or 10-digit mobile" />
       <AuthError message={error} />
       {message ? <Text style={styles.message}>{message}</Text> : null}
       <AuthButton label="Send reset" onPress={() => void submit()} busy={busy} />

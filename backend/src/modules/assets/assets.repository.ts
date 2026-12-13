@@ -40,8 +40,27 @@ export class AssetRepository {
     return this.db.financialAsset.update({ where: { id }, data });
   }
 
+  archive(id: string): Promise<void> {
+    const now = new Date();
+    return this.db.$transaction([
+      this.db.financialAsset.update({ where: { id }, data: { isDeleted: true, updatedAt: now } }),
+      this.db.document.updateMany({ where: { assetId: id, ...active }, data: { isDeleted: true } }),
+    ]).then(() => undefined);
+  }
+
+  unarchive(id: string): Promise<FinancialAsset> {
+    const now = new Date();
+    return this.db.$transaction([
+      this.db.document.updateMany({ where: { assetId: id, isDeleted: true }, data: { isDeleted: false } }),
+      this.db.financialAsset.update({ where: { id }, data: { isDeleted: false, updatedAt: now } }),
+    ]).then(([, asset]) => asset);
+  }
+
   destroy(id: string): Promise<FinancialAsset> {
-    return this.db.financialAsset.delete({ where: { id } });
+    return this.db.$transaction([
+      this.db.document.deleteMany({ where: { assetId: id } }),
+      this.db.financialAsset.delete({ where: { id } }),
+    ]).then(([, asset]) => asset);
   }
 
   listNominees(assetId: string): Promise<AssetNominee[]> {

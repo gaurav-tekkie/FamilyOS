@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import type { LegacyReleaseRule, ReleaseStatus } from '@/lib/legacy/api';
 
@@ -39,9 +40,7 @@ export function RuleSheet({ visible, rule, busy, error, onClose, onSave, onDelet
   }, [visible, rule]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
+    <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <Text style={styles.heading}>{rule ? 'Update sharing preferences' : 'Set sharing preferences'}</Text>
           <Text style={styles.fieldHint}>If I stop checking in — days without a check-in (leave blank to skip)</Text>
           <TextInput
@@ -120,14 +119,11 @@ export function RuleSheet({ visible, rule, busy, error, onClose, onSave, onDelet
               <Text style={styles.delete}>Remove preferences</Text>
             </Pressable>
           ) : null}
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </FormSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(27, 28, 26, 0.4)', justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: stitchColors.surface, padding: 20, gap: 10 },
   heading: { fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: stitchColors.onSurface },
   fieldHint: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '500', color: stitchColors.onSurfaceVariant },

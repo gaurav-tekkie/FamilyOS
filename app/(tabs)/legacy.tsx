@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FamilyExperienceSheet } from '@/components/legacy/FamilyExperienceSheet';
 import { NomineeSheet } from '@/components/vault/NomineeSheet';
@@ -26,6 +26,8 @@ import * as dashboardApi from '@/lib/dashboard/api';
 import * as familyApi from '@/lib/family/api';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
 import type { LegacyBeneficiary, LegacyExecutor, LegacyStatus } from '@/lib/dashboard/types';
+import type { FamilyMemberRecord } from '@/lib/family/types';
+import { relationshipText } from '@/lib/family/member-form';
 import { authErrorMessage } from '@/lib/auth/errors';
 import * as confidentialApi from '@/lib/confidential/api';
 import { releaseTriggers } from '@/lib/confidential/api';
@@ -40,7 +42,12 @@ export default function LegacyScreen() {
   useFonts({
     PlusJakartaSans: require('@/assets/fonts/PlusJakartaSans.ttf'),
   });
+  const insets = useSafeAreaInsets();
   const { ref: scrollRef, onScroll } = useTabScroll('legacy');
+  const [helperOpen, setHelperOpen] = useState(false);
+  const [helperMembers, setHelperMembers] = useState<FamilyMemberRecord[]>([]);
+  const [helperError, setHelperError] = useState<string | null>(null);
+  const [savingHelper, setSavingHelper] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const [instructions, setInstructions] = useState<FamilyInstruction[]>([]);
@@ -403,6 +410,39 @@ export default function LegacyScreen() {
     }
   }
 
+  async function openHelperPicker() {
+    setHelperError(null);
+    setHelperOpen(true);
+    try {
+      const members = await familyApi.listMembers();
+      const already = new Set(executors.map((helper) => helper.id));
+      setHelperMembers(members.filter((member) => !member.isDeleted && member.relationship !== 'SELF' && !already.has(member.id) && !member.isExecutor));
+    } catch (cause) {
+      setHelperMembers([]);
+      setHelperError(authErrorMessage(cause, 'Could not load family members'));
+    }
+  }
+
+  async function chooseHelper(member: FamilyMemberRecord) {
+    if (savingHelper) return;
+    setSavingHelper(true);
+    setHelperError(null);
+    try {
+      await familyApi.updateMember(member.id, { isExecutor: true });
+      setHelperOpen(false);
+      await load('silent');
+    } catch (cause) {
+      setHelperError(authErrorMessage(cause, 'Could not add this trusted helper'));
+    } finally {
+      setSavingHelper(false);
+    }
+  }
+
+  function createHelperContact() {
+    setHelperOpen(false);
+    router.push({ pathname: '/family', params: { create: 'executor' } });
+  }
+
   const runNextStep = useCallback((action: LegacyNextStepAction) => {
     switch (action) {
       case 'rule':
@@ -410,7 +450,7 @@ export default function LegacyScreen() {
         setRuleOpen(true);
         break;
       case 'executor':
-        router.push({ pathname: '/family', params: { create: 'executor' } });
+        void openHelperPicker();
         break;
       case 'secret':
         setEditingSecret(null);
@@ -438,9 +478,9 @@ export default function LegacyScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
+      <View style={styles.header}>
         <StitchHeader title="Legacy" />
-      </SafeAreaView>
+      </View>
       <ScrollView
         ref={scrollRef}
         onScroll={onScroll}
@@ -490,11 +530,38 @@ export default function LegacyScreen() {
           beneficiaries={beneficiaries}
           executors={executors}
           onAddBeneficiary={() => void startHeir()}
-          onAddExecutor={() => router.push({ pathname: '/family', params: { create: 'executor' } })}
+          onAddExecutor={() => void openHelperPicker()}
         />
         </>
         ) : null}
       </ScrollView>
+      <Modal visible={helperOpen} transparent animationType="fade" onRequestClose={() => setHelperOpen(false)}>
+        <Pressable style={styles.pickerBackdrop} onPress={() => setHelperOpen(false)}>
+          <Pressable style={[styles.pickerSheet, { paddingBottom: 20 + (Platform.OS === 'android' ? Math.max(insets.bottom, 48) : insets.bottom) }]} onPress={() => {}}>
+            <Text style={styles.pickerTitle}>Add a trusted helper</Text>
+            <Text style={styles.pickerDetail}>Choose someone already in your family, or add a new contact.</Text>
+            {helperError ? <Text style={styles.notice}>{helperError}</Text> : null}
+            <ScrollView style={styles.pickerList}>
+              {helperMembers.length === 0 ? <Text style={styles.pickerDetail}>No other family members to choose yet.</Text> : null}
+              {helperMembers.map((member) => (
+                <Pressable
+                  key={member.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add ${member.fullName} as a trusted helper`}
+                  disabled={savingHelper}
+                  onPress={() => void chooseHelper(member)}
+                  style={styles.pickerRow}>
+                  <Text style={styles.pickerName}>{member.fullName}</Text>
+                  <Text style={styles.pickerDetail}>{relationshipText(member)}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Pressable accessibilityRole="button" onPress={createHelperContact} style={styles.helperCreate}>
+              <Text style={styles.helperCreateLabel}>Create a new contact</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
       <Modal visible={assetPickerOpen} transparent animationType="fade" onRequestClose={() => setAssetPickerOpen(false)}>
         <Pressable style={styles.pickerBackdrop} onPress={() => setAssetPickerOpen(false)}>
           <Pressable style={styles.pickerSheet} onPress={() => {}}>
@@ -665,5 +732,20 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: stitchColors.onSurface,
+  },
+  helperCreate: {
+    marginTop: 8,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: stitchColors.secondary,
+  },
+  helperCreateLabel: {
+    fontFamily: stitchFontFamily,
+    fontSize: 15,
+    fontWeight: '700',
+    color: stitchColors.secondary,
   },
 });

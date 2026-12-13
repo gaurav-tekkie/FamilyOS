@@ -8,21 +8,29 @@ type ArchiveBulkBarProps = {
   selectedCount: number;
   disabled?: boolean;
   onToggleAll: () => void;
+  onUnarchiveSelected?: () => void;
   onDeleteSelected: () => void;
 };
 
-export function ArchiveBulkBar({ total, selectedCount, disabled, onToggleAll, onDeleteSelected }: ArchiveBulkBarProps) {
+export function ArchiveBulkBar({ total, selectedCount, disabled, onToggleAll, onUnarchiveSelected, onDeleteSelected }: ArchiveBulkBarProps) {
   if (total === 0) return null;
   const allSelected = selectedCount === total;
-  const canDelete = !disabled && selectedCount > 0;
+  const canAct = !disabled && selectedCount > 0;
   return (
     <View style={styles.bar}>
       <Pressable accessibilityRole="button" disabled={disabled} onPress={onToggleAll}>
         <Text style={styles.link}>{allSelected ? 'Clear' : 'Select all'}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" disabled={!canDelete} onPress={onDeleteSelected}>
-        <Text style={[styles.delete, !canDelete && styles.disabled]}>Delete all</Text>
-      </Pressable>
+      <View style={styles.actions}>
+        {onUnarchiveSelected ? (
+          <Pressable accessibilityRole="button" disabled={!canAct} onPress={onUnarchiveSelected}>
+            <Text style={[styles.link, !canAct && styles.disabled]}>Unarchive all</Text>
+          </Pressable>
+        ) : null}
+        <Pressable accessibilityRole="button" disabled={!canAct} onPress={onDeleteSelected}>
+          <Text style={[styles.delete, !canAct && styles.disabled]}>Delete all</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -45,7 +53,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 12,
+  },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
   },
   link: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.secondary },
   delete: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.error },

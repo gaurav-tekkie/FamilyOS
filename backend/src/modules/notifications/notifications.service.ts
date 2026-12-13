@@ -53,6 +53,11 @@ export class NotificationService {
     await this.notifications.markAllRead(familyId, actorId);
   }
 
+  async clearAll(familyId: string, actorId: string): Promise<void> {
+    await this.families.authorizeMember(familyId, actorId);
+    await this.notifications.clearAll(familyId, actorId);
+  }
+
   private async requireOwn(familyId: string, notificationId: string, actorId: string): Promise<Notification> {
     const notification = await this.notifications.findForUser(familyId, notificationId, actorId);
     if (!notification) throw new AppError(404, 'Not Found', 'Notification not found');

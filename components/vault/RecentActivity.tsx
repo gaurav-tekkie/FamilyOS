@@ -204,7 +204,7 @@ export function RecentActivity({ entries, filter, filterCount, onClearFilter, on
                   accessibilityRole="button"
                   onPress={() => onArchive(entry)}
                   style={styles.archive}>
-                  <MaterialSymbol ios="archivebox" android="archive" size={18} color={stitchColors.onSurfaceVariant} />
+                  <MaterialSymbol ios="archivebox" android="archive" size={28} color={stitchColors.onSurfaceVariant} />
                 </Pressable>
               </View>
             </View>
@@ -394,7 +394,7 @@ const styles = StyleSheet.create({
     color: stitchColors.onSecondaryFixed,
   },
   archive: {
-    padding: 4,
+    padding: 8,
     borderRadius: 8,
   },
 });

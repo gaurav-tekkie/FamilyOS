@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
 import { Contact, requestPermissionsAsync } from 'expo-contacts';
 
+import { nationalMobile, serviceNumber } from '@/lib/phone/national';
+
 export type PhonebookContact = {
   contactName: string;
   phone: string;
@@ -102,11 +104,7 @@ function firstEmail(emails: Record<string, unknown>[]): string {
 }
 
 export function storedPhone(raw: string): string {
-  const compact = raw.trim().replace(/[^\d+]/g, '');
-  const normalized = compact.startsWith('+') ? `+${compact.slice(1).replace(/\+/g, '')}` : compact.replace(/\+/g, '');
-  if (!normalized) return '';
-  if (normalized.length <= 20) return normalized;
-  return normalized.replace(/\D/g, '').slice(-15);
+  return nationalMobile(raw) ?? serviceNumber(raw) ?? '';
 }
 
 function storedEmail(raw: string): string {

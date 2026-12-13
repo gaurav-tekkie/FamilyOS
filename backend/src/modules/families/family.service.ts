@@ -1,5 +1,6 @@
 import { Prisma, type Family, type FamilyMembership, type FamilyRole } from '@prisma/client';
 import { AppError } from '../../utils/app-error.js';
+import { phoneKey } from '../../utils/phone.js';
 import type { UserRepository } from '../auth/user.repository.js';
 import type {
   CreateFamilyInput,
@@ -9,6 +10,7 @@ import type {
   UpdateFamilyInput,
   UpdateMembershipInput,
 } from './families.types.js';
+import { recordActivity } from '../notifications/activity.js';
 import type { FamilyRepository } from './family.repository.js';
 
 const managers = new Set<FamilyRole>(['OWNER', 'ADMIN']);
@@ -42,14 +44,42 @@ export class FamilyService {
   }
 
   async createFamily(actorId: string, input: CreateFamilyInput): Promise<FamilyResponse> {
+    const existing = await this.families.findPrimaryMembership(actorId);
+    if (existing) return toFamily(existing.family);
     const family = await this.families.createWithOwner(input.familyName.trim(), actorId, input.inactivityThresholdDays);
     return toFamily(family);
+  }
+
+  async prepareHousehold(userId: string): Promise<void> {
+    await this.claimLinkedHouseholds(userId);
+    const existing = await this.families.findPrimaryMembership(userId);
+    if (existing) return;
+    const user = await this.users.findActiveById(userId);
+    if (!user) return;
+    const family = await this.families.createWithOwner(`${user.fullName.trim()}'s family`, userId);
+    await this.families.createOwnerProfile({
+      familyId: family.id,
+      userId,
+      fullName: user.fullName.trim(),
+      mobile: user.mobile,
+      email: user.email,
+    });
   }
 
   async checkIn(familyId: string, actorId: string): Promise<FamilyResponse> {
     await this.requireMembership(familyId, actorId);
     try {
-      return toFamily(await this.families.checkIn(familyId));
+      const family = toFamily(await this.families.checkIn(familyId));
+      await recordActivity({
+        familyId,
+        actorId,
+        title: 'Family check-in',
+        message: 'A family check-in was recorded.',
+        notificationType: 'SYSTEM',
+        relatedEntityType: 'family',
+        relatedEntityId: familyId,
+      });
+      return family;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
         throw new AppError(404, 'Not Found', 'Family not found');
@@ -74,7 +104,17 @@ export class FamilyService {
         familyName: input.familyName?.trim(),
         inactivityThresholdDays: input.inactivityThresholdDays,
       });
-      return toFamily(family);
+      const saved = toFamily(family);
+      await recordActivity({
+        familyId,
+        actorId,
+        title: 'Family updated',
+        message: `${saved.familyName} was updated.`,
+        notificationType: 'SYSTEM',
+        relatedEntityType: 'family',
+        relatedEntityId: familyId,
+      });
+      return saved;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
         throw new AppError(404, 'Not Found', 'Family not found');
@@ -144,6 +184,32 @@ export class FamilyService {
       throw new AppError(404, 'Not Found', 'Family not found');
     }
     return membership;
+  }
+
+  private async claimLinkedHouseholds(userId: string): Promise<void> {
+    const user = await this.users.findActiveById(userId);
+    if (!user) return;
+    const email = user.email?.trim().toLowerCase() || null;
+    const mobileKey = phoneKey(user.mobile);
+    const profiles = await this.families.findProfilesForClaim(email, mobileKey);
+    let linked = false;
+    for (const profile of profiles) {
+      if (profile.userId && profile.userId !== userId) continue;
+      if (!profile.userId) {
+        await this.families.linkMemberUser(profile.id, userId);
+        linked = true;
+      }
+      const existing = await this.families.findMembership(profile.familyId, userId);
+      if (!existing) {
+        try {
+          await this.families.createMembership({ familyId: profile.familyId, userId, role: 'MEMBER' });
+          linked = true;
+        } catch (error) {
+          if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+        }
+      }
+    }
+    if (linked) await this.families.discardSoloOwnedFamilies(userId);
   }
 
   private async requireMembership(familyId: string, userId: string): Promise<FamilyMembership> {

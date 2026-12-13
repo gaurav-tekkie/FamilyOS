@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { findingCategories, findingSeverities, type FindingInput } from '@/lib/readiness/api';
 
@@ -31,9 +32,7 @@ export function FindingSheet({ visible, busy, error, onClose, onSave }: FindingS
   }, [visible]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]} onPress={() => {}}>
+    <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <Text style={styles.heading}>Add a finding</Text>
           <TextInput value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={stitchColors.outline} style={styles.input} />
           <TextInput value={finding} onChangeText={setFinding} placeholder="What needs attention?" placeholderTextColor={stitchColors.outline} multiline style={[styles.input, styles.multiline]} />
@@ -65,14 +64,11 @@ export function FindingSheet({ visible, busy, error, onClose, onSave }: FindingS
             style={styles.save}>
             <Text style={styles.saveLabel}>{busy ? 'Saving...' : 'Save finding'}</Text>
           </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </FormSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(27, 28, 26, 0.4)' },
   sheet: { gap: 10, padding: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: stitchColors.surface },
   heading: { fontFamily: stitchFontFamily, fontSize: 18, fontWeight: '700', color: stitchColors.onSurface },
   input: { borderRadius: 12, borderWidth: 1, borderColor: stitchColors.outlineVariant, paddingHorizontal: 14, paddingVertical: 12, fontFamily: stitchFontFamily, color: stitchColors.onSurface },
