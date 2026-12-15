@@ -13,7 +13,14 @@ export const RELATIONSHIP_LABELS = [
   'Other',
 ] as const;
 
-const RELATIONSHIP_ORDER = RELATIONSHIP_LABELS.filter((label) => label !== 'Other');
+const RELATIONSHIP_ORDER = [
+  'Parent',
+  'Spouse',
+  'Sibling',
+  'Legal Guardian',
+  'Child / Son / Daughter',
+  'Trustee / Advisor',
+] as const;
 
 export const ACCESS_OPTIONS = [
   { value: 'Full Access / Co-Admin', detail: 'Can manage vault, view all records & family members' },

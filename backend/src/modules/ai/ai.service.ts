@@ -1,5 +1,6 @@
-import type { FamilyRole } from '@prisma/client';
 import type { DashboardService } from '../dashboard/dashboard.service.js';
+import type { VaultScope } from '../families/family.service.js';
+import { canViewRecord } from '../vault/permissions.js';
 import type { FamilyService } from '../families/family.service.js';
 import { buildEmergencyBrief } from './emergency-brief.js';
 import type { AiRepository } from './ai.repository.js';
@@ -15,7 +16,7 @@ export class AiService {
   ) {}
 
   async ask(familyId: string, actorId: string, input: AskRequest): Promise<AskResponse> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
+    const scope = await this.visibleScope(familyId, actorId);
     const query = input.query.trim();
     const topic = input.topic ?? null;
     if (asksForReadiness(query)) {
@@ -31,7 +32,7 @@ export class AiService {
       };
       return { answer: `Family readiness is ${score}%.`, topic, citations: [citation] };
     }
-    const snapshot = visibleSnapshot(await this.ai.snapshot(familyId), membership.role, actorId);
+    const snapshot = visibleSnapshot(await this.ai.snapshot(familyId), scope, actorId);
     const citations = rankCitations(snapshot, query, topic);
     const answer = citations.length
       ? `Found ${citations.length} family record${citations.length === 1 ? '' : 's'} for "${query}".`
@@ -40,17 +41,40 @@ export class AiService {
   }
 
   async emergency(familyId: string, actorId: string): Promise<EmergencyBrief> {
+    const scope = await this.visibleScope(familyId, actorId);
+    return buildEmergencyBrief(visibleSnapshot(await this.ai.snapshot(familyId), scope, actorId));
+  }
+
+  private async visibleScope(familyId: string, actorId: string) {
     const membership = await this.families.authorizeMember(familyId, actorId);
-    return buildEmergencyBrief(visibleSnapshot(await this.ai.snapshot(familyId), membership.role, actorId));
+    return this.families.vaultScope(familyId, actorId, membership);
   }
 }
 
-function visibleSnapshot(snapshot: FamilySnapshot, role: FamilyRole, actorId: string): FamilySnapshot {
-  if (role === 'OWNER' || role === 'ADMIN') return snapshot;
+function visibleSnapshot(snapshot: FamilySnapshot, scope: VaultScope, actorId: string): FamilySnapshot {
+  const assets = snapshot.assets.filter((asset) => canViewRecord({
+    actorId,
+    createdByUserId: asset.createdByUserId,
+    visibility: asset.visibility,
+    sharedWithActor: scope.assetShares.has(asset.id),
+    legacyReleased: scope.legacyReleased,
+    actorIsExecutor: scope.actorIsExecutor,
+  }));
+  const visibleAssetIds = new Set(assets.map((asset) => asset.id));
   return {
     ...snapshot,
-    documents: snapshot.documents.filter((document) => Boolean(document.isSharedWithFamily)),
-    assets: snapshot.assets.filter((asset) => Boolean(asset.familyAccessible)),
+    assets,
+    documents: snapshot.documents.filter((document) => (
+      Boolean(document.assetId && visibleAssetIds.has(document.assetId))
+      || canViewRecord({
+        actorId,
+        createdByUserId: document.createdByUserId ?? document.uploadedById,
+        visibility: document.visibility,
+        sharedWithActor: scope.documentShares.has(document.id),
+        legacyReleased: scope.legacyReleased,
+        actorIsExecutor: scope.actorIsExecutor,
+      })
+    )),
   };
 }
 

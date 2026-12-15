@@ -1,6 +1,6 @@
-import type { FamilyRole } from '@prisma/client';
 import { dateOnly, decimal, iso } from '../../utils/http.js';
 import type { FamilyService } from '../families/family.service.js';
+import { canViewRecord } from '../vault/permissions.js';
 import type { FamilyResponse } from '../families/families.types.js';
 import type { DashboardRepository } from './dashboard.repository.js';
 
@@ -90,15 +90,16 @@ export class DashboardService {
 
   async home(actorId: string): Promise<HomeDashboard> {
     const family = await this.families.currentFamily(actorId);
-    const membership = await this.families.authorizeMember(family.id, actorId);
+    const scope = await this.viewScope(family.id, actorId);
     const [assets, storedDocuments, memberCount, unreadNotifications] = await Promise.all([
       this.dashboard.vaultAssets(family.id),
       this.dashboard.homeDocuments(family.id),
       this.dashboard.memberCount(family.id),
       this.dashboard.unreadCount(family.id, actorId),
     ]);
-    const documents = storedDocuments.filter((document) => canSeeDocument(membership.role, document.isSharedWithFamily, document.uploadedById, actorId));
-    const visibleAssets = assets.filter((asset) => canSeeAsset(membership.role, asset.familyAccessible));
+    const visibleAssets = assets.filter((asset) => canSeeAsset(scope, actorId, asset));
+    const visibleAssetIds = new Set(visibleAssets.map((asset) => asset.id));
+    const documents = storedDocuments.filter((document) => canSeeDocument(scope, actorId, document, visibleAssetIds));
     const metrics = buildMetrics(visibleAssets, documents);
     const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
     return {
@@ -128,12 +129,12 @@ export class DashboardService {
 
   async summary(actorId: string): Promise<DashboardSummary> {
     const family = await this.families.currentFamily(actorId);
-    const membership = await this.families.authorizeMember(family.id, actorId);
+    const scope = await this.viewScope(family.id, actorId);
     const [memberCount, documentCount, unreadNotifications, metrics] = await Promise.all([
       this.dashboard.memberCount(family.id),
-      this.visibleDocumentCount(family.id, membership.role, actorId),
+      this.visibleDocumentCount(family.id, scope, actorId),
       this.dashboard.unreadCount(family.id, actorId),
-      this.metricsFor(family.id, membership.role, actorId),
+      this.metricsFor(family.id, scope, actorId),
     ]);
     const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
     const overallScore = scoreFromMetrics(metrics);
@@ -172,13 +173,13 @@ export class DashboardService {
 
   async legacyStatus(actorId: string): Promise<LegacyStatus> {
     const family = await this.families.currentFamily(actorId);
-    const membership = await this.families.authorizeMember(family.id, actorId);
+    const scope = await this.viewScope(family.id, actorId);
     const [assessment, rule, nominees, executors, documents, contacts] = await Promise.all([
       this.dashboard.assessment(family.id),
       this.dashboard.legacyRule(family.id),
       this.dashboard.nomineeCount(family.id),
       this.dashboard.executorCount(family.id),
-      this.visibleDocumentCount(family.id, membership.role, actorId),
+      this.visibleDocumentCount(family.id, scope, actorId),
       this.dashboard.emergencyContactCount(family.id),
     ]);
     const score = assessment ? decimal(assessment.overallScore) : null;
@@ -196,34 +197,70 @@ export class DashboardService {
 
   async vaultMetrics(actorId: string): Promise<VaultMetric[]> {
     const family = await this.families.currentFamily(actorId);
-    const membership = await this.families.authorizeMember(family.id, actorId);
-    return this.metricsFor(family.id, membership.role, actorId);
+    const scope = await this.viewScope(family.id, actorId);
+    return this.metricsFor(family.id, scope, actorId);
   }
 
-  private async visibleDocumentCount(familyId: string, role: FamilyRole, actorId: string): Promise<number> {
-    const documents = await this.dashboard.vaultDocuments(familyId);
-    return documents.filter((document) => canSeeDocument(role, document.isSharedWithFamily, document.uploadedById, actorId)).length;
+  private async viewScope(familyId: string, actorId: string): Promise<VaultView> {
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    const scope = await this.families.vaultScope(familyId, actorId, membership);
+    return scope;
   }
 
-  private async metricsFor(familyId: string, role: FamilyRole, actorId: string): Promise<VaultMetric[]> {
+  private async visibleDocumentCount(familyId: string, scope: VaultView, actorId: string): Promise<number> {
     const [assets, documents] = await Promise.all([
       this.dashboard.vaultAssets(familyId),
       this.dashboard.vaultDocuments(familyId),
     ]);
-    const visibleAssets = assets.filter((asset) => canSeeAsset(role, asset.familyAccessible));
-    return buildMetrics(visibleAssets, documents.filter((document) => canSeeDocument(role, document.isSharedWithFamily, document.uploadedById, actorId)));
+    const visibleAssetIds = new Set(assets.filter((asset) => canSeeAsset(scope, actorId, asset)).map((asset) => asset.id));
+    return documents.filter((document) => canSeeDocument(scope, actorId, document, visibleAssetIds)).length;
+  }
+
+  private async metricsFor(familyId: string, scope: VaultView, actorId: string): Promise<VaultMetric[]> {
+    const [assets, documents] = await Promise.all([
+      this.dashboard.vaultAssets(familyId),
+      this.dashboard.vaultDocuments(familyId),
+    ]);
+    const visibleAssets = assets.filter((asset) => canSeeAsset(scope, actorId, asset));
+    const visibleAssetIds = new Set(visibleAssets.map((asset) => asset.id));
+    return buildMetrics(visibleAssets, documents.filter((document) => canSeeDocument(scope, actorId, document, visibleAssetIds)));
   }
 
 }
 
-function canSeeAsset(role: FamilyRole, shared: boolean | null | undefined): boolean {
-  if (role === 'OWNER' || role === 'ADMIN') return true;
-  return Boolean(shared);
+type VaultView = {
+  legacyReleased: boolean;
+  actorIsExecutor: boolean;
+  documentShares: Set<string>;
+  assetShares: Set<string>;
+};
+
+function canSeeAsset(scope: VaultView, actorId: string, asset: { id: string; familyAccessible: boolean | null; visibility?: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY'; createdByUserId?: string | null }): boolean {
+  return canViewRecord({
+    actorId,
+    createdByUserId: asset.createdByUserId,
+    visibility: asset.visibility ?? (asset.familyAccessible ? 'HOUSEHOLD' : 'PRIVATE'),
+    sharedWithActor: scope.assetShares.has(asset.id),
+    legacyReleased: scope.legacyReleased,
+    actorIsExecutor: scope.actorIsExecutor,
+  });
 }
 
-function canSeeDocument(role: FamilyRole, shared: boolean | null | undefined, _uploadedById: string | null | undefined, _actorId: string): boolean {
-  if (role === 'OWNER' || role === 'ADMIN') return true;
-  return Boolean(shared);
+function canSeeDocument(
+  scope: VaultView,
+  actorId: string,
+  document: { id?: string; assetId?: string | null; isSharedWithFamily: boolean | null; visibility?: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY'; uploadedById: string | null; createdByUserId?: string | null },
+  visibleAssetIds: Set<string>,
+): boolean {
+  if (document.assetId && visibleAssetIds.has(document.assetId)) return true;
+  return canViewRecord({
+    actorId,
+    createdByUserId: document.createdByUserId ?? document.uploadedById,
+    visibility: document.visibility ?? (document.isSharedWithFamily ? 'HOUSEHOLD' : 'PRIVATE'),
+    sharedWithActor: Boolean(document.id && scope.documentShares.has(document.id)),
+    legacyReleased: scope.legacyReleased,
+    actorIsExecutor: scope.actorIsExecutor,
+  });
 }
 
 function buildMetrics(
@@ -235,7 +272,7 @@ function buildMetrics(
     const assetIds = new Set(groupAssets.map((asset) => asset.id));
     const groupDocuments = documents.filter((document) => group.documents.includes(document.documentType ?? 'OTHER') && (!document.assetId || !assetIds.has(document.assetId)));
     const valued = groupAssets.map((asset) => decimal(asset.estimatedValue)).filter((value): value is number => value != null);
-    const assetAttention = groupAssets.filter((asset) => assetNeedsAttention(asset)).length;
+    const assetAttention = groupAssets.filter((asset) => assetNeedsAttention(asset, assetHasFile(asset.id, documents))).length;
     const documentAttention = groupDocuments.filter((document) => documentNeedsAttention(document)).length;
     return {
       id: group.id,
@@ -263,7 +300,7 @@ function attentionTasks(
   const assetIds = new Set(assets.map((asset) => asset.id));
   const tasks: UpcomingTask[] = [];
   for (const asset of assets) {
-    const reason = assetAttentionDetail(asset);
+    const reason = assetAttentionDetail(asset, assetHasFile(asset.id, documents));
     if (!reason) continue;
     tasks.push({
       id: asset.id,
@@ -339,13 +376,21 @@ type AttentionDetail = {
   severity: 'HIGH' | 'MEDIUM' | 'LOW';
 };
 
+function assetHasFile(assetId: string, documents: { assetId: string | null; storageUrl: string }[]): boolean {
+  return documents.some((document) => document.assetId === assetId && hasStoredFile(document.storageUrl));
+}
+
+function hasStoredFile(storageUrl: string | null | undefined): boolean {
+  const value = storageUrl ?? '';
+  return value.startsWith('local:') || /^https?:\/\//i.test(value);
+}
+
 function documentNeedsAttention(document: { storageUrl: string; expiryDate: Date | null }): boolean {
   return documentAttentionDetail(document) !== null;
 }
 
 function documentAttentionDetail(document: { storageUrl: string; expiryDate: Date | null }): AttentionDetail | null {
-  const storageUrl = document.storageUrl ?? '';
-  const hasFile = storageUrl.startsWith('local:') || /^https?:\/\//i.test(storageUrl);
+  const hasFile = hasStoredFile(document.storageUrl);
   if (!hasFile) {
     return { kind: 'document', detail: 'File is missing', badge: 'No file', dueDate: null, severity: 'MEDIUM' };
   }
@@ -363,22 +408,20 @@ function documentAttentionDetail(document: { storageUrl: string; expiryDate: Dat
 }
 
 function assetNeedsAttention(asset: {
-  documentAvailable: boolean | null;
   assetStatus: string | null;
   renewalDate: Date | null;
   maturityDate: Date | null;
-}): boolean {
-  return assetAttentionDetail(asset) !== null;
+}, hasFile: boolean): boolean {
+  return assetAttentionDetail(asset, hasFile) !== null;
 }
 
 function assetAttentionDetail(asset: {
   assetType?: string;
-  documentAvailable: boolean | null;
   assetStatus: string | null;
   renewalDate: Date | null;
   maturityDate: Date | null;
-}): AttentionDetail | null {
-  if (asset.documentAvailable !== true) {
+}, hasFile: boolean): AttentionDetail | null {
+  if (!hasFile) {
     return { kind: 'document', detail: 'No document is filed', badge: 'No document', dueDate: null, severity: 'MEDIUM' };
   }
   if (asset.assetStatus === 'EXPIRED' || asset.assetStatus === 'INACTIVE') {

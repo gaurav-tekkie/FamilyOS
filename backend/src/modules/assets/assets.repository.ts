@@ -1,4 +1,4 @@
-import type { AssetNominee, AssetStatus, AssetType, FinancialAsset, Prisma, PrismaClient, RelationshipType } from '@prisma/client';
+import type { AssetNominee, AssetStatus, AssetType, FinancialAsset, Prisma, PrismaClient, RecordVisibility, RelationshipType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 
 const active = { OR: [{ isDeleted: false }, { isDeleted: null }] };
@@ -38,6 +38,28 @@ export class AssetRepository {
 
   update(id: string, data: Prisma.FinancialAssetUncheckedUpdateInput): Promise<FinancialAsset> {
     return this.db.financialAsset.update({ where: { id }, data });
+  }
+
+  replaceShares(assetId: string, grants: { userId: string; canEdit: boolean }[]): Promise<unknown> {
+    return this.db.$transaction([
+      this.db.assetShare.deleteMany({ where: { assetId } }),
+      ...(grants.length === 0 ? [] : [this.db.assetShare.createMany({
+        data: grants.map((grant) => ({ assetId, sharedWithUserId: grant.userId, canEdit: grant.canEdit })),
+      })]),
+    ]);
+  }
+
+  sharesFor(assetIds: string[]): Promise<{ assetId: string; sharedWithUserId: string; canEdit: boolean }[]> {
+    if (assetIds.length === 0) return Promise.resolve([]);
+    return this.db.assetShare.findMany({
+      where: { assetId: { in: assetIds } },
+      select: { assetId: true, sharedWithUserId: true, canEdit: true },
+    });
+  }
+
+  creatorNames(userIds: string[]): Promise<{ id: string; fullName: string }[]> {
+    if (userIds.length === 0) return Promise.resolve([]);
+    return this.db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } });
   }
 
   archive(id: string): Promise<void> {

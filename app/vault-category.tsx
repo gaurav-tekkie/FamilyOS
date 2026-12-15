@@ -19,8 +19,9 @@ import { authErrorMessage } from '@/lib/auth/errors';
 import * as documentApi from '@/lib/documents/api';
 import { documentDetail, documentMeta, hasFile, needsAttention } from '@/lib/documents/present';
 import type { PickedFile, VaultDocument } from '@/lib/documents/types';
+import { confirmDuplicateSave, duplicateAsset, duplicateDocument } from '@/lib/vault/duplicate';
 import { documentTypeForAsset, vaultGroup } from '@/lib/vault/groups';
-import { optionalDate, quickAddChoices, type QuickAddChoice } from '@/lib/vault/quick-add';
+import { assetKindLabel, documentKindLabel, optionalDate, quickAddChoices, type QuickAddChoice } from '@/lib/vault/quick-add';
 import type { AssetType } from '@/lib/assets/types';
 import type { DocumentCategory } from '@/lib/documents/types';
 
@@ -165,6 +166,10 @@ export default function VaultCategoryScreen() {
   }
 
   async function createDocument(draft: DocumentDraft) {
+    if (duplicateDocument(documents, draft)) {
+      const proceed = await confirmDuplicateSave(draft.fileName, documentKindLabel(draft.documentType));
+      if (!proceed) return;
+    }
     setBusyId('create');
     setError(null);
     const expiryDate = optionalDate(draft.expiryDate);
@@ -199,6 +204,10 @@ export default function VaultCategoryScreen() {
   }
 
   async function createAsset(draft: AssetDraft) {
+    if (duplicateAsset(assets, draft)) {
+      const proceed = await confirmDuplicateSave(draft.assetName, assetKindLabel(draft.assetType));
+      if (!proceed) return;
+    }
     setBusyId('create');
     setError(null);
     try {
@@ -242,6 +251,10 @@ export default function VaultCategoryScreen() {
 
   async function saveDocument(draft: DocumentDraft) {
     if (!editing) return;
+    if (duplicateDocument(documents, draft, editing.id)) {
+      const proceed = await confirmDuplicateSave(draft.fileName, documentKindLabel(draft.documentType));
+      if (!proceed) return;
+    }
     setBusyId(editing.id);
     setError(null);
     try {
@@ -389,6 +402,10 @@ export default function VaultCategoryScreen() {
 
   async function saveAsset(draft: AssetDraft) {
     if (!editingAsset) return;
+    if (duplicateAsset(assets, draft, editingAsset.id)) {
+      const proceed = await confirmDuplicateSave(draft.assetName, assetKindLabel(draft.assetType));
+      if (!proceed) return;
+    }
     setBusyId(editingAsset.id);
     setError(null);
     try {

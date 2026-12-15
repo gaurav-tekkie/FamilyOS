@@ -39,6 +39,14 @@ const DOCUMENTS: Record<DocumentCategory, Omit<QuickAddChoice, 'id' | 'kind' | '
   OTHER: { label: 'Other document', ios: 'doc', android: 'draft', warm: false },
 };
 
+export function assetKindLabel(assetType: AssetType): string {
+  return ASSETS[assetType].label;
+}
+
+export function documentKindLabel(documentType: DocumentCategory): string {
+  return DOCUMENTS[documentType].label;
+}
+
 export function quickAddChoices(group?: VaultGroup | null): QuickAddChoice[] {
   const groups = group ? [group] : VAULT_GROUPS;
   const choices: QuickAddChoice[] = [];

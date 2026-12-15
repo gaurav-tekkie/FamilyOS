@@ -67,34 +67,33 @@ describe('member document archive', () => {
 
     const rejectedFamily = await call(member, `/api/v1/documents/${familyDocument.id}`, { method: 'DELETE' });
     assert.equal(rejectedFamily.status, 403);
-    assert.equal(detail(rejectedFamily.body), 'You can only archive documents you own');
+    assert.match(detail(rejectedFamily.body), /created this record/i);
     const rejectedOwner = await call(member, `/api/v1/documents/${ownerDocument.id}`, { method: 'DELETE' });
     assert.equal(rejectedOwner.status, 403);
-    assert.equal(detail(rejectedOwner.body), 'You can only archive documents you own');
+    assert.match(detail(rejectedOwner.body), /created this record/i);
 
     const stillThere = await ok<Doc[]>(member, '/api/v1/documents');
     assert.equal(stillThere.some((document) => document.id === familyDocument.id), true);
     assert.equal(stillThere.some((document) => document.id === ownerDocument.id), true);
 
-    assert.equal((await call(member, `/api/v1/documents/${memberDocument.id}`, { method: 'DELETE' })).status, 204);
+    assert.equal((await call(member, `/api/v1/documents/${memberDocument.id}`, { method: 'DELETE' })).status, 403);
+    assert.equal((await call(owner, `/api/v1/documents/${memberDocument.id}`, { method: 'DELETE' })).status, 204);
     const afterDelete = await ok<Doc[]>(member, '/api/v1/documents');
     assert.equal(afterDelete.some((document) => document.id === memberDocument.id), false);
     const archived = await ok<Doc[]>(owner, '/api/v1/documents?includeDeleted=true');
     assert.equal(archived.find((document) => document.id === memberDocument.id)?.isDeleted, true);
 
-    const restored = await ok<Doc>(member, `/api/v1/documents/${memberDocument.id}/restore`, { method: 'POST' });
+    const restored = await ok<Doc>(owner, `/api/v1/documents/${memberDocument.id}/restore`, { method: 'POST' });
     assert.equal(restored.isDeleted, false);
     assert.equal((await ok<Doc[]>(member, '/api/v1/documents')).some((document) => document.id === memberDocument.id), true);
 
     const uploadedByMember = await createDocument(owner, 'Uploaded Before Handoff', true);
     await ok(owner, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: member.user.id }) });
-    const demoted = await call(owner, `/api/v1/documents/${uploadedByMember.id}`, { method: 'DELETE' });
-    assert.equal(demoted.status, 403);
-    assert.equal(detail(demoted.body), 'You can only archive documents you own');
+    assert.equal((await call(owner, `/api/v1/documents/${uploadedByMember.id}`, { method: 'DELETE' })).status, 204);
     const kept = await ok<Doc[]>(member, '/api/v1/documents?includeDeleted=true');
     const handed = kept.find((document) => document.id === uploadedByMember.id);
     assert.equal(handed?.uploadedById, owner.user.id);
-    assert.equal(handed?.isDeleted, false);
+    assert.equal(handed?.isDeleted, true);
     assert.equal(handed?.ownerMemberId, null);
   });
 });

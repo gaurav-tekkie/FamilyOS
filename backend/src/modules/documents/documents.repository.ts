@@ -1,4 +1,4 @@
-import type { Document, DocumentCategory, Prisma, PrismaClient } from '@prisma/client';
+import type { Document, DocumentCategory, Prisma, PrismaClient, RecordVisibility } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 
 const active = { OR: [{ isDeleted: false }, { isDeleted: null }] };
@@ -30,8 +30,48 @@ export class DocumentRepository {
     return this.db.document.update({ where: { id }, data });
   }
 
+  shareForAsset(assetId: string, visibility: RecordVisibility): Promise<unknown> {
+    return this.db.document.updateMany({
+      where: { assetId, ...active },
+      data: { visibility, isSharedWithFamily: visibility === 'HOUSEHOLD' },
+    });
+  }
+
+  replaceShares(documentId: string, grants: { userId: string; canEdit: boolean }[]): Promise<unknown> {
+    return this.db.$transaction([
+      this.db.documentShare.deleteMany({ where: { documentId } }),
+      ...(grants.length === 0 ? [] : [this.db.documentShare.createMany({
+        data: grants.map((grant) => ({ documentId, sharedWithUserId: grant.userId, canEdit: grant.canEdit })),
+      })]),
+    ]);
+  }
+
+  clearSharesForAsset(assetId: string): Promise<unknown> {
+    return this.db.documentShare.deleteMany({ where: { document: { assetId } } });
+  }
+
+  sharesFor(documentIds: string[]): Promise<{ documentId: string; sharedWithUserId: string; canEdit: boolean }[]> {
+    if (documentIds.length === 0) return Promise.resolve([]);
+    return this.db.documentShare.findMany({
+      where: { documentId: { in: documentIds } },
+      select: { documentId: true, sharedWithUserId: true, canEdit: true },
+    });
+  }
+
+  creatorNames(userIds: string[]): Promise<{ id: string; fullName: string }[]> {
+    if (userIds.length === 0) return Promise.resolve([]);
+    return this.db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } });
+  }
+
   destroy(id: string): Promise<Document> {
     return this.db.document.delete({ where: { id } });
+  }
+
+  listByAsset(assetId: string): Promise<Pick<Document, 'id' | 'isDeleted' | 'storageUrl'>[]> {
+    return this.db.document.findMany({
+      where: { assetId },
+      select: { id: true, isDeleted: true, storageUrl: true },
+    });
   }
 
   storageUrlsForAsset(assetId: string): Promise<string[]> {

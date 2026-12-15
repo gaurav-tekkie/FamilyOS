@@ -28,7 +28,7 @@ export function ReadinessCard({ pending, score }: { pending: number; score: numb
 const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 16,
     padding: 16,
     borderRadius: 12,

@@ -22,6 +22,9 @@ export const createDocumentSchema = z.object({
   documentType: z.enum(documentCategories).nullable().optional(),
   expiryDate: dateOnly.nullable().optional(),
   isSharedWithFamily: z.boolean().optional(),
+  visibility: z.enum(['PRIVATE', 'SHARED', 'HOUSEHOLD', 'LEGACY']).optional(),
+  sharedWithUserIds: z.array(uuid).optional(),
+  sharedEditorIds: z.array(uuid).optional(),
 });
 
 export const updateDocumentSchema = z.object({
@@ -30,5 +33,8 @@ export const updateDocumentSchema = z.object({
   documentType: z.enum(documentCategories).nullable().optional(),
   expiryDate: dateOnly.nullable().optional(),
   isSharedWithFamily: z.boolean().optional(),
+  visibility: z.enum(['PRIVATE', 'SHARED', 'HOUSEHOLD', 'LEGACY']).optional(),
+  sharedWithUserIds: z.array(uuid).optional(),
+  sharedEditorIds: z.array(uuid).optional(),
   lastReviewedAt: z.string().datetime().nullable().optional(),
 }).refine((value) => Object.values(value).some((item) => item !== undefined), { message: 'At least one field is required' });

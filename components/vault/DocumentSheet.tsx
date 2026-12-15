@@ -99,7 +99,7 @@ export function DocumentSheet({ visible, documentType, initial, busy, error, onC
               style={styles.input}
             />
             <View style={styles.shareRow}>
-              <Text style={styles.label}>Share with family</Text>
+              <Text style={styles.label}>Visible to the whole household</Text>
               <Switch value={shared} onValueChange={setShared} />
             </View>
             <Pressable accessibilityRole="button" onPress={() => void pickFile()} style={styles.fileButton}>

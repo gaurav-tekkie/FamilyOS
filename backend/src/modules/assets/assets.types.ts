@@ -6,6 +6,8 @@ export type AssetResponse = {
   id: string;
   familyId: string;
   ownerMemberId: string | null;
+  createdByUserId: string | null;
+  createdByName: string | null;
   assetType: (typeof assetTypes)[number];
   assetName: string;
   institutionName: string | null;
@@ -15,6 +17,8 @@ export type AssetResponse = {
   renewalDate: string | null;
   documentAvailable: boolean;
   familyAccessible: boolean;
+  visibility: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY';
+  sharedWith: { userId: string; canEdit: boolean }[];
   notes: string | null;
   lastReviewedAt: string | null;
   isDeleted: boolean;
@@ -35,6 +39,9 @@ export type AssetWrite = {
   renewalDate?: string | null;
   documentAvailable?: boolean;
   familyAccessible?: boolean;
+  visibility?: AssetResponse['visibility'];
+  sharedWithUserIds?: string[];
+  sharedEditorIds?: string[];
   notes?: string | null;
   lastReviewedAt?: string | null;
   isCritical?: boolean;

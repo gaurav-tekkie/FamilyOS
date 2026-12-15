@@ -247,8 +247,8 @@ describe('household linking and vault sharing', () => {
     assert.ok(spouseMembership && ownerMembership);
     assert.equal((await call(owner, `/api/v1/families/${family.id}/memberships/${spouseMembership.id}`, { method: 'PATCH', body: JSON.stringify({ role: 'OWNER' }) })).status, 200);
     assert.equal((await call(owner, `/api/v1/families/${family.id}/memberships/${ownerMembership.id}`, { method: 'PATCH', body: JSON.stringify({ role: 'MEMBER' }) })).status, 200);
-    assert.equal((await ok<Doc[]>(spouse, '/api/v1/documents')).length, 2);
-    assert.deepEqual((await ok<Doc[]>(owner, '/api/v1/documents')).map((document) => document.fileName), ['Edge Shared']);
+    assert.deepEqual((await ok<Doc[]>(spouse, '/api/v1/documents')).map((document) => document.fileName), ['Edge Shared']);
+    assert.deepEqual((await ok<Doc[]>(owner, '/api/v1/documents')).map((document) => document.fileName), ['Edge Private', 'Edge Shared']);
 
     const doomed = await register('Doomed Owner');
     const doomedPhone = nextPhone();
@@ -409,7 +409,8 @@ describe('leave family', () => {
     const memberships = await ok<Membership[]>(spouse, `/api/v1/families/${family.id}/memberships`);
     assert.equal(memberships.find((item) => item.userId === spouse.user.id)?.role, 'OWNER');
     assert.equal(memberships.find((item) => item.userId === owner.user.id)?.role, 'MEMBER');
-    assert.equal((await ok<Doc[]>(spouse, '/api/v1/documents')).some((document) => document.id === record.id), true);
+    assert.equal((await ok<Doc[]>(spouse, '/api/v1/documents')).some((document) => document.id === record.id), false);
+    assert.equal((await ok<Doc[]>(owner, '/api/v1/documents')).some((document) => document.id === record.id), true);
     const after = await ok<LeaveImpact & { role: string; canLeave: boolean }>(owner, '/api/v1/family/leave-impact');
     assert.equal(after.role, 'MEMBER');
     assert.equal(after.canLeave, true);

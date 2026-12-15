@@ -17,6 +17,9 @@ export type VaultDocument = {
   familyId: string;
   assetId: string | null;
   ownerMemberId: string | null;
+  createdByUserId: string | null;
+  createdByName: string | null;
+  visibility: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY';
   uploadedById: string | null;
   documentType: DocumentCategory | null;
   fileName: string;

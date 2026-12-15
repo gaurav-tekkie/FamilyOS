@@ -59,9 +59,9 @@ function adultLabel(relationship: string | null): string {
   return 'Adult family member';
 }
 
-function ownsDocument(document: { ownerMemberId: string | null; uploadedById: string | null }, memberIds: Set<string>, userId: string): boolean {
+function ownsDocument(document: { ownerMemberId: string | null; createdByUserId?: string | null; uploadedById: string | null }, memberIds: Set<string>, userId: string): boolean {
   if (document.ownerMemberId && memberIds.has(document.ownerMemberId)) return true;
-  return !document.ownerMemberId && document.uploadedById === userId;
+  return !document.ownerMemberId && (document.createdByUserId === userId || document.uploadedById === userId);
 }
 
 export class FamilyLifecycleService {

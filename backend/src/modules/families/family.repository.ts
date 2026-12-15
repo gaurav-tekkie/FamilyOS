@@ -181,6 +181,25 @@ export class FamilyRepository {
     });
   }
 
+  legacyReleased(familyId: string): Promise<boolean> {
+    return this.db.legacyReleaseRule.findUnique({ where: { familyId }, select: { status: true } })
+      .then((rule) => rule?.status === 'ACTIVE');
+  }
+
+  actorDocumentShares(familyId: string, userId: string): Promise<{ documentId: string; canEdit: boolean }[]> {
+    return this.db.documentShare.findMany({
+      where: { sharedWithUserId: userId, document: { familyId } },
+      select: { documentId: true, canEdit: true },
+    });
+  }
+
+  actorAssetShares(familyId: string, userId: string): Promise<{ assetId: string; canEdit: boolean }[]> {
+    return this.db.assetShare.findMany({
+      where: { sharedWithUserId: userId, asset: { familyId } },
+      select: { assetId: true, canEdit: true },
+    });
+  }
+
   listActiveMembers(familyId: string): Promise<FamilyMember[]> {
     return this.db.familyMember.findMany({
       where: { familyId, isDeleted: false },
@@ -210,7 +229,7 @@ export class FamilyRepository {
           {
             OR: [
               ...(memberIds.length > 0 ? [{ ownerMemberId: { in: memberIds } }] : []),
-              { ownerMemberId: null, uploadedById: userId },
+              { ownerMemberId: null, OR: [{ createdByUserId: userId }, { uploadedById: userId }] },
             ],
           },
         ],
@@ -227,6 +246,8 @@ export class FamilyRepository {
         data: {
           family: { connect: { id: targetFamilyId } },
           owner: { connect: { id: targetMemberId } },
+          createdByUser: { connect: { id: userId } },
+          visibility: 'PRIVATE',
           isSharedWithFamily: false,
           ...(document.assetId && !keepAsset ? { asset: { disconnect: true } } : {}),
         },
@@ -238,6 +259,8 @@ export class FamilyRepository {
         data: {
           family: { connect: { id: targetFamilyId } },
           owner: { connect: { id: targetMemberId } },
+          createdByUser: { connect: { id: userId } },
+          visibility: 'PRIVATE',
           familyAccessible: false,
           updatedAt: new Date(),
         },

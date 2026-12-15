@@ -11,9 +11,22 @@ import type {
   UpdateMembershipInput,
 } from './families.types.js';
 import { recordActivity } from '../notifications/activity.js';
+import { canManageVault } from '../vault/permissions.js';
 import type { FamilyRepository } from './family.repository.js';
 
 const managers = new Set<FamilyRole>(['OWNER', 'ADMIN']);
+
+export type VaultScope = {
+  canManageVault: boolean;
+  householdOwner: boolean;
+  memberIds: Set<string>;
+  legacyReleased: boolean;
+  actorIsExecutor: boolean;
+  documentShares: Set<string>;
+  assetShares: Set<string>;
+  documentEditors: Set<string>;
+  assetEditors: Set<string>;
+};
 
 export class FamilyService {
   constructor(
@@ -27,6 +40,37 @@ export class FamilyService {
 
   authorizeManager(familyId: string, actorId: string): Promise<FamilyMembership> {
     return this.requireManager(familyId, actorId);
+  }
+
+  /** Owner, household admin, or a member granted Co-Admin / Full Access. */
+  async authorizeVault(familyId: string, actorId: string): Promise<FamilyMembership> {
+    const membership = await this.requireMembership(familyId, actorId);
+    const scope = await this.vaultScope(familyId, actorId, membership);
+    if (!scope.canManageVault) throw new AppError(403, 'Forbidden', 'Owner or admin access is required');
+    return membership;
+  }
+
+  async vaultScope(familyId: string, actorId: string, membership?: FamilyMembership): Promise<VaultScope> {
+    const row = membership ?? await this.requireMembership(familyId, actorId);
+    const [members, legacyReleased, documentShares, assetShares] = await Promise.all([
+      this.families.listActiveMembers(familyId),
+      this.families.legacyReleased(familyId),
+      this.families.actorDocumentShares(familyId, actorId),
+      this.families.actorAssetShares(familyId, actorId),
+    ]);
+    const mine = members.filter((member) => member.userId === actorId);
+    const accessLevel = mine.reduce((highest, member) => Math.max(highest, member.accessLevel), 0);
+    return {
+      canManageVault: canManageVault({ role: row.role, accessLevel }),
+      householdOwner: row.role === 'OWNER',
+      memberIds: new Set(mine.map((member) => member.id)),
+      legacyReleased,
+      actorIsExecutor: mine.some((member) => member.isExecutor),
+      documentShares: new Set(documentShares.map((share) => share.documentId)),
+      assetShares: new Set(assetShares.map((share) => share.assetId)),
+      documentEditors: new Set(documentShares.filter((share) => share.canEdit).map((share) => share.documentId)),
+      assetEditors: new Set(assetShares.filter((share) => share.canEdit).map((share) => share.assetId)),
+    };
   }
 
   async currentFamily(actorId: string): Promise<FamilyResponse> {

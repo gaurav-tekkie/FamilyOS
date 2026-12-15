@@ -1,11 +1,14 @@
 import { access, mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { Document, DocumentCategory, FamilyRole } from '@prisma/client';
+import type { Document, DocumentCategory } from '@prisma/client';
 import { dateOnly, iso, parseDate } from '../../utils/http.js';
 import { AppError } from '../../utils/app-error.js';
 import { assetRepository } from '../assets/assets.repository.js';
 import { familyRepository } from '../families/index.js';
 import { recordActivity } from '../notifications/activity.js';
+import type { VaultScope } from '../families/family.service.js';
+import { canControlRecord, canEditRecord, canViewRecord, sharesWithHousehold, visibilityFromShareFlag } from '../vault/permissions.js';
+import type { RecordVisibility } from '@prisma/client';
 import { notificationRepository } from '../notifications/notifications.repository.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
@@ -23,19 +26,32 @@ export class DocumentService {
   ) {}
 
   async list(familyId: string, actorId: string, includeDeleted: boolean, documentType?: DocumentCategory): Promise<DocumentResponse[]> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
-    const documents = await this.documents.list(familyId, includeDeleted, documentType);
-    return documents.filter((document) => canReadDocument(membership.role, document, actorId)).map(toDocument);
+    const scope = await this.scope(familyId, actorId);
+    const [documents, assets] = await Promise.all([
+      this.documents.list(familyId, includeDeleted, documentType),
+      assetRepository.list(familyId, { includeDeleted }),
+    ]);
+    const parents = new Map(assets.map((asset) => [asset.id, asset]));
+    const visible = documents.filter((document) => canReadDocument(scope, actorId, document, document.assetId ? parents.get(document.assetId) ?? null : null));
+    return this.present(visible);
   }
 
   async create(familyId: string, actorId: string, input: DocumentCreate): Promise<DocumentResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
+    this.assertOwnRecord(scope, actorId, input.ownerMemberId);
     await this.assertOwner(familyId, input.ownerMemberId);
     await this.assertAsset(familyId, input.assetId);
+    const parent = input.assetId ? await assetRepository.findInFamily(familyId, input.assetId) : null;
+    if (parent && !canEditRecord({ actorId, createdByUserId: parent.createdByUserId, grantedEdit: scope.assetEditors.has(parent.id) })) {
+      throw new AppError(403, 'Forbidden', 'You can only add a file to a record you can edit');
+    }
+    const createdByUserId = parent?.createdByUserId ?? actorId;
+    const visibility = parent ? parent.visibility : visibilityFromShareFlag(input.isSharedWithFamily, input.visibility);
     const created = await this.documents.create({
       familyId,
       assetId: input.assetId ?? null,
       ownerMemberId: input.ownerMemberId ?? null,
+      createdByUserId,
       uploadedById: actorId,
       documentType: input.documentType ?? null,
       fileName: input.fileName.trim(),
@@ -44,18 +60,22 @@ export class DocumentService {
       mimeType: input.mimeType ?? null,
       fileSizeBytes: input.fileSizeBytes ?? null,
       expiryDate: parseDate(input.expiryDate),
-      isSharedWithFamily: input.isSharedWithFamily ?? false,
+      isSharedWithFamily: sharesWithHousehold(visibility),
+      visibility,
       isDeleted: false,
     });
+    if (visibility === 'SHARED') await this.applyShares(familyId, created.id, input.sharedWithUserIds ?? [], input.sharedEditorIds ?? []);
     await notifyDocumentAdded(familyId, actorId, created.fileName, created.id, Boolean(created.isSharedWithFamily));
-    return toDocument(created);
+    const [presented] = await this.present([created]);
+    return presented;
   }
 
   async get(familyId: string, documentId: string, actorId: string): Promise<DocumentResponse> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
     const document = await this.requireDocument(familyId, documentId);
-    assertReadable(membership.role, document, actorId);
-    return toDocument(document);
+    await this.assertReadable(scope, actorId, document);
+    const [presented] = await this.present([document]);
+    return presented;
   }
 
   async upload(
@@ -64,27 +84,36 @@ export class DocumentService {
     actorId: string,
     file: { buffer: Buffer; originalname: string; mimetype: string; size: number },
   ): Promise<DocumentResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
     const current = await this.requireDocument(familyId, documentId);
+    if (!canReadDocument(scope, actorId, current, await this.parentOf(current))) {
+      throw new AppError(404, 'Not Found', 'Document not found');
+    }
+    if (!canEditDocument(scope, actorId, current) && !(await this.canAttachFile(scope, actorId, current))) {
+      throw new AppError(403, 'Forbidden', 'You can only upload documents you own');
+    }
     const safeName = sanitizeFileName(file.originalname || current.fileName);
     const relative = path.posix.join(familyId, documentId, safeName);
     const destination = resolveInsideRoot(relative);
     await mkdir(path.dirname(destination), { recursive: true });
     await writeFile(destination, file.buffer);
     await removeStoredFile(current.storageUrl, destination);
-    return toDocument(await this.documents.update(current.id, {
+    const uploaded = await this.documents.update(current.id, {
       storageUrl: `local:${relative}`,
       originalFileName: safeName,
       mimeType: file.mimetype || null,
       fileSizeBytes: BigInt(file.size),
       uploadedAt: new Date(),
-    }));
+    });
+    await this.syncAssetFile(current.assetId);
+    const [presented] = await this.present([uploaded]);
+    return presented;
   }
 
   async download(familyId: string, documentId: string, actorId: string): Promise<DocumentDownload> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
     const document = await this.requireDocument(familyId, documentId);
-    assertReadable(membership.role, document, actorId);
+    await this.assertReadable(scope, actorId, document);
     if (/^https?:\/\//i.test(document.storageUrl)) {
       return { kind: 'redirect', url: document.storageUrl };
     }
@@ -101,9 +130,9 @@ export class DocumentService {
   }
 
   async contentUrl(familyId: string, documentId: string, actorId: string): Promise<string> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
     const document = await this.requireDocument(familyId, documentId);
-    assertReadable(membership.role, document, actorId);
+    await this.assertReadable(scope, actorId, document);
     if (!/^https?:\/\//i.test(document.storageUrl)) {
       throw new AppError(404, 'Not Found', 'Document content is not available at a URL');
     }
@@ -111,19 +140,42 @@ export class DocumentService {
   }
 
   async update(familyId: string, documentId: string, actorId: string, input: DocumentUpdate): Promise<DocumentResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
     const current = await this.requireDocument(familyId, documentId);
+    await this.assertCanEdit(scope, actorId, current);
+    const nextVisibility = input.visibility !== undefined || input.isSharedWithFamily !== undefined
+      ? visibilityFromShareFlag(input.isSharedWithFamily, input.visibility)
+      : undefined;
+    const sharingChanged = nextVisibility !== undefined && nextVisibility !== current.visibility;
+    const sharesChanged = input.sharedWithUserIds !== undefined || input.sharedEditorIds !== undefined;
+    const ownerChanged = input.ownerMemberId !== undefined && input.ownerMemberId !== current.ownerMemberId;
+    if (sharingChanged || sharesChanged || ownerChanged) this.assertCanControl(scope, actorId, current);
+    if (nextVisibility === 'SHARED' && (input.sharedWithUserIds?.length ?? 0) === 0 && !sharesChanged) {
+      throw new AppError(400, 'Bad Request', 'Choose who can see this document');
+    }
+    if (sharingChanged && current.assetId && nextVisibility) {
+      await assetRepository.update(current.assetId, {
+        familyAccessible: sharesWithHousehold(nextVisibility),
+        visibility: nextVisibility,
+        updatedAt: new Date(),
+      });
+      await this.documents.shareForAsset(current.assetId, nextVisibility);
+    }
     if (input.ownerMemberId !== undefined) await this.assertOwner(familyId, input.ownerMemberId);
     const updated = await this.documents.update(current.id, {
       fileName: input.fileName?.trim(),
       ownerMemberId: input.ownerMemberId,
       documentType: input.documentType,
       expiryDate: input.expiryDate === undefined ? undefined : parseDate(input.expiryDate),
-      isSharedWithFamily: input.isSharedWithFamily,
+      ...(nextVisibility ? { visibility: nextVisibility, isSharedWithFamily: sharesWithHousehold(nextVisibility) } : {}),
       lastReviewedAt: input.lastReviewedAt === undefined ? undefined : input.lastReviewedAt ? new Date(input.lastReviewedAt) : null,
     });
-    if (input.isSharedWithFamily !== undefined && Boolean(input.isSharedWithFamily) !== Boolean(current.isSharedWithFamily)) {
-      await notifyShareChange(familyId, actorId, updated.fileName, updated.id, Boolean(input.isSharedWithFamily));
+    if (nextVisibility && nextVisibility !== 'SHARED') await this.documents.replaceShares(updated.id, []);
+    if (nextVisibility === 'SHARED' || (current.visibility === 'SHARED' && sharesChanged && !sharingChanged)) {
+      await this.applyShares(familyId, updated.id, input.sharedWithUserIds ?? [], input.sharedEditorIds ?? []);
+    }
+    if (sharingChanged) {
+      await notifyShareChange(familyId, actorId, updated.fileName, updated.id, updated.visibility, current.visibility, input.sharedWithUserIds ?? []);
     } else {
       await recordActivity({
         familyId,
@@ -136,14 +188,17 @@ export class DocumentService {
         audience: updated.isSharedWithFamily ? 'family' : 'actor',
       });
     }
-    return toDocument(updated);
+    const [presented] = await this.present([updated]);
+    return presented;
   }
 
   async remove(familyId: string, documentId: string, actorId: string): Promise<void> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
     const document = await this.requireDocument(familyId, documentId);
-    await this.assertCanChangeDocument(membership.role, familyId, actorId, document, 'archive');
+    await this.assertReadable(scope, actorId, document);
+    this.assertCanControl(scope, actorId, document);
     await this.documents.update(document.id, { isDeleted: true });
+    await this.syncAssetFile(document.assetId);
     await recordActivity({
       familyId,
       actorId,
@@ -157,15 +212,17 @@ export class DocumentService {
   }
 
   async restore(familyId: string, documentId: string, actorId: string): Promise<DocumentResponse> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
     const document = await this.documents.findAny(familyId, documentId);
     if (!document?.isDeleted) throw new AppError(404, 'Not Found', 'Archived document not found');
-    await this.assertCanChangeDocument(membership.role, familyId, actorId, document, 'restore');
+    this.assertCanControl(scope, actorId, document);
     if (document.assetId) {
       const asset = await assetRepository.findAny(familyId, document.assetId);
       if (asset?.isDeleted) throw new AppError(400, 'Bad Request', 'Restore the record this document belongs to');
     }
-    const restored = toDocument(await this.documents.update(document.id, { isDeleted: false }));
+    const restoredRow = await this.documents.update(document.id, { isDeleted: false });
+    const [restored] = await this.present([restoredRow]);
+    await this.syncAssetFile(document.assetId);
     await recordActivity({
       familyId,
       actorId,
@@ -180,11 +237,11 @@ export class DocumentService {
   }
 
   async purge(familyId: string, documentId: string, actorId: string): Promise<void> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
+    const scope = await this.scope(familyId, actorId);
     const document = await this.documents.findAny(familyId, documentId);
     if (!document) throw new AppError(404, 'Not Found', 'Document not found');
     if (!document.isDeleted) throw new AppError(400, 'Bad Request', 'Archive the document before deleting it');
-    await this.assertCanChangeDocument(membership.role, familyId, actorId, document, 'delete');
+    this.assertCanControl(scope, actorId, document);
     const stored = storedFilePath(document.storageUrl);
     if (stored) await unlink(stored).catch(() => undefined);
     try {
@@ -192,6 +249,7 @@ export class DocumentService {
     } catch {
       throw new AppError(400, 'Bad Request', 'This document could not be deleted');
     }
+    await this.syncAssetFile(document.assetId);
   }
 
   private async requireDocument(familyId: string, documentId: string): Promise<Document> {
@@ -212,24 +270,76 @@ export class DocumentService {
     if (!member) throw new AppError(400, 'Bad Request', 'Owner must be an active member of this family');
   }
 
-  private async assertCanChangeDocument(
-    role: FamilyRole,
-    familyId: string,
-    actorId: string,
-    document: Document,
-    action: 'archive' | 'restore' | 'delete',
-  ): Promise<void> {
-    if (managers.has(role)) return;
-    const owned = await this.ownedMemberIds(familyId, actorId);
-    if (document.ownerMemberId && owned.has(document.ownerMemberId)) return;
-    const verb = action === 'archive' ? 'archive' : action === 'restore' ? 'restore' : 'delete';
-    throw new AppError(403, 'Forbidden', `You can only ${verb} documents you own`);
+  private async syncAssetFile(assetId: string | null): Promise<void> {
+    if (!assetId) return;
+    const rows = await this.documents.listByAsset(assetId);
+    const available = rows.some((row) => row.isDeleted !== true && hasStoredFile(row.storageUrl));
+    await assetRepository.update(assetId, { documentAvailable: available });
   }
 
-  private async ownedMemberIds(familyId: string, actorId: string): Promise<Set<string>> {
-    const members = await this.members.listByFamily(familyId, false);
-    return new Set(members.filter((member) => member.userId === actorId).map((member) => member.id));
+  private async scope(familyId: string, actorId: string): Promise<VaultScope> {
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    return this.families.vaultScope(familyId, actorId, membership);
   }
+
+  private async present(documents: Document[]): Promise<DocumentResponse[]> {
+    const ids = [...new Set(documents.map((document) => document.createdByUserId).filter((id): id is string => Boolean(id)))];
+    const [names, shares] = await Promise.all([
+      this.documents.creatorNames(ids),
+      this.documents.sharesFor(documents.map((document) => document.id)),
+    ]);
+    const nameById = new Map(names.map((user) => [user.id, user.fullName]));
+    return documents.map((document) => toDocument(
+      document,
+      document.createdByUserId ? nameById.get(document.createdByUserId) ?? null : null,
+      shares.filter((share) => share.documentId === document.id).map((share) => ({ userId: share.sharedWithUserId, canEdit: share.canEdit })),
+    ));
+  }
+
+  private async applyShares(familyId: string, documentId: string, userIds: string[], editorIds: string[]): Promise<void> {
+    const members = await familyRepository.listMemberships(familyId);
+    const allowed = new Set(members.map((member) => member.userId));
+    const unique = [...new Set(userIds)];
+    if (unique.length === 0) throw new AppError(400, 'Bad Request', 'Choose who can see this document');
+    if (unique.some((userId) => !allowed.has(userId))) throw new AppError(400, 'Bad Request', 'Share only with people in this household');
+    const editors = new Set(editorIds);
+    await this.documents.replaceShares(documentId, unique.map((userId) => ({ userId, canEdit: editors.has(userId) })));
+  }
+
+  private async parentOf(document: Document) {
+    if (!document.assetId) return null;
+    return assetRepository.findInFamily(document.familyId, document.assetId);
+  }
+
+  private async canAttachFile(scope: VaultScope, actorId: string, document: Document): Promise<boolean> {
+    if (!document.assetId) return false;
+    const asset = await assetRepository.findInFamily(document.familyId, document.assetId);
+    return Boolean(asset && canEditRecord({ actorId, createdByUserId: asset.createdByUserId, grantedEdit: scope.assetEditors.has(asset.id) }));
+  }
+
+  private async assertCanEdit(scope: VaultScope, actorId: string, document: Document): Promise<void> {
+    await this.assertReadable(scope, actorId, document);
+    if (canEditDocument(scope, actorId, document)) return;
+    throw new AppError(403, 'Forbidden', 'You can only edit documents you own');
+  }
+
+  private assertCanControl(scope: VaultScope, actorId: string, document: Pick<Document, 'createdByUserId' | 'uploadedById'>): void {
+    if (canControlRecord(actorId, creatorId(document))) return;
+    throw new AppError(403, 'Forbidden', 'Only the person who created this record can change sharing or delete it');
+  }
+
+  private async assertReadable(scope: VaultScope, actorId: string, document: Document): Promise<void> {
+    const parent = document.assetId ? await assetRepository.findInFamily(document.familyId, document.assetId) : null;
+    if (!canReadDocument(scope, actorId, document, parent)) {
+      throw new AppError(404, 'Not Found', 'Document not found');
+    }
+  }
+
+  private assertOwnRecord(scope: VaultScope, _actorId: string, ownerMemberId: string | null | undefined): void {
+    if (scope.canManageVault || !ownerMemberId || scope.memberIds.has(ownerMemberId)) return;
+    throw new AppError(403, 'Forbidden', 'You can only create documents you own');
+  }
+
 }
 
 export type DocumentDownload =
@@ -238,7 +348,24 @@ export type DocumentDownload =
 
 export const pendingStorageUrl = PENDING_STORAGE;
 
-const managers = new Set<FamilyRole>(['OWNER', 'ADMIN']);
+function creatorId(document: { createdByUserId?: string | null; uploadedById: string | null }): string | null {
+  return document.createdByUserId ?? document.uploadedById;
+}
+
+function canEditDocument(scope: VaultScope, actorId: string, document: Pick<Document, 'id' | 'createdByUserId' | 'uploadedById'>): boolean {
+  return canEditRecord({ actorId, createdByUserId: creatorId(document), grantedEdit: scope.documentEditors.has(document.id) });
+}
+
+function canReadAsset(scope: VaultScope, actorId: string, asset: { id: string; createdByUserId: string | null; visibility: RecordVisibility }): boolean {
+  return canViewRecord({
+    actorId,
+    createdByUserId: asset.createdByUserId,
+    visibility: asset.visibility,
+    sharedWithActor: scope.assetShares.has(asset.id),
+    legacyReleased: scope.legacyReleased,
+    actorIsExecutor: scope.actorIsExecutor,
+  });
+}
 
 async function notifyDocumentAdded(familyId: string, actorId: string, fileName: string, documentId: string, shared: boolean): Promise<void> {
   const notice = { relatedEntityType: 'DOCUMENT', relatedEntityId: documentId };
@@ -265,21 +392,29 @@ async function notifyDocumentAdded(familyId: string, actorId: string, fileName: 
   }
 }
 
-async function notifyShareChange(familyId: string, actorId: string, fileName: string, documentId: string, shared: boolean): Promise<void> {
+async function notifyShareChange(
+  familyId: string,
+  actorId: string,
+  fileName: string,
+  documentId: string,
+  visibility: RecordVisibility,
+  previous: RecordVisibility,
+  recipients: string[],
+): Promise<void> {
   const memberships = await familyRepository.listMemberships(familyId);
-  const notice = {
-    relatedEntityType: 'DOCUMENT',
-    relatedEntityId: documentId,
-  };
+  const household = visibility === 'HOUSEHOLD' || previous === 'HOUSEHOLD';
+  const shared = visibility === 'HOUSEHOLD' || visibility === 'SHARED';
+  const audience = household ? memberships : memberships.filter((member) => member.userId === actorId || recipients.includes(member.userId));
+  const notice = { relatedEntityType: 'DOCUMENT', relatedEntityId: documentId };
   await notificationRepository.create({
     familyId,
     userId: actorId,
     notificationType: 'DOCUMENT',
     title: shared ? 'Document shared' : 'Document unshared',
-    message: shared ? `${fileName} is now shared with your family.` : `${fileName} is private again.`,
+    message: shared ? `${fileName} is now shared.` : `${fileName} is private again.`,
     ...notice,
   });
-  for (const membership of memberships) {
+  for (const membership of audience) {
     if (membership.userId === actorId) continue;
     await notificationRepository.create({
       familyId,
@@ -292,15 +427,26 @@ async function notifyShareChange(familyId: string, actorId: string, fileName: st
   }
 }
 
-function canReadDocument(role: FamilyRole, document: Document, _actorId: string): boolean {
-  if (managers.has(role)) return true;
-  return Boolean(document.isSharedWithFamily);
+function hasStoredFile(storageUrl: string | null | undefined): boolean {
+  const value = storageUrl ?? '';
+  return value.startsWith('local:') || /^https?:\/\//i.test(value);
 }
 
-function assertReadable(role: FamilyRole, document: Document, actorId: string): void {
-  if (!canReadDocument(role, document, actorId)) {
-    throw new AppError(404, 'Not Found', 'Document not found');
-  }
+function canReadDocument(
+  scope: VaultScope,
+  actorId: string,
+  document: Document,
+  parent: { id: string; createdByUserId: string | null; visibility: RecordVisibility } | null,
+): boolean {
+  if (parent && canReadAsset(scope, actorId, parent)) return true;
+  return canViewRecord({
+    actorId,
+    createdByUserId: creatorId(document),
+    visibility: document.visibility,
+    sharedWithActor: scope.documentShares.has(document.id),
+    legacyReleased: scope.legacyReleased,
+    actorIsExecutor: scope.actorIsExecutor,
+  });
 }
 
 function sanitizeFileName(name: string): string {
@@ -337,12 +483,14 @@ async function removeStoredFile(storageUrl: string, nextPath: string): Promise<v
   await unlink(previous).catch(() => undefined);
 }
 
-function toDocument(document: Document): DocumentResponse {
+function toDocument(document: Document, createdByName: string | null = null, sharedWith: { userId: string; canEdit: boolean }[] = []): DocumentResponse {
   return {
     id: document.id,
     familyId: document.familyId,
     assetId: document.assetId,
     ownerMemberId: document.ownerMemberId,
+    createdByUserId: document.createdByUserId,
+    createdByName,
     uploadedById: document.uploadedById,
     documentType: document.documentType,
     fileName: document.fileName,
@@ -351,7 +499,9 @@ function toDocument(document: Document): DocumentResponse {
     mimeType: document.mimeType,
     fileSizeBytes: document.fileSizeBytes === null ? null : Number(document.fileSizeBytes),
     expiryDate: dateOnly(document.expiryDate),
-    isSharedWithFamily: document.isSharedWithFamily ?? false,
+    isSharedWithFamily: document.visibility === 'HOUSEHOLD',
+    visibility: document.visibility,
+    sharedWith,
     isDeleted: document.isDeleted ?? false,
     lastReviewedAt: iso(document.lastReviewedAt),
     createdAt: iso(document.createdAt),

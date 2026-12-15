@@ -24,6 +24,9 @@ const assetFields = {
   renewalDate: dateOnly.nullable().optional(),
   documentAvailable: z.boolean().optional(),
   familyAccessible: z.boolean().optional(),
+  visibility: z.enum(['PRIVATE', 'SHARED', 'HOUSEHOLD', 'LEGACY']).optional(),
+  sharedWithUserIds: z.array(uuid).optional(),
+  sharedEditorIds: z.array(uuid).optional(),
   notes: z.string().nullable().optional(),
   isCritical: z.boolean().optional(),
 };

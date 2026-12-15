@@ -5,6 +5,8 @@ export type DocumentResponse = {
   familyId: string;
   assetId: string | null;
   ownerMemberId: string | null;
+  createdByUserId: string | null;
+  createdByName: string | null;
   uploadedById: string | null;
   documentType: (typeof documentCategories)[number] | null;
   fileName: string;
@@ -14,6 +16,8 @@ export type DocumentResponse = {
   fileSizeBytes: number | null;
   expiryDate: string | null;
   isSharedWithFamily: boolean;
+  visibility: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY';
+  sharedWith: { userId: string; canEdit: boolean }[];
   isDeleted: boolean;
   lastReviewedAt: string | null;
   createdAt: string | null;
@@ -31,6 +35,9 @@ export type DocumentCreate = {
   documentType?: DocumentResponse['documentType'];
   expiryDate?: string | null;
   isSharedWithFamily?: boolean;
+  visibility?: DocumentResponse['visibility'];
+  sharedWithUserIds?: string[];
+  sharedEditorIds?: string[];
 };
 
 export type DocumentUpdate = {
@@ -39,5 +46,8 @@ export type DocumentUpdate = {
   documentType?: DocumentResponse['documentType'];
   expiryDate?: string | null;
   isSharedWithFamily?: boolean;
+  visibility?: DocumentResponse['visibility'];
+  sharedWithUserIds?: string[];
+  sharedEditorIds?: string[];
   lastReviewedAt?: string | null;
 };

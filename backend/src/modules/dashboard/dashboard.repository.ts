@@ -70,6 +70,9 @@ export class DashboardRepository {
         estimatedValue: true,
         documentAvailable: true,
         familyAccessible: true,
+        visibility: true,
+        ownerMemberId: true,
+        createdByUserId: true,
         assetStatus: true,
         renewalDate: true,
         maturityDate: true,
@@ -122,7 +125,7 @@ export class DashboardRepository {
   vaultDocuments(familyId: string) {
     return this.db.document.findMany({
       where: { familyId, AND: [active, liveParent] },
-      select: { assetId: true, documentType: true, expiryDate: true, storageUrl: true, isSharedWithFamily: true, uploadedById: true },
+      select: { id: true, assetId: true, documentType: true, expiryDate: true, storageUrl: true, isSharedWithFamily: true, visibility: true, uploadedById: true, createdByUserId: true, ownerMemberId: true },
     });
   }
 
@@ -138,7 +141,10 @@ export class DashboardRepository {
         storageUrl: true,
         uploadedAt: true,
         isSharedWithFamily: true,
+        visibility: true,
         uploadedById: true,
+        createdByUserId: true,
+        ownerMemberId: true,
       },
     });
   }

@@ -21,6 +21,15 @@ enum ConfidentialInstructionAction {
 }
 
 
+enum RecordVisibility {
+  PRIVATE
+  SHARED
+  HOUSEHOLD
+  LEGACY
+
+  @@map("record_visibility")
+}
+
 enum DocumentCategory {
   INSURANCE
   PROPERTY
@@ -181,7 +190,11 @@ model User {
   memberships                   FamilyMembership[]
   familyMembers                 FamilyMember[]
   familyInstructions            FamilyInstruction[]
-  uploadedDocuments             Document[]
+  uploadedDocuments             Document[]              @relation("DocumentUploader")
+  createdDocuments              Document[]              @relation("DocumentCreator")
+  createdAssets                 FinancialAsset[]        @relation("AssetCreator")
+  documentShares                DocumentShare[]
+  assetShares                   AssetShare[]
   notifications                 Notification[]
   confidentialInstructions      ConfidentialInstruction[]
   confidentialInstructionAudits ConfidentialInstructionAudit[]
@@ -307,6 +320,7 @@ model FinancialAsset {
   id                     String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   familyId               String       @map("family_id") @db.Uuid
   ownerMemberId          String?      @map("owner_member_id") @db.Uuid
+  createdByUserId        String?      @map("created_by_user_id") @db.Uuid
   assetType              AssetType    @map("asset_type")
   assetName              String       @map("asset_name") @db.VarChar(255)
   institutionName        String?      @map("institution_name") @db.VarChar(255)
@@ -316,6 +330,7 @@ model FinancialAsset {
   renewalDate            DateTime?    @map("renewal_date") @db.Date
   documentAvailable      Boolean?     @default(false) @map("document_available")
   familyAccessible       Boolean?     @default(false) @map("family_accessible")
+  visibility             RecordVisibility @default(PRIVATE)
   notes                  String?
   lastReviewedAt         DateTime?    @map("last_reviewed_at") @db.Timestamp(6)
   isDeleted              Boolean?     @default(false) @map("is_deleted")
@@ -324,10 +339,12 @@ model FinancialAsset {
   createdAt              DateTime?    @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt              DateTime?    @default(now()) @map("updated_at") @db.Timestamp(6)
 
-  family    Family         @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  owner     FamilyMember?  @relation(fields: [ownerMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  family        Family         @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner         FamilyMember?  @relation(fields: [ownerMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdByUser User?          @relation("AssetCreator", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   nominees  AssetNominee[]
   documents Document[]
+  shares    AssetShare[]
 
   @@index([familyId], map: "idx_financial_assets_family_id")
   @@index([ownerMemberId], map: "idx_financial_assets_owner_member_id")
@@ -376,6 +393,7 @@ model Document {
   familyId             String            @map("family_id") @db.Uuid
   assetId              String?           @map("asset_id") @db.Uuid
   ownerMemberId        String?           @map("owner_member_id") @db.Uuid
+  createdByUserId      String?           @map("created_by_user_id") @db.Uuid
   uploadedById         String?           @map("uploaded_by") @db.Uuid
   documentType         DocumentCategory? @map("document_type")
   fileName             String            @map("file_name") @db.VarChar(500)
@@ -385,6 +403,7 @@ model Document {
   fileSizeBytes        BigInt?           @map("file_size_bytes")
   expiryDate           DateTime?         @map("expiry_date") @db.Date
   isSharedWithFamily   Boolean?          @default(false) @map("is_shared_with_family")
+  visibility           RecordVisibility  @default(PRIVATE)
   isDeleted            Boolean?          @default(false) @map("is_deleted")
   lastReviewedAt       DateTime?         @map("last_reviewed_at") @db.Timestamp(6)
   createdAt            DateTime?         @default(now()) @map("created_at") @db.Timestamp(6)
@@ -392,12 +411,44 @@ model Document {
 
   family     Family          @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   asset      FinancialAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  owner      FamilyMember?   @relation(fields: [ownerMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  uploadedBy User?           @relation(fields: [uploadedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  owner         FamilyMember?   @relation(fields: [ownerMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdByUser User?           @relation("DocumentCreator", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  uploadedBy    User?           @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  shares        DocumentShare[]
 
   @@index([familyId], map: "idx_documents_family_id")
   @@index([assetId], map: "idx_documents_asset_id")
   @@map("documents")
+}
+
+model DocumentShare {
+  id               String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  documentId       String   @map("document_id") @db.Uuid
+  sharedWithUserId String   @map("shared_with_user_id") @db.Uuid
+  canEdit          Boolean  @default(false) @map("can_edit")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sharedWith User     @relation(fields: [sharedWithUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([documentId, sharedWithUserId])
+  @@index([sharedWithUserId], map: "idx_document_shares_user")
+  @@map("document_shares")
+}
+
+model AssetShare {
+  id               String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  assetId          String   @map("asset_id") @db.Uuid
+  sharedWithUserId String   @map("shared_with_user_id") @db.Uuid
+  canEdit          Boolean  @default(false) @map("can_edit")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  asset      FinancialAsset @relation(fields: [assetId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sharedWith User           @relation(fields: [sharedWithUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([assetId, sharedWithUserId])
+  @@index([sharedWithUserId], map: "idx_asset_shares_user")
+  @@map("asset_shares")
 }
 
 model EmergencyContact {

@@ -27,8 +27,9 @@ import * as documentApi from '@/lib/documents/api';
 import * as emergencyApi from '@/lib/emergency/api';
 import { documentDetail, documentIcon, documentMeta, hasFile, needsAttention } from '@/lib/documents/present';
 import type { DocumentCategory, VaultDocument } from '@/lib/documents/types';
+import { confirmDuplicateSave, duplicateAsset, duplicateDocument } from '@/lib/vault/duplicate';
 import { VAULT_GROUPS, documentTypeForAsset, vaultGroup } from '@/lib/vault/groups';
-import { optionalDate } from '@/lib/vault/quick-add';
+import { assetKindLabel, documentKindLabel, optionalDate } from '@/lib/vault/quick-add';
 
 type Chip = 'all' | 'assets' | 'liabilities' | 'financial' | 'mortgages' | 'legal' | 'keys';
 
@@ -248,6 +249,10 @@ export default function VaultScreen() {
   }
 
   async function saveDocument(draft: DocumentDraft) {
+    if (duplicateDocument(documents, draft, editing?.id)) {
+      const proceed = await confirmDuplicateSave(draft.fileName, documentKindLabel(draft.documentType));
+      if (!proceed) return;
+    }
     setBusy(true);
     setFormError(null);
     try {
@@ -303,6 +308,10 @@ export default function VaultScreen() {
   }
 
   async function saveAsset(draft: AssetDraft) {
+    if (duplicateAsset(assets, draft, editingAsset?.id)) {
+      const proceed = await confirmDuplicateSave(draft.assetName, assetKindLabel(draft.assetType));
+      if (!proceed) return;
+    }
     setBusy(true);
     setFormError(null);
     const renewalDate = optionalDate(draft.renewalDate);
@@ -735,6 +744,14 @@ async function saveDraftNominee(assetId: string, draft: AssetDraft): Promise<voi
   });
 }
 
+function visibilityLabel(visibility: string | undefined, shared: boolean): string {
+  if (visibility === 'HOUSEHOLD') return 'Household';
+  if (visibility === 'SHARED') return 'Shared';
+  if (visibility === 'LEGACY') return 'Legacy';
+  if (visibility === 'PRIVATE') return 'Private';
+  return shared ? 'Household' : 'Private';
+}
+
 function toAssetEntry(asset: FinancialAsset): VaultEntry {
   const icon = assetIcon(asset);
   const attention = assetNeedsAttention(asset);
@@ -745,7 +762,7 @@ function toAssetEntry(asset: FinancialAsset): VaultEntry {
     title: asset.assetName,
     meta: assetMeta(asset),
     detail: assetDetail(asset),
-    badge: asset.familyAccessible ? 'Shared' : 'Private',
+    badge: visibilityLabel(asset.visibility, asset.familyAccessible),
     shared: asset.familyAccessible,
     badgeTone: attention ? 'uploaded' : 'added',
     ios: icon.ios,
@@ -766,7 +783,7 @@ function toEntry(document: VaultDocument): VaultEntry {
     title: document.fileName,
     meta: documentMeta(document),
     detail: documentDetail(document),
-    badge: document.isSharedWithFamily ? 'Shared' : 'Private',
+    badge: visibilityLabel(document.visibility, document.isSharedWithFamily),
     shared: document.isSharedWithFamily,
     badgeTone: attention ? 'uploaded' : 'added',
     ios: icon.ios,

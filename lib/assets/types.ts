@@ -17,6 +17,9 @@ export type FinancialAsset = {
   id: string;
   familyId: string;
   ownerMemberId: string | null;
+  createdByUserId: string | null;
+  createdByName: string | null;
+  visibility: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY';
   assetType: AssetType;
   assetName: string;
   institutionName: string | null;
