@@ -21,8 +21,13 @@ export type StoredPhoto = {
   mimeType: string;
 };
 
-export function assertPhoto(file: { mimetype: string; size: number }): void {
-  if (!extensions[file.mimetype]) {
+export function photoMimeType(file: { mimetype: string; buffer?: Buffer }): string | null {
+  if (extensions[file.mimetype]) return file.mimetype === 'image/jpg' ? 'image/jpeg' : file.mimetype;
+  return sniffPhoto(file.buffer);
+}
+
+export function assertPhoto(file: { mimetype: string; size: number; buffer?: Buffer }): void {
+  if (!photoMimeType(file)) {
     throw new AppError(400, 'Bad Request', 'Choose a PNG, JPG, or WEBP photo');
   }
   if (file.size > 5 * 1024 * 1024) {
@@ -30,8 +35,18 @@ export function assertPhoto(file: { mimetype: string; size: number }): void {
   }
 }
 
+function sniffPhoto(bytes: Buffer | undefined): string | null {
+  if (!bytes || bytes.length < 12) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
 export async function writePhoto(folder: string, mimeType: string, bytes: Buffer): Promise<string> {
-  const extension = extensions[mimeType];
+  const resolved = photoMimeType({ mimetype: mimeType, buffer: bytes });
+  const extension = resolved ? extensions[resolved] : undefined;
+  if (!extension) throw new AppError(400, 'Bad Request', 'Choose a PNG, JPG, or WEBP photo');
   const relativeFolder = folder.split(path.sep).join('/');
   const destinationFolder = resolveInside(relativeFolder);
   await mkdir(destinationFolder, { recursive: true });

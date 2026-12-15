@@ -135,7 +135,7 @@ Parul opens the policy, updates a renewal date, and uploads the policy PDF. She 
 
 **Expected result**
 
-Parul and Rohan can both see the policy. Parul's upload and renewal update succeed. The owner remains Gaurav. Parul cannot make the policy private, remove Gaurav, or delete it. The family instruction is visible to Gaurav, Parul, and Rohan. Only Gaurav can edit or delete that instruction.
+Parul and Rohan can both see the policy. Parul's upload and renewal update succeed. The owner remains Gaurav. Parul cannot make the policy private, remove Gaurav, or delete it. The family instruction is visible to Gaurav, Parul, and Rohan. Gaurav and Parul can edit or delete it. Rohan cannot.
 
 ## 8. Legacy document
 

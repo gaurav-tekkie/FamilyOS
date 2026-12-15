@@ -8,13 +8,13 @@ Family instructions are visible to every active member of the household.
 
 They do not use `PRIVATE`, `SHARED`, `HOUSEHOLD`, or `LEGACY`. `canViewDocument()` does not filter the family-instruction list.
 
-Creating a family instruction still requires an active household member. Editing one uses `canEditDocument()` for its creator. Deleting one uses `canDeleteDocument()` for its creator.
+Creating, editing, and deleting a family instruction uses `canManageHouseholdProfile()`. The Owner and Full Access can change it. A Standard Member can read it and cannot change it. `createdByUserId` is not the authorization check.
 
 ## Exception 2: Emergency contacts
 
 Emergency contacts are household records.
 
-Only the Owner or a Full Access member can add, edit, archive, restore, or delete them. That check is `canInviteMembers()`.
+Only the Owner or a Full Access member can add, edit, archive, restore, or delete them. That check is `canManageHouseholdProfile()`.
 
 Every household member can view the emergency contact list.
 

@@ -15,19 +15,21 @@ export function FamilyCollage({
   coverUri,
   faces = [],
   onUpdatePhoto,
+  onOpenMember,
 }: {
   familyName: string;
   memberCount: number;
   coverUri?: string | null;
   faces?: FamilyFace[];
   onUpdatePhoto?: () => void;
+  onOpenMember?: (memberId: string) => void;
 }) {
   return (
     <View style={styles.card}>
       <View style={styles.grid}>
         <Pressable accessibilityRole="button" accessibilityLabel="Update family photo" onPress={onUpdatePhoto ?? (() => undefined)} style={styles.main}>
           {coverUri ? (
-            <Image source={{ uri: coverUri }} style={styles.photo} />
+            <Image key={coverUri} source={{ uri: coverUri }} style={styles.photo} />
           ) : (
             <View style={styles.emptyPhoto}>
               <Text style={styles.addLabel}>Add photo</Text>
@@ -39,21 +41,30 @@ export function FamilyCollage({
         </Pressable>
         <View style={styles.side}>
           {faces.slice(0, 2).map((face) => (
-            <View key={face.id} style={styles.sidePhoto}>
+            <Pressable
+              key={face.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${face.name}`}
+              onPress={() => onOpenMember?.(face.id)}
+              style={styles.sidePhoto}>
               {face.uri ? <Image source={{ uri: face.uri }} style={styles.photo} /> : <View style={styles.emptyPhoto}><Text style={styles.initial}>{face.name.slice(0, 1).toUpperCase()}</Text></View>}
-            </View>
+            </Pressable>
           ))}
         </View>
       </View>
       <View style={styles.footer}>
         <View style={styles.family}>
           <View style={styles.avatars}>
-            {faces.slice(0, 4).map((face) => face.uri ? (
-              <Image key={face.id} source={{ uri: face.uri }} style={styles.avatar} />
-            ) : (
-              <View key={face.id} style={[styles.avatar, styles.initialAvatar]}>
-                <Text style={styles.initial}>{face.name.slice(0, 1).toUpperCase()}</Text>
-              </View>
+            {faces.slice(0, 4).map((face) => (
+              <Pressable key={face.id} accessibilityRole="button" accessibilityLabel={`Open ${face.name}`} onPress={() => onOpenMember?.(face.id)}>
+                {face.uri ? (
+                  <Image source={{ uri: face.uri }} style={styles.avatar} />
+                ) : (
+                  <View style={[styles.avatar, styles.initialAvatar]}>
+                    <Text style={styles.initial}>{face.name.slice(0, 1).toUpperCase()}</Text>
+                  </View>
+                )}
+              </Pressable>
             ))}
           </View>
           <Text style={styles.familyName}>{familyName}</Text>

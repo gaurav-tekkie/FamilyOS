@@ -1,7 +1,7 @@
 import type { EmergencyContact } from '@prisma/client';
 import { clean, iso } from '../../utils/http.js';
 import { AppError } from '../../utils/app-error.js';
-import { MOBILE_MESSAGE, nationalMobile, serviceNumber } from '../../utils/phone.js';
+import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import { recordActivity } from '../notifications/activity.js';
@@ -21,7 +21,7 @@ export class EmergencyContactService {
   }
 
   async create(familyId: string, actorId: string, input: EmergencyContactWrite): Promise<EmergencyContactResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     await this.assertMember(familyId, input.familyMemberId);
     const saved = toContact(await this.contacts.create({
       familyId,
@@ -46,7 +46,7 @@ export class EmergencyContactService {
   }
 
   async update(familyId: string, contactId: string, actorId: string, input: EmergencyContactWrite): Promise<EmergencyContactResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const current = await this.requireContact(familyId, contactId);
     if (input.familyMemberId !== undefined) {
       await this.assertMember(familyId, input.familyMemberId);
@@ -73,7 +73,7 @@ export class EmergencyContactService {
   }
 
   async purge(familyId: string, contactId: string, actorId: string): Promise<void> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const contact = await this.contacts.findAny(familyId, contactId);
     if (!contact) throw new AppError(404, 'Not Found', 'Emergency contact not found');
     if (!contact.isDeleted) throw new AppError(400, 'Bad Request', 'Archive the contact before deleting it');
@@ -85,7 +85,7 @@ export class EmergencyContactService {
   }
 
   async remove(familyId: string, contactId: string, actorId: string): Promise<void> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const contact = await this.requireContact(familyId, contactId);
     await this.contacts.update(contact.id, { isDeleted: true, updatedAt: new Date() });
     await recordActivity({
@@ -100,7 +100,7 @@ export class EmergencyContactService {
   }
 
   async restore(familyId: string, contactId: string, actorId: string): Promise<EmergencyContactResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const contact = await this.contacts.findAny(familyId, contactId);
     if (!contact) {
       throw new AppError(404, 'Not Found', 'Emergency contact not found');
@@ -156,13 +156,10 @@ function toContact(contact: EmergencyContact): EmergencyContactResponse {
   };
 }
 
-function contactPhone(value: string | null | undefined): string | null {
-  if (!value?.trim()) return null;
+function contactPhone(value: string | null | undefined): string {
   const mobile = nationalMobile(value);
-  if (mobile) return mobile;
-  const service = serviceNumber(value);
-  if (service) return service;
-  throw new AppError(400, 'Bad Request', MOBILE_MESSAGE);
+  if (!mobile) throw new AppError(400, 'Bad Request', MOBILE_MESSAGE);
+  return mobile;
 }
 
 function normalizeEmail(email: string | null | undefined): string | null {

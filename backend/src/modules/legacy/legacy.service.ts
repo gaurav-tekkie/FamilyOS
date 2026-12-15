@@ -19,7 +19,7 @@ export class LegacyService {
   }
 
   async save(familyId: string, actorId: string, input: LegacyRuleWrite): Promise<LegacyRuleResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const saved = toRule(await this.legacy.save(familyId, input));
     await recordActivity({
       familyId,
@@ -39,7 +39,7 @@ export class LegacyService {
   }
 
   async create(familyId: string, actorId: string, input: LegacyRuleWrite): Promise<LegacyRuleResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     try {
       const saved = toRule(await this.legacy.create(familyId, input));
       await recordActivity({
@@ -61,7 +61,7 @@ export class LegacyService {
   }
 
   async update(familyId: string, ruleId: string, actorId: string, input: Partial<LegacyRuleWrite>): Promise<LegacyRuleResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const current = await this.requireRule(familyId, ruleId);
     const saved = toRule(await this.legacy.update(current.id, input));
     await recordActivity({
@@ -77,7 +77,7 @@ export class LegacyService {
   }
 
   async remove(familyId: string, ruleId: string, actorId: string): Promise<void> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const current = await this.requireRule(familyId, ruleId);
     await this.legacy.remove(current.id);
     await recordActivity({

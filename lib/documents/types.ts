@@ -56,4 +56,5 @@ export type PickedFile = {
   name: string;
   mimeType?: string | null;
   file?: File;
+  base64?: string | null;
 };

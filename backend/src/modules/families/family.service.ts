@@ -12,7 +12,7 @@ import type {
 } from './families.types.js';
 import { recordActivity } from '../notifications/activity.js';
 import { canManageVault } from '../vault/permissions.js';
-import { canInviteMembers, canReceiveOwnership, canRemoveMembers, type MembershipActor } from './member-permissions.js';
+import { canInviteMembers, canManageHouseholdProfile, canReceiveOwnership, canRemoveMembers, type MembershipActor } from './member-permissions.js';
 import type { FamilyRepository } from './family.repository.js';
 
 export type VaultScope = {
@@ -39,6 +39,11 @@ export class FamilyService {
 
   authorizeManager(familyId: string, actorId: string): Promise<FamilyMembership> {
     return this.requireManager(familyId, actorId);
+  }
+
+  /** Family photo, name, instructions, emergency contacts, readiness, and household settings. */
+  authorizeHouseholdProfile(familyId: string, actorId: string): Promise<FamilyMembership> {
+    return this.requireHouseholdProfile(familyId, actorId);
   }
 
   async membershipStanding(familyId: string, userId: string): Promise<MembershipActor & { membership: FamilyMembership }> {
@@ -150,7 +155,7 @@ export class FamilyService {
   }
 
   async updateFamily(familyId: string, actorId: string, input: UpdateFamilyInput): Promise<FamilyResponse> {
-    await this.requireManager(familyId, actorId);
+    await this.requireHouseholdProfile(familyId, actorId);
     try {
       const family = await this.families.update(familyId, {
         familyName: input.familyName?.trim(),
@@ -223,8 +228,9 @@ export class FamilyService {
     if (membership.role === 'OWNER' && input.role !== 'OWNER') {
       await this.assertOwnerRemains(familyId);
     }
-    const saved = await this.families.updateMembershipRole(membership.id, input.role);
-    if (input.role === 'OWNER') await this.handOffPreviousOwners(familyId, membership.userId);
+    const saved = input.role === 'OWNER'
+      ? await this.families.appointOwner(familyId, membership.userId, membership.id)
+      : await this.families.updateMembershipRole(membership.id, input.role);
     return toMembership(saved);
   }
 
@@ -293,12 +299,12 @@ export class FamilyService {
     return standing.membership;
   }
 
-  private async handOffPreviousOwners(familyId: string, newOwnerId: string): Promise<void> {
-    const memberships = await this.families.listMemberships(familyId);
-    for (const row of memberships) {
-      if (row.userId === newOwnerId || row.role !== 'OWNER') continue;
-      await this.families.makeFullAccess(familyId, row.userId);
+  private async requireHouseholdProfile(familyId: string, userId: string): Promise<FamilyMembership> {
+    const standing = await this.membershipStanding(familyId, userId);
+    if (!canManageHouseholdProfile(standing)) {
+      throw new AppError(403, 'Forbidden', 'Only the Owner or a Full Access member can update household information');
     }
+    return standing.membership;
   }
 
   private async requireFamilyMembership(familyId: string, membershipId: string): Promise<FamilyMembership> {

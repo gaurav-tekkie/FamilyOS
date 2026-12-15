@@ -16,8 +16,13 @@ export function isStandardMember(actor: MembershipActor): boolean {
   return actor.role !== 'OWNER' && !isFullAccess(actor);
 }
 
-export function canManageHousehold(actor: MembershipActor): boolean {
+/** Household profile assets are managed by the Owner or Full Access, not by the original uploader. */
+export function canManageHouseholdProfile(actor: MembershipActor): boolean {
   return actor.role === 'OWNER' || isFullAccess(actor);
+}
+
+export function canManageHousehold(actor: MembershipActor): boolean {
+  return canManageHouseholdProfile(actor);
 }
 
 export function canInviteMembers(actor: MembershipActor): boolean {

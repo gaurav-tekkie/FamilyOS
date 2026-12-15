@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { MOBILE_MESSAGE, nationalMobile } from '@/lib/phone/national';
 
 export type ContactDraft = {
   contactName: string;
@@ -50,18 +51,37 @@ function ContactFields({
   const [name, setName] = useState(initial?.contactName ?? '');
   const [phone, setPhone] = useState(initial?.phone ?? '');
   const [email, setEmail] = useState(initial?.email ?? '');
+  const [phoneError, setPhoneError] = useState<string | null>(null);
 
   return (
     <>
       <Text style={styles.title}>{editing ? 'Edit emergency contact' : 'Emergency contact'}</Text>
       <TextInput value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={stitchColors.outline} style={styles.input} />
-      <TextInput value={phone} onChangeText={setPhone} placeholder="10-digit mobile number" placeholderTextColor={stitchColors.outline} keyboardType="phone-pad" maxLength={16} style={styles.input} />
+      <TextInput
+        value={phone}
+        onChangeText={(value) => {
+          setPhone(value);
+          setPhoneError(null);
+        }}
+        placeholder="10-digit mobile number"
+        placeholderTextColor={stitchColors.outline}
+        keyboardType="phone-pad"
+        maxLength={16}
+        style={styles.input}
+      />
       <TextInput value={email} onChangeText={setEmail} placeholder="Email" placeholderTextColor={stitchColors.outline} autoCapitalize="none" keyboardType="email-address" style={styles.input} />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {phoneError || error ? <Text style={styles.error}>{phoneError || error}</Text> : null}
       <Pressable
         accessibilityRole="button"
         disabled={busy || !name.trim()}
-        onPress={() => onSave({ contactName: name.trim(), phone: phone.trim(), email: email.trim() })}
+        onPress={() => {
+          const mobile = nationalMobile(phone);
+          if (!mobile) {
+            setPhoneError(MOBILE_MESSAGE);
+            return;
+          }
+          onSave({ contactName: name.trim(), phone: mobile, email: email.trim() });
+        }}
         style={styles.save}>
         <Text style={styles.saveLabel}>{busy ? 'Saving...' : 'Save contact'}</Text>
       </Pressable>

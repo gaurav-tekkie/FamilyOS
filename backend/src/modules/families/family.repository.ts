@@ -120,6 +120,26 @@ export class FamilyRepository {
     });
   }
 
+  /** Demote any other Owner first. The one-owner index rejects a second Owner row. */
+  appointOwner(familyId: string, nextOwnerUserId: string, nextMembershipId: string): Promise<FamilyMembership> {
+    return this.db.$transaction(async (tx) => {
+      const previousOwners = await tx.familyMembership.findMany({
+        where: { familyId, role: 'OWNER', userId: { not: nextOwnerUserId } },
+      });
+      for (const previous of previousOwners) {
+        await tx.familyMembership.update({ where: { id: previous.id }, data: { role: 'ADMIN' } });
+        await tx.familyMember.updateMany({
+          where: { familyId, userId: previous.userId, isDeleted: false },
+          data: { accessLevel: 4, isExecutor: false, updatedAt: new Date() },
+        });
+      }
+      return tx.familyMembership.update({
+        where: { id: nextMembershipId },
+        data: { role: 'OWNER' },
+      });
+    });
+  }
+
   /** Personal records stay with their creator. The household loses shared and legacy access. */
   async revokeCreatorSharing(familyId: string, userId: string): Promise<void> {
     const documents = await this.db.document.findMany({
@@ -322,10 +342,6 @@ export class FamilyRepository {
         data: { familyId: targetFamilyId, familyMemberId: targetMemberId, updatedAt: new Date() },
       });
     }
-    await this.db.familyInstruction.updateMany({
-      where: { familyId: sourceFamilyId, createdById: userId, ...notDeleted },
-      data: { familyId: targetFamilyId, updatedAt: new Date() },
-    });
     const confidential = await this.db.confidentialInstruction.findMany({
       where: { familyId: sourceFamilyId, createdByUserId: userId, isDeleted: false },
     });

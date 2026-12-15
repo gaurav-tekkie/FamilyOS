@@ -15,16 +15,14 @@ export async function pickPhoto(): Promise<PickedFile | null> {
     mediaTypes: ['images'],
     allowsEditing: true,
     aspect: [1, 1],
-    quality: 0.9,
+    quality: 0.8,
+    base64: true,
   });
   if (result.canceled || !result.assets[0]) return null;
   const asset = result.assets[0];
-  if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
-    throw new ApiError(400, 'Bad Request', 'Photo must be 5 MB or smaller');
-  }
   const mimeType = asset.mimeType === 'image/jpg' ? 'image/jpeg' : (asset.mimeType ?? 'image/jpeg');
   const name = asset.fileName ?? (mimeType === 'image/png' ? 'photo.png' : mimeType === 'image/webp' ? 'photo.webp' : 'photo.jpg');
-  return { uri: asset.uri, name, mimeType, file: asset.file };
+  return { uri: asset.uri, name, mimeType, file: asset.file, base64: asset.base64 };
 }
 
 export async function uploadMemberPhoto(id: string, photo: PickedFile): Promise<{ member: FamilyMemberRecord; previewUri: string }> {
@@ -91,6 +89,9 @@ type PreparedPhoto = {
 
 async function preparePhoto(photo: PickedFile): Promise<PreparedPhoto> {
   const bytes = await readPhotoBytes(photo);
+  if (bytes.byteLength > 5 * 1024 * 1024) {
+    throw new ApiError(400, 'Bad Request', 'Photo must be 5 MB or smaller');
+  }
   const mimeType = photo.mimeType ?? 'image/jpeg';
   return {
     name: photo.name || 'photo.jpg',
@@ -121,6 +122,7 @@ function formBody(photo: PreparedPhoto): FormData {
 }
 
 async function readPhotoBytes(photo: PickedFile): Promise<Uint8Array> {
+  if (photo.base64) return base64ToBytes(photo.base64);
   if (photo.file) return bytesFrom(await photo.file.arrayBuffer());
   if (Platform.OS === 'web' || photo.uri.startsWith('blob:') || photo.uri.startsWith('data:')) {
     const response = await fetch(photo.uri);
@@ -177,13 +179,17 @@ async function loadPhoto(path: string, name: string): Promise<string | null> {
   const response = await authorized(path, { method: 'GET' });
   if (response.status === 404) return null;
   if (!response.ok) throw await errorFrom(response);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const mime = response.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg';
   if (Platform.OS === 'web') {
-    return URL.createObjectURL(await response.blob());
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return URL.createObjectURL(new Blob([copy.buffer], { type: mime }));
   }
-  const destination = new ExpoFile(Paths.cache, `${name}-photo.jpg`);
-  if (destination.exists) destination.delete();
+  const extension = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+  const destination = new ExpoFile(Paths.cache, `${name}-${Date.now()}.${extension}`);
   destination.create();
-  await destination.write(new Uint8Array(await response.arrayBuffer()));
+  await destination.write(bytes);
   return destination.uri;
 }
 
@@ -192,7 +198,7 @@ async function authorized(path: string, init: { method: string; body?: FormData 
   const session = await readSession();
   if (session) headers.authorization = `Bearer ${session.accessToken}`;
   const body = typeof init.body === 'function' ? init.body() : init.body;
-  const response = await fetch(`${apiBaseUrl}${path}`, { method: init.method, headers, body });
+  const response = await fetch(`${apiBaseUrl}${path}`, { method: init.method, headers, body, cache: 'no-store' });
   if (response.status === 401 && retry) {
     const token = await refreshAccessToken();
     if (token) return authorized(path, init, false);

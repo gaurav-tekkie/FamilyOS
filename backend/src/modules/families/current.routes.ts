@@ -3,7 +3,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { AppError } from '../../utils/app-error.js';
-import { assertPhoto, readFolderPhoto, writePhoto } from './photo.storage.js';
+import { assertPhoto, photoMimeType, readFolderPhoto, writePhoto } from './photo.storage.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { validateBody, validateParams, validateQuery } from '../../middleware/validate.js';
 import { requireUserId } from '../../utils/http.js';
@@ -43,7 +43,7 @@ function photoUpload(req: import('express').Request, res: import('express').Resp
 
 function sendPhoto(res: import('express').Response, filePath: string, mimeType: string, next: import('express').NextFunction) {
   res.setHeader('Content-Type', mimeType);
-  res.setHeader('Cache-Control', 'private, max-age=60');
+  res.setHeader('Cache-Control', 'private, no-store');
   const stream = createReadStream(filePath);
   stream.on('error', next);
   stream.pipe(res);
@@ -74,8 +74,10 @@ currentFamilyRouter.post('/current/card-photo', photoUpload, async (req, res, ne
   try {
     const file = requirePhoto(req.file);
     const family = await familyService.currentFamily(requireUserId(req));
-    await familyService.authorizeManager(family.id, requireUserId(req));
-    await writePhoto(`cards/${family.id}`, file.mimetype, file.buffer);
+    await familyService.authorizeHouseholdProfile(family.id, requireUserId(req));
+    const mimeType = photoMimeType(file);
+    if (!mimeType) throw new AppError(400, 'Bad Request', 'Choose a PNG, JPG, or WEBP photo');
+    await writePhoto(`cards/${family.id}`, mimeType, file.buffer);
     res.status(204).send();
   } catch (error) {
     next(error);

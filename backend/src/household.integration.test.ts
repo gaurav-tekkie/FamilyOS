@@ -39,6 +39,14 @@ before(async () => {
   await testDb.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
   await testDb.end();
   execSync('npx prisma db push --skip-generate --accept-data-loss', { stdio: 'inherit', env: process.env });
+  const constrained = new pg.Client({ connectionString: databaseUrl });
+  await constrained.connect();
+  await constrained.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_family_memberships_one_owner
+    ON family_memberships (family_id)
+    WHERE role = 'OWNER'
+  `);
+  await constrained.end();
   server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   const address = server.address() as AddressInfo;
@@ -388,6 +396,31 @@ describe('leave family', () => {
     assert.match(detail(response.body), /Named Spouse must sign up/);
   });
 
+  it('keeps the family photo with the household after ownership moves', async () => {
+    const gaurav = await register('Photo Owner');
+    const parulPhone = nextPhone();
+    const rohanPhone = nextPhone();
+    await addMember(gaurav, { fullName: 'Photo Spouse', relationship: 'SPOUSE', mobile: parulPhone });
+    await addMember(gaurav, { fullName: 'Photo Child', relationship: 'CHILD', mobile: rohanPhone });
+    const parul = await register('Photo Spouse', parulPhone);
+    const rohan = await register('Photo Child', rohanPhone);
+    await makeFullAccess(gaurav, parul.user.id);
+    const family = await ok<Family>(gaurav, '/api/v1/families/current');
+
+    assert.equal((await uploadFamilyPhoto(gaurav)).status, 204);
+    assert.equal((await call(gaurav, '/api/v1/families/current/card-photo')).status, 200);
+
+    await ok(gaurav, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: parul.user.id }) });
+    const memberships = await ok<Membership[]>(parul, `/api/v1/families/${family.id}/memberships`);
+    assert.equal(memberships.find((item) => item.userId === parul.user.id)?.role, 'OWNER');
+    assert.equal(memberships.find((item) => item.userId === gaurav.user.id)?.role, 'ADMIN');
+
+    assert.equal((await uploadFamilyPhoto(gaurav)).status, 204);
+    assert.equal((await uploadFamilyPhoto(rohan)).status, 403);
+    assert.equal((await uploadFamilyPhoto(parul)).status, 204);
+    assert.equal((await call(parul, '/api/v1/families/current/card-photo')).status, 200);
+  });
+
   it('lets the owner transfer ownership and stay in the same family', async () => {
     const owner = await register('Handoff Owner');
     const phone = nextPhone();
@@ -643,6 +676,12 @@ async function addMember(auth: Auth, input: { fullName: string; relationship: st
   return ok<Member>(auth, '/api/v1/families/members', { method: 'POST', body: JSON.stringify(input) });
 }
 
+async function uploadFamilyPhoto(auth: Auth): Promise<{ status: number; body: unknown }> {
+  const body = new FormData();
+  body.append('file', new Blob([Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }), 'family.jpg');
+  return call(auth, '/api/v1/families/current/card-photo', { method: 'POST', body });
+}
+
 async function createDocument(auth: Auth, fileName: string, documentType: string, isSharedWithFamily: boolean): Promise<Doc> {
   return ok<Doc>(auth, '/api/v1/documents', {
     method: 'POST',
@@ -663,7 +702,7 @@ async function ok<T>(auth: Auth | null, path: string, init?: RequestInit): Promi
 async function call(auth: Auth | null, path: string, init: RequestInit = {}): Promise<{ status: number; body: unknown }> {
   const headers = new Headers(init.headers);
   if (auth) headers.set('authorization', `Bearer ${auth.accessToken}`);
-  if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  if (init.body && !(init.body instanceof FormData) && !headers.has('content-type')) headers.set('content-type', 'application/json');
   const response = await fetch(`${base}${path}`, { ...init, headers });
   const text = await response.text();
   let body: unknown = null;

@@ -164,8 +164,7 @@ export class FamilyLifecycleService {
       this.users.findActiveById(targetUserId),
     ]);
     if (!actor || !nextOwner) throw new AppError(404, 'Not Found', 'User not found');
-    await this.families.updateMembershipRole(target.id, 'OWNER');
-    await this.families.makeFullAccess(membership.familyId, actorId);
+    await this.families.appointOwner(membership.familyId, target.userId, target.id);
     const message = `Ownership transferred from ${actor.fullName.trim()} to ${nextOwner.fullName.trim()}`;
     await this.families.recordAudit({
       familyId: membership.familyId,

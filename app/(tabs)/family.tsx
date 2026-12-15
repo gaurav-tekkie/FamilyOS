@@ -5,7 +5,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import { AddMemberSheet } from '@/components/family/AddMemberSheet';
 import { ContactSheet, type ContactDraft } from '@/components/family/ContactSheet';
-import { pickPhonebookContact, singleName, storedPhone } from '@/lib/family/phonebook';
+import { pickPhonebookContact, singleName } from '@/lib/family/phonebook';
 import { MOBILE_MESSAGE, nationalMobile } from '@/lib/phone/national';
 import { EmergencyContacts } from '@/components/family/EmergencyContacts';
 import { FamilyCircle, type FamilyMember } from '@/components/family/FamilyCircle';
@@ -32,8 +32,9 @@ export default function FamilyScreen() {
   });
 
   const { user } = useAuth();
-  const { create } = useLocalSearchParams<{ create?: string | string[] }>();
+  const { create, member } = useLocalSearchParams<{ create?: string | string[]; member?: string | string[] }>();
   const createIntent = Array.isArray(create) ? create[0] : create;
+  const memberIntent = Array.isArray(member) ? member[0] : member;
   const consumedCreate = useRef<string | null>(null);
   const [family, setFamily] = useState<Family | null>(null);
   const [records, setRecords] = useState<FamilyMemberRecord[]>([]);
@@ -194,13 +195,12 @@ export default function FamilyScreen() {
     setBusy(true);
     setFormError(null);
     try {
-      const typedPhone = draft.phone.trim();
-      if (typedPhone && !storedPhone(typedPhone)) {
+      const phone = nationalMobile(draft.phone);
+      if (!phone) {
         setFormError(MOBILE_MESSAGE);
         setBusy(false);
         return false;
       }
-      const phone = storedPhone(typedPhone);
       const body = {
         contactName: singleName(draft.contactName),
         phone: phone || null,
@@ -208,16 +208,10 @@ export default function FamilyScreen() {
         isExternal: true,
       };
       if (existingId?.startsWith('member:')) {
-        const mobile = nationalMobile(typedPhone);
-        if (typedPhone && !mobile) {
-          setFormError(MOBILE_MESSAGE);
-          setBusy(false);
-          return false;
-        }
         const memberId = existingId.slice('member:'.length);
         const member = await familyApi.updateMember(memberId, {
           fullName: singleName(draft.contactName),
-          mobile: mobile,
+          mobile: phone,
           email: draft.email || null,
           isEmergencyContact: true,
         });
@@ -474,6 +468,16 @@ export default function FamilyScreen() {
     setAddOpen(true);
     router.setParams({ create: '' });
   }, [createIntent, family]);
+
+  useEffect(() => {
+    if (!memberIntent || !family) return;
+    const record = records.find((item) => item.id === memberIntent && !item.isDeleted);
+    if (!record) return;
+    setEditing(record);
+    setFormError(null);
+    setAddOpen(true);
+    router.setParams({ member: '' });
+  }, [memberIntent, family, records]);
 
   const formInitial = useMemo(() => {
     if (!editing) return memberDraft ?? undefined;

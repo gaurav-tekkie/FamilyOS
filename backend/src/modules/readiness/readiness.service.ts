@@ -19,7 +19,7 @@ export class ReadinessService {
   }
 
   async calculate(familyId: string, actorId: string): Promise<AssessmentResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const source = await this.readiness.scoreInputs(familyId);
     const assetCount = source.assets.length;
     const memberCount = source.members.length;
@@ -46,7 +46,7 @@ export class ReadinessService {
   }
 
   async createFinding(familyId: string, actorId: string, input: FindingWrite): Promise<FindingResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     if (!input.severity || !input.category || !input.title || !input.finding) {
       throw new AppError(400, 'Bad Request', 'Severity, category, title, and finding are required');
     }
@@ -65,7 +65,7 @@ export class ReadinessService {
   }
 
   async updateFinding(familyId: string, findingId: string, actorId: string, input: FindingWrite): Promise<FindingResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const current = await this.requireFinding(familyId, findingId);
     return toFinding(await this.readiness.updateFinding(current.id, {
       severity: input.severity,
@@ -83,13 +83,13 @@ export class ReadinessService {
   }
 
   async removeFinding(familyId: string, findingId: string, actorId: string): Promise<void> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const finding = await this.requireFinding(familyId, findingId);
     await this.readiness.updateFinding(finding.id, { isDeleted: true, updatedAt: new Date() });
   }
 
   async resolveFinding(familyId: string, findingId: string, actorId: string): Promise<FindingResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const finding = await this.requireFinding(familyId, findingId);
     return toFinding(await this.readiness.updateFinding(finding.id, { status: 'RESOLVED', resolvedAt: new Date(), updatedAt: new Date() }));
   }
@@ -102,7 +102,7 @@ export class ReadinessService {
   }
 
   async saveOnboarding(familyId: string, actorId: string, completedPercentage: number): Promise<OnboardingResponse> {
-    await this.families.authorizeManager(familyId, actorId);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     return toOnboarding(await this.readiness.saveOnboarding(familyId, completedPercentage));
   }
 

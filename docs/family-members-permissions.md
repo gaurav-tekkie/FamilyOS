@@ -37,12 +37,30 @@ Cannot manage the household, edit emergency contacts, remove members, or transfe
 ## Helpers
 
 ```ts
+canManageHouseholdProfile()
 canInviteMembers()
 canRemoveMembers()
 canTransferOwnership()
 canLeaveHousehold()
 canManageFamilyTree()
 ```
+
+`canManageHouseholdProfile()` is true for the Owner and for Full Access. A Standard Member cannot change these.
+
+## Household profile assets
+
+These belong to the household. They do not belong to the creator, the uploader, or whoever currently holds the file.
+
+`canManageHouseholdProfile()` is the only check for changing them:
+
+- Family photo
+- Family name
+- Family instructions
+- Emergency contacts
+- Household settings
+- Readiness information
+
+`createdByUserId` may be stored as a record of who wrote something. It is not used to allow or deny a change. When a member leaves, these assets stay with the household. Personal documents and personal legacy notes still leave with their owner.
 
 `canInviteMembers()` is true for the Owner and for Full Access.
 

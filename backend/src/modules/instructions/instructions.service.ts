@@ -21,10 +21,7 @@ export class InstructionService {
   }
 
   async create(familyId: string, actorId: string, input: InstructionWrite): Promise<InstructionResponse> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
-    if (!canCreateOwnDocument(Boolean(membership))) {
-      throw new AppError(403, 'Forbidden', 'Join the household before adding a record');
-    }
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     if (!input.category || !input.title || !input.instructionText) {
       throw new AppError(400, 'Bad Request', 'Category, title, and instruction text are required');
     }
@@ -57,7 +54,7 @@ export class InstructionService {
 
   async update(familyId: string, instructionId: string, actorId: string, input: InstructionWrite): Promise<InstructionResponse> {
     const current = await this.requireInstruction(familyId, instructionId);
-    await this.assertInstructionEdit(familyId, actorId, current.createdById);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     const saved = toInstruction(await this.instructions.update(current.id, {
       category: input.category,
       title: input.title?.trim(),
@@ -80,7 +77,7 @@ export class InstructionService {
 
   async remove(familyId: string, instructionId: string, actorId: string): Promise<void> {
     const current = await this.requireInstruction(familyId, instructionId);
-    await this.assertInstructionDelete(familyId, actorId, current.createdById);
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
     await this.instructions.update(current.id, { isDeleted: true, updatedAt: new Date() });
     await recordActivity({
       familyId,

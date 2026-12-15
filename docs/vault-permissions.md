@@ -45,7 +45,7 @@ True when the actor is the owner, the record is `HOUSEHOLD`, the record is `SHAR
 
 Used by the Vault list, Vault details, downloads, Ask AI, search, the emergency brief, and Family Ready. Family Ready counts a file only when this actor can see a stored file.
 
-Family instructions are the exception. They are always visible to every active household member. They do not use `PRIVATE`, `SHARED`, `HOUSEHOLD`, or `LEGACY`, and `canViewDocument()` does not filter that list. Creating one still requires an active member. Editing one uses `canEditDocument()` for its creator. Deleting one uses `canDeleteDocument()` for its creator.
+Family instructions are the exception. They are always visible to every active household member. They do not use `PRIVATE`, `SHARED`, `HOUSEHOLD`, or `LEGACY`, and `canViewDocument()` does not filter that list. Creating, editing, and deleting one uses `canManageHouseholdProfile()`, so the Owner and Full Access can change them. The person who wrote the instruction is recorded, and that column is not an authorization check.
 
 ### `canEditDocument()`
 

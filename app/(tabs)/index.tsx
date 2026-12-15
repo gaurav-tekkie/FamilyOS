@@ -151,6 +151,7 @@ export default function HomeScreen() {
             coverUri={coverUri}
             faces={faces.length ? faces : members.slice(0, 4).map((member) => ({ id: member.id, name: member.fullName, uri: null }))}
             onUpdatePhoto={() => void updateFamilyPhoto()}
+            onOpenMember={(memberId) => router.push({ pathname: '/family', params: { member: memberId } })}
           />
         </View>
         <View style={styles.inset}>

@@ -42,7 +42,7 @@ The helpers also identify who the record belongs to and who was named on a share
 - A row in `document_shares` or `asset_shares` means that person was explicitly shared the record. The row is the share. The `can_edit` column on that row is not.
 - `family_members.is_executor` and `legacy_release_rules.status` decide legacy viewing.
 - `family_members.is_guardian` and `date_of_birth` decide whether the only guardian of a dependent may leave.
-- `family_instructions.created_by` is the creator of a household-visible family instruction.
+- `family_instructions.created_by` records who wrote a household instruction. `canManageHouseholdProfile()` does not read it.
 
 ## Compatibility Fields
 
