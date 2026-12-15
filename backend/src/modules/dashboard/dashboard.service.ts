@@ -1,6 +1,6 @@
 import { dateOnly, decimal, iso } from '../../utils/http.js';
 import type { FamilyService } from '../families/family.service.js';
-import { canViewRecord } from '../vault/permissions.js';
+import { canViewDocument } from '../vault/permissions.js';
 import type { FamilyResponse } from '../families/families.types.js';
 import type { DashboardRepository } from './dashboard.repository.js';
 
@@ -236,7 +236,7 @@ type VaultView = {
 };
 
 function canSeeAsset(scope: VaultView, actorId: string, asset: { id: string; familyAccessible: boolean | null; visibility?: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY'; createdByUserId?: string | null }): boolean {
-  return canViewRecord({
+  return canViewDocument({
     actorId,
     createdByUserId: asset.createdByUserId,
     visibility: asset.visibility ?? (asset.familyAccessible ? 'HOUSEHOLD' : 'PRIVATE'),
@@ -253,7 +253,7 @@ function canSeeDocument(
   visibleAssetIds: Set<string>,
 ): boolean {
   if (document.assetId && visibleAssetIds.has(document.assetId)) return true;
-  return canViewRecord({
+  return canViewDocument({
     actorId,
     createdByUserId: document.createdByUserId ?? document.uploadedById,
     visibility: document.visibility ?? (document.isSharedWithFamily ? 'HOUSEHOLD' : 'PRIVATE'),

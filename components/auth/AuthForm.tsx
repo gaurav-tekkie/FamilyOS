@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
@@ -53,6 +53,12 @@ export function AuthScreen({
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <Image
+            accessibilityLabel="Family OS"
+            source={require('@/assets/images/icon.png')}
+            resizeMode="cover"
+            style={styles.logo}
+          />
           <Text style={styles.kicker}>Family OS</Text>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
@@ -97,6 +103,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 32,
     paddingBottom: 24,
+  },
+  logo: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    marginBottom: 16,
   },
   kicker: {
     fontFamily: stitchFontFamily,

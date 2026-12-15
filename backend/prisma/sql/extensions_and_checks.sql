@@ -105,3 +105,7 @@ ALTER TABLE legacy_release_rules
 ALTER TABLE legacy_release_rules
   ADD CONSTRAINT legacy_release_rules_required_approvals_check
   CHECK (required_approvals >= 0);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_family_memberships_one_owner
+  ON family_memberships (family_id)
+  WHERE role = 'OWNER';

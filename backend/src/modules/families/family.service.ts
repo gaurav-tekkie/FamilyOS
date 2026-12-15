@@ -12,9 +12,8 @@ import type {
 } from './families.types.js';
 import { recordActivity } from '../notifications/activity.js';
 import { canManageVault } from '../vault/permissions.js';
+import { canInviteMembers, canReceiveOwnership, canRemoveMembers, type MembershipActor } from './member-permissions.js';
 import type { FamilyRepository } from './family.repository.js';
-
-const managers = new Set<FamilyRole>(['OWNER', 'ADMIN']);
 
 export type VaultScope = {
   canManageVault: boolean;
@@ -40,6 +39,15 @@ export class FamilyService {
 
   authorizeManager(familyId: string, actorId: string): Promise<FamilyMembership> {
     return this.requireManager(familyId, actorId);
+  }
+
+  async membershipStanding(familyId: string, userId: string): Promise<MembershipActor & { membership: FamilyMembership }> {
+    const membership = await this.requireMembership(familyId, userId);
+    const members = await this.families.listActiveMembers(familyId);
+    const accessLevel = members
+      .filter((member) => member.userId === userId)
+      .reduce((highest, member) => Math.max(highest, member.accessLevel), 0);
+    return { role: membership.role, accessLevel, membership };
   }
 
   /** Owner, household admin, or a member granted Co-Admin / Full Access. */
@@ -204,21 +212,30 @@ export class FamilyService {
   ): Promise<FamilyMembershipResponse> {
     const actor = await this.requireManager(familyId, actorId);
     const membership = await this.requireFamilyMembership(familyId, membershipId);
+    if (input.role === 'OWNER' && membership.role !== 'OWNER') {
+      const target = await this.membershipStanding(familyId, membership.userId);
+      if (!canReceiveOwnership(target)) {
+        throw new AppError(400, 'Bad Request', 'Choose a Full Access member');
+      }
+    }
     this.assertCanGrant(actor.role, input.role);
     this.assertCanChange(actor.role, membership.role);
     if (membership.role === 'OWNER' && input.role !== 'OWNER') {
       await this.assertOwnerRemains(familyId);
     }
-    return toMembership(await this.families.updateMembershipRole(membership.id, input.role));
+    const saved = await this.families.updateMembershipRole(membership.id, input.role);
+    if (input.role === 'OWNER') await this.handOffPreviousOwners(familyId, membership.userId);
+    return toMembership(saved);
   }
 
   async removeMembership(familyId: string, membershipId: string, actorId: string): Promise<void> {
-    const actor = await this.requireManager(familyId, actorId);
+    const actor = await this.membershipStanding(familyId, actorId);
     const membership = await this.requireFamilyMembership(familyId, membershipId);
-    this.assertCanChange(actor.role, membership.role);
-    if (membership.role === 'OWNER') {
-      await this.assertOwnerRemains(familyId);
+    const target = await this.membershipStanding(familyId, membership.userId);
+    if (!canRemoveMembers(actor, target)) {
+      throw new AppError(403, 'Forbidden', target.role === 'OWNER' ? 'Nobody can remove the household owner' : 'Full Access can remove standard members only');
     }
+    await this.families.revokeCreatorSharing(familyId, membership.userId);
     await this.families.deleteMembership(membership.id);
   }
 
@@ -269,11 +286,19 @@ export class FamilyService {
   }
 
   private async requireManager(familyId: string, userId: string): Promise<FamilyMembership> {
-    const membership = await this.requireMembership(familyId, userId);
-    if (!managers.has(membership.role)) {
+    const standing = await this.membershipStanding(familyId, userId);
+    if (!canInviteMembers(standing)) {
       throw new AppError(403, 'Forbidden', 'Owner or admin access is required');
     }
-    return membership;
+    return standing.membership;
+  }
+
+  private async handOffPreviousOwners(familyId: string, newOwnerId: string): Promise<void> {
+    const memberships = await this.families.listMemberships(familyId);
+    for (const row of memberships) {
+      if (row.userId === newOwnerId || row.role !== 'OWNER') continue;
+      await this.families.makeFullAccess(familyId, row.userId);
+    }
   }
 
   private async requireFamilyMembership(familyId: string, membershipId: string): Promise<FamilyMembership> {

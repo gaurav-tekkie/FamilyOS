@@ -245,6 +245,7 @@ describe('household linking and vault sharing', () => {
     const spouseMembership = memberships.find((item) => item.userId === spouse.user.id);
     const ownerMembership = memberships.find((item) => item.userId === owner.user.id);
     assert.ok(spouseMembership && ownerMembership);
+    await makeFullAccess(owner, spouse.user.id);
     assert.equal((await call(owner, `/api/v1/families/${family.id}/memberships/${spouseMembership.id}`, { method: 'PATCH', body: JSON.stringify({ role: 'OWNER' }) })).status, 200);
     assert.equal((await call(owner, `/api/v1/families/${family.id}/memberships/${ownerMembership.id}`, { method: 'PATCH', body: JSON.stringify({ role: 'MEMBER' }) })).status, 200);
     assert.deepEqual((await ok<Doc[]>(spouse, '/api/v1/documents')).map((document) => document.fileName), ['Edge Shared']);
@@ -366,13 +367,14 @@ describe('leave family', () => {
     assert.equal(impact.canDissolve, true);
     const response = await call(owner, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
     assert.equal(response.status, 400);
-    assert.match(detail(response.body), /Transfer ownership or dissolve/i);
+    assert.match(detail(response.body), /Transfer ownership before leaving the household/i);
     assert.equal((await ok<Family>(owner, '/api/v1/families/current')).familyName.includes('Blocked Owner'), true);
   });
 
   it('lists a spouse by name even before that person has an account', async () => {
     const owner = await register('Named Owner');
     const profile = await addMember(owner, { fullName: 'Named Spouse', relationship: 'SPOUSE', mobile: nextPhone() });
+    await ok(owner, `/api/v1/families/members/${profile.id}`, { method: 'PATCH', body: JSON.stringify({ accessLevel: 4 }) });
     await addMember(owner, { fullName: 'Named Child', relationship: 'CHILD' });
     const impact = await ok<LeaveImpact & { eligibleOwners: { memberId: string | null; fullName: string; label: string; hasAccount: boolean }[] }>(owner, '/api/v1/family/leave-impact');
     const spouse = impact.eligibleOwners.find((person) => person.fullName === 'Named Spouse');
@@ -391,6 +393,7 @@ describe('leave family', () => {
     const phone = nextPhone();
     await addMember(owner, { fullName: 'Handoff Spouse', relationship: 'SPOUSE', mobile: phone });
     const spouse = await register('Handoff Spouse', phone);
+    await makeFullAccess(owner, spouse.user.id);
     const family = await ok<Family>(owner, '/api/v1/families/current');
     const record = await createDocument(owner, 'Handoff Record', 'LEGAL', false);
     const impact = await ok<LeaveImpact & { role: string; eligibleOwners: { userId: string; label: string }[] }>(owner, '/api/v1/family/leave-impact');
@@ -408,11 +411,22 @@ describe('leave family', () => {
     assert.equal((await ok<Family>(spouse, '/api/v1/families/current')).id, family.id);
     const memberships = await ok<Membership[]>(spouse, `/api/v1/families/${family.id}/memberships`);
     assert.equal(memberships.find((item) => item.userId === spouse.user.id)?.role, 'OWNER');
-    assert.equal(memberships.find((item) => item.userId === owner.user.id)?.role, 'MEMBER');
+    assert.equal(memberships.find((item) => item.userId === owner.user.id)?.role, 'ADMIN');
+    const previousOwner = (await ok<Member[]>(spouse, '/api/v1/families/members')).find((member) => member.userId === owner.user.id);
+    assert.equal(previousOwner?.accessLevel, 4);
     assert.equal((await ok<Doc[]>(spouse, '/api/v1/documents')).some((document) => document.id === record.id), false);
     assert.equal((await ok<Doc[]>(owner, '/api/v1/documents')).some((document) => document.id === record.id), true);
+    const keptVault = await ok<{ id: string }>(owner, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'INSURANCE', assetName: 'After Handoff' }),
+    });
+    assert.equal(typeof keptVault.id, 'string');
+    assert.equal((await call(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) })).status, 201);
+    assert.equal((await call(owner, '/api/v1/families/current', { method: 'PATCH', body: JSON.stringify({ familyName: family.familyName }) })).status, 200);
+    assert.equal((await call(owner, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: spouse.user.id }) })).status, 403);
+    assert.equal((await call(owner, '/api/v1/family/dissolve', { method: 'POST', body: JSON.stringify({ confirmation: 'DISSOLVE' }) })).status, 403);
     const after = await ok<LeaveImpact & { role: string; canLeave: boolean }>(owner, '/api/v1/family/leave-impact');
-    assert.equal(after.role, 'MEMBER');
+    assert.equal(after.role, 'ADMIN');
     assert.equal(after.canLeave, true);
     const notices = await ok<Notice[]>(spouse, '/api/v1/notifications');
     assert.ok(notices.some((notice) => notice.message === 'Ownership transferred from Handoff Owner to Handoff Spouse'));
@@ -423,6 +437,7 @@ describe('leave family', () => {
     const phone = nextPhone();
     await addMember(owner, { fullName: 'Quick Vault Heir', relationship: 'SPOUSE', mobile: phone });
     const heir = await register('Quick Vault Heir', phone);
+    await makeFullAccess(owner, heir.user.id);
     const family = await ok<Family>(owner, '/api/v1/families/current');
     await ok(owner, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: heir.user.id }) });
     const noise = await prisma.family.create({ data: { familyName: 'Unrelated phones' } });
@@ -460,12 +475,13 @@ describe('leave family', () => {
     const phone = nextPhone();
     await addMember(owner, { fullName: 'Transfer Spouse', relationship: 'SPOUSE', mobile: phone });
     const spouse = await register('Transfer Spouse', phone);
+    await makeFullAccess(owner, spouse.user.id);
     const family = await ok<Family>(owner, '/api/v1/families/current');
     const moved = await ok<{ ownerId: string }>(owner, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: spouse.user.id }) });
     assert.equal(moved.ownerId, spouse.user.id);
     const memberships = await ok<Membership[]>(spouse, `/api/v1/families/${family.id}/memberships`);
     assert.equal(memberships.find((item) => item.userId === spouse.user.id)?.role, 'OWNER');
-    assert.equal(memberships.find((item) => item.userId === owner.user.id)?.role, 'MEMBER');
+    assert.equal(memberships.find((item) => item.userId === owner.user.id)?.role, 'ADMIN');
     const audit = await ok<AuditEvent[]>(spouse, '/api/v1/family/audit');
     assert.ok(audit.some((event) => event.eventType === 'OwnershipTransferred' && event.message.includes('Transfer Owner') && event.message.includes('Transfer Spouse')));
     const left = await ok<LeaveResult>(owner, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
@@ -512,6 +528,7 @@ describe('leave family', () => {
     const phone = nextPhone();
     await addMember(owner, { fullName: 'Owned Spouse', relationship: 'SPOUSE', mobile: phone });
     const spouse = await register('Owned Spouse', phone);
+    await makeFullAccess(owner, spouse.user.id);
     const personal = await createDocument(owner, 'Still Mine', 'LEGAL', false);
     await ok(owner, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: spouse.user.id }) });
     await ok(owner, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
@@ -569,6 +586,7 @@ describe('leave family', () => {
     const phone = nextPhone();
     await addMember(owner, { fullName: 'Audit Spouse', relationship: 'SPOUSE', mobile: phone });
     const spouse = await register('Audit Spouse', phone);
+    await makeFullAccess(owner, spouse.user.id);
     await ok(owner, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: spouse.user.id }) });
     await ok(owner, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
     const origin = await ok<AuditEvent[]>(spouse, '/api/v1/family/audit');
@@ -612,6 +630,13 @@ async function login(mobile: string): Promise<Auth> {
 
 function token(auth: Auth): Auth {
   return auth;
+}
+
+async function makeFullAccess(auth: Auth, userId: string): Promise<void> {
+  const members = await ok<Member[]>(auth, '/api/v1/families/members');
+  const profile = members.find((member) => member.userId === userId);
+  assert.ok(profile);
+  await ok(auth, `/api/v1/families/members/${profile.id}`, { method: 'PATCH', body: JSON.stringify({ accessLevel: 4 }) });
 }
 
 async function addMember(auth: Auth, input: { fullName: string; relationship: string; mobile?: string; isGuardian?: boolean }): Promise<Member> {

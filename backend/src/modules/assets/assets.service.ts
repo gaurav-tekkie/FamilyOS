@@ -8,7 +8,7 @@ import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import { recordActivity } from '../notifications/activity.js';
 import type { VaultScope } from '../families/family.service.js';
-import { canControlRecord, canEditRecord, canViewRecord, sharesWithHousehold, visibilityFromShareFlag } from '../vault/permissions.js';
+import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, visibilityFromShareFlag } from '../vault/permissions.js';
 import { familyRepository } from '../families/index.js';
 import type { AssetResponse, AssetWrite, NomineeResponse, NomineeWrite } from './assets.types.js';
 import type { AssetListFilter, AssetRepository } from './assets.repository.js';
@@ -27,12 +27,19 @@ export class AssetService {
   }
 
   async create(familyId: string, actorId: string, input: AssetWrite): Promise<AssetResponse> {
-    await this.families.authorizeVault(familyId, actorId);
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    if (!canCreateOwnDocument(Boolean(membership))) {
+      throw new AppError(403, 'Forbidden', 'Join the household before adding a record');
+    }
+    const scope = await this.families.vaultScope(familyId, actorId, membership);
     await this.assertMember(familyId, input.ownerMemberId);
     if (!input.assetType || !input.assetName) {
       throw new AppError(400, 'Bad Request', 'Asset type and name are required');
     }
     const ownerMemberId = input.ownerMemberId ?? await this.creatorMemberId(familyId, actorId);
+    if (ownerMemberId && !scope.memberIds.has(ownerMemberId) && !scope.canManageVault) {
+      throw new AppError(403, 'Forbidden', 'You can only create records you own');
+    }
     const visibility = visibilityFromShareFlag(input.familyAccessible, input.visibility);
     const created = await this.assets.create({
       familyId,
@@ -87,11 +94,11 @@ export class AssetService {
     const sharingChanged = nextVisibility !== undefined && nextVisibility !== current.visibility;
     const sharesChanged = input.sharedWithUserIds !== undefined || input.sharedEditorIds !== undefined;
     const ownerChanged = input.ownerMemberId !== undefined && input.ownerMemberId !== current.ownerMemberId;
-    if ((sharingChanged || sharesChanged || ownerChanged) && !canControlRecord(actorId, current.createdByUserId)) {
-      throw new AppError(403, 'Forbidden', 'Only the person who created this record can change sharing or delete it');
+    if ((sharingChanged || sharesChanged || ownerChanged) && !canManageDocumentAccess(actorId, current.createdByUserId)) {
+      throw new AppError(403, 'Forbidden', 'Only the person who created this record can change who can see it');
     }
-    if (!canEditRecord({ actorId, createdByUserId: current.createdByUserId, grantedEdit: scope.assetEditors.has(current.id) })) {
-      throw new AppError(403, 'Forbidden', 'You can only edit records you own');
+    if (!canEditDocument(recordAccess(scope, actorId, current))) {
+      throw new AppError(403, 'Forbidden', 'You can update records you created or that were shared with you');
     }
     if (input.ownerMemberId !== undefined) {
       await this.assertMember(familyId, input.ownerMemberId);
@@ -138,7 +145,7 @@ export class AssetService {
   async remove(familyId: string, assetId: string, actorId: string): Promise<void> {
     const scope = await this.scope(familyId, actorId);
     const asset = await this.requireAsset(familyId, assetId);
-    this.assertCanControl(scope, actorId, asset.createdByUserId);
+    this.assertCanDelete(actorId, asset.createdByUserId);
     await this.assets.archive(asset.id);
     await recordActivity({
       familyId,
@@ -155,7 +162,7 @@ export class AssetService {
   async restore(familyId: string, assetId: string, actorId: string): Promise<AssetResponse> {
     const scope = await this.scope(familyId, actorId);
     const asset = await this.assets.findAny(familyId, assetId);
-    if (asset) this.assertCanControl(scope, actorId, asset.createdByUserId);
+    if (asset) this.assertCanDelete(actorId, asset.createdByUserId);
     if (!asset?.isDeleted) throw new AppError(404, 'Not Found', 'Archived asset not found');
     const [saved] = await this.present([await this.assets.unarchive(asset.id)]);
     await recordActivity({
@@ -174,7 +181,7 @@ export class AssetService {
   async purge(familyId: string, assetId: string, actorId: string): Promise<void> {
     const scope = await this.scope(familyId, actorId);
     const asset = await this.assets.findAny(familyId, assetId);
-    if (asset) this.assertCanControl(scope, actorId, asset.createdByUserId);
+    if (asset) this.assertCanDelete(actorId, asset.createdByUserId);
     if (!asset) throw new AppError(404, 'Not Found', 'Asset not found');
     if (!asset.isDeleted) throw new AppError(400, 'Bad Request', 'Archive the record before deleting it');
     const storedFiles = await documentRepository.storageUrlsForAsset(asset.id);
@@ -206,8 +213,7 @@ export class AssetService {
   }
 
   async addNominee(familyId: string, assetId: string, actorId: string, input: NomineeWrite): Promise<NomineeResponse> {
-    await this.families.authorizeVault(familyId, actorId);
-    await this.requireAsset(familyId, assetId);
+    await this.assertEditable(familyId, assetId, actorId);
     await this.assertMember(familyId, input.nomineeMemberId);
     await this.assertShareLimit(assetId, input.percentageShare);
     try {
@@ -237,8 +243,7 @@ export class AssetService {
   }
 
   async updateNominee(familyId: string, assetId: string, nomineeId: string, actorId: string, input: NomineeWrite): Promise<NomineeResponse> {
-    await this.families.authorizeVault(familyId, actorId);
-    await this.requireAsset(familyId, assetId);
+    await this.assertEditable(familyId, assetId, actorId);
     const nominee = await this.requireNominee(assetId, nomineeId);
     if (input.nomineeMemberId !== undefined) {
       await this.assertMember(familyId, input.nomineeMemberId);
@@ -270,8 +275,7 @@ export class AssetService {
   }
 
   async removeNominee(familyId: string, assetId: string, nomineeId: string, actorId: string): Promise<void> {
-    await this.families.authorizeVault(familyId, actorId);
-    await this.requireAsset(familyId, assetId);
+    await this.assertEditable(familyId, assetId, actorId);
     const nominee = await this.requireNominee(assetId, nomineeId);
     await this.assets.deleteNominee(nominee.id);
     await recordActivity({
@@ -308,9 +312,19 @@ export class AssetService {
     return nominee;
   }
 
-  private assertCanControl(_scope: VaultScope, actorId: string, createdByUserId: string | null): void {
-    if (canControlRecord(actorId, createdByUserId)) return;
-    throw new AppError(403, 'Forbidden', 'Only the person who created this record can change sharing or delete it');
+  private assertCanDelete(actorId: string, createdByUserId: string | null): void {
+    if (canDeleteDocument(actorId, createdByUserId)) return;
+    throw new AppError(403, 'Forbidden', 'Only the person who created this record can delete it');
+  }
+
+  private async assertEditable(familyId: string, assetId: string, actorId: string): Promise<FinancialAsset> {
+    const scope = await this.scope(familyId, actorId);
+    const asset = await this.requireAsset(familyId, assetId);
+    if (!canViewDocument(recordAccess(scope, actorId, asset))) throw new AppError(404, 'Not Found', 'Asset not found');
+    if (!canEditDocument(recordAccess(scope, actorId, asset))) {
+      throw new AppError(403, 'Forbidden', 'You can update records you created or that were shared with you');
+    }
+    return asset;
   }
 
   private async scope(familyId: string, actorId: string): Promise<VaultScope> {
@@ -368,14 +382,18 @@ async function removeStoredFiles(storageUrls: string[]): Promise<void> {
 }
 
 function canReadAsset(scope: VaultScope, actorId: string, asset: FinancialAsset): boolean {
-  return canViewRecord({
+  return canViewDocument(recordAccess(scope, actorId, asset));
+}
+
+function recordAccess(scope: VaultScope, actorId: string, asset: FinancialAsset) {
+  return {
     actorId,
     createdByUserId: asset.createdByUserId,
     visibility: asset.visibility,
     sharedWithActor: scope.assetShares.has(asset.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
-  });
+  };
 }
 
 function toAsset(asset: FinancialAsset, createdByName: string | null = null, sharedWith: { userId: string; canEdit: boolean }[] = []): AssetResponse {

@@ -5,6 +5,7 @@ import { assertPhoto, readPhoto, writePhoto, type StoredPhoto } from '../familie
 import type { UserRepository } from '../auth/user.repository.js';
 import type { FamilyRepository } from '../families/family.repository.js';
 import type { FamilyService } from '../families/family.service.js';
+import { canManageFamilyTree, canRemoveMembers } from '../families/member-permissions.js';
 import { recordActivity } from '../notifications/activity.js';
 import type { CreateMemberInput, FamilyMemberResponse, UpdateMemberInput } from './members.types.js';
 import type { MemberRepository, UpdateMemberData } from './member.repository.js';
@@ -75,7 +76,14 @@ export class MemberService {
 
   async update(familyId: string, memberId: string, actorId: string, input: UpdateMemberInput): Promise<FamilyMemberResponse> {
     const member = await this.requireMember(familyId, memberId);
-    await this.families.authorizeManager(member.familyId, actorId);
+    const standing = await this.families.membershipStanding(member.familyId, actorId);
+    const ownProfile = member.userId === actorId;
+    if (!ownProfile && !canManageFamilyTree(standing)) {
+      throw new AppError(403, 'Forbidden', 'You can update your own profile');
+    }
+    if (!canManageFamilyTree(standing) && changesHouseholdRole(input)) {
+      throw new AppError(403, 'Forbidden', 'Owner or admin access is required');
+    }
     if (input.userId !== undefined) {
       await this.assertLinkedUser(member.familyId, input.userId);
     }
@@ -124,9 +132,12 @@ export class MemberService {
   }
 
   async savePhoto(familyId: string, memberId: string, actorId: string, file: { buffer: Buffer; mimetype: string; size: number }): Promise<FamilyMemberResponse> {
-    await this.families.authorizeManager(familyId, actorId);
     assertPhoto(file);
     const member = await this.requireMember(familyId, memberId);
+    const standing = await this.families.membershipStanding(familyId, actorId);
+    if (member.userId !== actorId && !canManageFamilyTree(standing)) {
+      throw new AppError(403, 'Forbidden', 'You can update your own profile');
+    }
     const photoUrl = await writePhoto(`members/${familyId}/${member.id}`, file.mimetype, file.buffer);
     const saved = toMember(await this.members.update(member.id, { photoUrl }));
     await recordActivity({
@@ -185,12 +196,18 @@ export class MemberService {
 
   async remove(familyId: string, memberId: string, actorId: string): Promise<void> {
     const member = await this.requireMember(familyId, memberId);
-    await this.families.authorizeManager(member.familyId, actorId);
+    const actor = await this.families.membershipStanding(member.familyId, actorId);
+    const membership = member.userId ? await this.familyRecords.findMembership(member.familyId, member.userId) : null;
+    const target = { role: membership?.role ?? 'MEMBER', accessLevel: member.accessLevel };
+    if (!canRemoveMembers(actor, target)) {
+      throw new AppError(403, 'Forbidden', target.role === 'OWNER' ? 'Nobody can remove the household owner' : 'Full Access can remove standard members only');
+    }
     const ownedAssets = await this.members.countOwnedAssets(member.id);
     if (ownedAssets > 0) {
       throw new AppError(400, 'Bad Request', 'Member still owns assets');
     }
     if (member.userId) {
+      await this.familyRecords.revokeCreatorSharing(member.familyId, member.userId);
       const membership = await this.familyRecords.findMembership(member.familyId, member.userId);
       if (membership && membership.role !== 'OWNER') await this.familyRecords.deleteMembership(membership.id);
     }
@@ -292,6 +309,16 @@ function toMember(member: FamilyMember): FamilyMemberResponse {
     createdAt: member.createdAt.toISOString(),
     updatedAt: member.updatedAt.toISOString(),
   };
+}
+
+function changesHouseholdRole(input: UpdateMemberInput): boolean {
+  return input.userId !== undefined
+    || input.relationship !== undefined
+    || input.accessLevel !== undefined
+    || input.isGuardian !== undefined
+    || input.isExecutor !== undefined
+    || input.isPrimaryFinancialManager !== undefined
+    || input.isVerified !== undefined;
 }
 
 function mobileValue(value: string | null | undefined): string | null {

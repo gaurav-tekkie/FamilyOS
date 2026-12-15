@@ -120,6 +120,56 @@ export class FamilyRepository {
     });
   }
 
+  /** Personal records stay with their creator. The household loses shared and legacy access. */
+  async revokeCreatorSharing(familyId: string, userId: string): Promise<void> {
+    const documents = await this.db.document.findMany({
+      where: { familyId, OR: [{ createdByUserId: userId }, { createdByUserId: null, uploadedById: userId }] },
+      select: { id: true },
+    });
+    const documentIds = documents.map((document) => document.id);
+    if (documentIds.length > 0) {
+      await this.db.document.updateMany({
+        where: { id: { in: documentIds } },
+        data: { visibility: 'PRIVATE', isSharedWithFamily: false },
+      });
+      await this.db.documentShare.deleteMany({ where: { documentId: { in: documentIds } } });
+    }
+    await this.db.documentShare.deleteMany({ where: { sharedWithUserId: userId, document: { familyId } } });
+    const assets = await this.db.financialAsset.findMany({
+      where: { familyId, createdByUserId: userId },
+      select: { id: true },
+    });
+    const assetIds = assets.map((asset) => asset.id);
+    if (assetIds.length > 0) {
+      await this.db.financialAsset.updateMany({
+        where: { id: { in: assetIds } },
+        data: { visibility: 'PRIVATE', familyAccessible: false, updatedAt: new Date() },
+      });
+      await this.db.assetShare.deleteMany({ where: { assetId: { in: assetIds } } });
+      await this.db.document.updateMany({
+        where: { assetId: { in: assetIds } },
+        data: { visibility: 'PRIVATE', isSharedWithFamily: false },
+      });
+    }
+    await this.db.assetShare.deleteMany({ where: { sharedWithUserId: userId, asset: { familyId } } });
+    await this.db.confidentialInstruction.updateMany({
+      where: { familyId, createdByUserId: userId, isDeleted: false },
+      data: { isReleased: false, releasedAt: null, updatedAt: new Date() },
+    });
+  }
+
+  /** Previous household owners stay Full Access: ADMIN membership and access level 4. */
+  async makeFullAccess(familyId: string, userId: string): Promise<void> {
+    const membership = await this.findMembership(familyId, userId);
+    if (membership?.role === 'OWNER') {
+      await this.updateMembershipRole(membership.id, 'ADMIN');
+    }
+    await this.db.familyMember.updateMany({
+      where: { familyId, userId, isDeleted: false },
+      data: { accessLevel: 4, isExecutor: false, updatedAt: new Date() },
+    });
+  }
+
   deleteMembership(id: string): Promise<FamilyMembership> {
     return this.db.familyMembership.delete({ where: { id } });
   }

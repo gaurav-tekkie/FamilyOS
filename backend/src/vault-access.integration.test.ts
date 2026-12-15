@@ -132,10 +132,14 @@ describe('co-admin vault access', () => {
     assert.equal(coAdminAssets.some((asset) => asset.id === vaultItem.id), true);
     assert.equal(memberAssets.some((asset) => asset.id === vaultItem.id), false);
     assert.equal(ownerAssets.some((asset) => asset.id === vaultItem.id), false);
-    assert.equal((await call(member, '/api/v1/financial-assets', {
+    const personal = await ok<{ id: string; createdByUserId: string | null; ownerMemberId: string | null; visibility: string }>(member, '/api/v1/financial-assets', {
       method: 'POST',
-      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Should Fail' }),
-    })).status, 403);
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Member Account' }),
+    });
+    assert.equal(personal.createdByUserId, member.user.id);
+    assert.equal(personal.visibility, 'PRIVATE');
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((asset) => asset.id === personal.id), false);
+    assert.equal((await call(member, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) })).status, 403);
     const memberList = await ok<Doc[]>(member, '/api/v1/documents');
     assert.equal(memberList.some((document) => document.id === ownerDocument.id), false);
     assert.equal(memberList.some((document) => document.id === memberDocument.id), true);
@@ -170,8 +174,9 @@ describe('co-admin vault access', () => {
 
     const kept = await createDocument(owner, 'Gaurav Policy');
     await ok(owner, `/api/v1/documents/${kept.id}`, { method: 'PATCH', body: JSON.stringify({ isSharedWithFamily: true }) });
-    assert.equal((await upload(coAdmin, kept.id, 'gaurav.pdf')).status, 403);
-    assert.equal((await ok<Doc>(owner, `/api/v1/documents/${kept.id}`)).createdByUserId, owner.user.id);
+    const attached = await upload(coAdmin, kept.id, 'gaurav.pdf');
+    assert.equal(attached.status, 200);
+    assert.equal((attached.body as Doc).createdByUserId, owner.user.id);
     assert.equal((await call(coAdmin, `/api/v1/documents/${kept.id}`, { method: 'PATCH', body: JSON.stringify({ isSharedWithFamily: false }) })).status, 403);
     assert.equal((await call(coAdmin, `/api/v1/documents/${kept.id}`, { method: 'DELETE' })).status, 403);
     const stillThere = await ok<Doc[]>(owner, '/api/v1/documents');
@@ -182,11 +187,7 @@ describe('co-admin vault access', () => {
       body: JSON.stringify({ assetType: 'INSURANCE', assetName: 'Owner Policy', familyAccessible: true }),
     });
     assert.equal(ownerAsset.createdByUserId, owner.user.id);
-    assert.equal((await call(coAdmin, '/api/v1/documents', {
-      method: 'POST',
-      body: JSON.stringify({ fileName: 'Owner Policy Copy', documentType: 'INSURANCE', assetId: ownerAsset.id, isSharedWithFamily: false }),
-    })).status, 403);
-    const filedOnAsset = await ok<Doc>(owner, '/api/v1/documents', {
+    const filedOnAsset = await ok<Doc>(coAdmin, '/api/v1/documents', {
       method: 'POST',
       body: JSON.stringify({ fileName: 'Owner Policy Copy', documentType: 'INSURANCE', assetId: ownerAsset.id, isSharedWithFamily: false }),
     });
@@ -266,11 +267,21 @@ describe('co-admin vault access', () => {
     assert.equal(shared.visibility, 'SHARED');
     assert.equal((await ok<Doc>(owner, `/api/v1/documents/${medical.id}`)).fileName, 'Medical Report');
     assert.equal((await call(sibling, `/api/v1/documents/${medical.id}`)).status, 404);
+    const updatedByGaurav = await ok<Doc>(owner, `/api/v1/documents/${medical.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ fileName: 'Medical Report Copy' }),
+    });
+    assert.equal(updatedByGaurav.fileName, 'Medical Report Copy');
+    assert.equal(updatedByGaurav.createdByUserId, parul.user.id);
     assert.equal((await call(owner, `/api/v1/documents/${medical.id}`, { method: 'DELETE' })).status, 403);
+    assert.equal((await call(owner, `/api/v1/documents/${medical.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility: 'PRIVATE' }),
+    })).status, 403);
     assert.equal((await ok<{ citations: { title: string }[] }>(owner, '/api/v1/ai/ask', {
       method: 'POST',
       body: JSON.stringify({ query: 'Medical Report' }),
-    })).citations.some((citation) => citation.title === 'Medical Report'), true);
+    })).citations.some((citation) => citation.title === 'Medical Report Copy'), true);
 
     await ok(parul, `/api/v1/documents/${medical.id}`, {
       method: 'PATCH',
@@ -286,7 +297,68 @@ describe('co-admin vault access', () => {
     assert.equal(home.visibility, 'HOUSEHOLD');
     assert.equal((await ok<{ id: string }[]>(parul, '/api/v1/financial-assets')).some((asset) => asset.id === home.id), true);
     assert.equal((await ok<{ id: string }[]>(sibling, '/api/v1/financial-assets')).some((asset) => asset.id === home.id), true);
+    const maintained = await ok<{ id: string; assetName: string; createdByUserId: string | null }>(parul, `/api/v1/financial-assets/${home.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ assetName: 'Home Insurance Policy' }),
+    });
+    assert.equal(maintained.assetName, 'Home Insurance Policy');
+    assert.equal(maintained.createdByUserId, owner.user.id);
+    const policyFile = await ok<Doc>(parul, '/api/v1/documents', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: 'Home Insurance Policy', documentType: 'INSURANCE', assetId: home.id }),
+    });
+    assert.equal(policyFile.createdByUserId, owner.user.id);
+    assert.equal((await upload(parul, policyFile.id, 'policy.pdf')).status, 200);
+    assert.equal((await ok<Doc>(owner, `/api/v1/documents/${policyFile.id}`)).createdByUserId, owner.user.id);
+    assert.equal((await call(parul, `/api/v1/documents/${policyFile.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility: 'PRIVATE' }),
+    })).status, 403);
     assert.equal((await call(parul, `/api/v1/financial-assets/${home.id}`, { method: 'DELETE' })).status, 403);
+  });
+
+  it('lets a standard member create, share, and reclaim a private record', async () => {
+    const owner = await register('Vault Owner');
+    const memberPhone = nextPhone();
+    const memberProfile = await addMember(owner, 'Vault Member', memberPhone, 'CHILD');
+    const member = await register('Vault Member', memberPhone);
+    const medical = await ok<{ id: string; createdByUserId: string | null; ownerMemberId: string | null; visibility: string }>(member, '/api/v1/documents', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: 'Medical Report', documentType: 'MEDICAL', isSharedWithFamily: false }),
+    });
+    assert.equal(medical.createdByUserId, member.user.id);
+    assert.equal(medical.ownerMemberId, memberProfile.id);
+    assert.equal(medical.visibility, 'PRIVATE');
+    assert.equal((await upload(member, medical.id, 'medical.pdf')).status, 200);
+    assert.equal((await call(owner, `/api/v1/documents/${medical.id}`)).status, 404);
+
+    const shared = await ok<{ createdByUserId: string | null; visibility: string }>(member, `/api/v1/documents/${medical.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility: 'SHARED', sharedWithUserIds: [owner.user.id] }),
+    });
+    assert.equal(shared.visibility, 'SHARED');
+    assert.equal(shared.createdByUserId, member.user.id);
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/documents')).some((document) => document.id === medical.id), true);
+
+    await ok(member, `/api/v1/documents/${medical.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility: 'PRIVATE' }),
+    });
+    assert.equal((await call(owner, `/api/v1/documents/${medical.id}`)).status, 404);
+    assert.equal((await ok<{ id: string }[]>(member, '/api/v1/documents')).some((document) => document.id === medical.id), true);
+
+    const legacy = await ok<{ id: string; createdByUserId: string }>(member, '/api/v1/confidential-instructions', {
+      method: 'POST',
+      body: JSON.stringify({
+        instructionTitle: 'Personal legacy note',
+        instructionCategory: 'LEGACY',
+        instructionText: 'Keep this with me.',
+        releaseTrigger: 'MANUAL',
+      }),
+    });
+    assert.equal(legacy.createdByUserId, member.user.id);
+    assert.equal((await call(member, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: owner.user.id }) })).status, 403);
+    assert.equal((await call(member, '/api/v1/family/dissolve', { method: 'POST', body: JSON.stringify({ confirmation: 'DISSOLVE' }) })).status, 403);
   });
 });
 

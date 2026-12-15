@@ -4,6 +4,7 @@ import { phoneKey } from '../../utils/phone.js';
 import { userRepository } from '../auth/user.repository.js';
 import { notificationRepository } from '../notifications/notifications.repository.js';
 import { familyRepository } from './family.repository.js';
+import { canDeleteHousehold, canLeaveHousehold, canReceiveOwnership, canTransferOwnership, isFullAccess } from './member-permissions.js';
 
 export type EligibleOwner = {
   userId: string | null;
@@ -142,7 +143,9 @@ export class FamilyLifecycleService {
   async transferOwnership(actorId: string, input: { userId?: string; memberId?: string }): Promise<{ familyId: string; ownerId: string }> {
     const membership = await this.families.findPrimaryMembership(actorId);
     if (!membership) throw new AppError(404, 'Not Found', 'Family not found');
-    if (membership.role !== 'OWNER') throw new AppError(403, 'Forbidden', 'Only the family owner can transfer ownership');
+    if (!canTransferOwnership({ role: membership.role, accessLevel: 0 })) {
+      throw new AppError(403, 'Forbidden', 'Only the family owner can transfer ownership');
+    }
     const targetUserId = await this.resolveOwner(membership.familyId, actorId, input);
     if (targetUserId === actorId) throw new AppError(400, 'Bad Request', 'Choose another family member');
     const target = await this.families.findMembership(membership.familyId, targetUserId);
@@ -150,13 +153,19 @@ export class FamilyLifecycleService {
     const members = await this.families.listActiveMembers(membership.familyId);
     const profile = members.find((member) => member.userId === targetUserId);
     if (profile && isDependent(profile)) throw new AppError(400, 'Bad Request', 'Choose an adult family member');
+    const accessLevel = members
+      .filter((member) => member.userId === targetUserId)
+      .reduce((highest, member) => Math.max(highest, member.accessLevel), 0);
+    if (!canReceiveOwnership({ role: target.role, accessLevel })) {
+      throw new AppError(400, 'Bad Request', 'Choose a Full Access member');
+    }
     const [actor, nextOwner] = await Promise.all([
       this.users.findActiveById(actorId),
       this.users.findActiveById(targetUserId),
     ]);
     if (!actor || !nextOwner) throw new AppError(404, 'Not Found', 'User not found');
     await this.families.updateMembershipRole(target.id, 'OWNER');
-    await this.families.updateMembershipRole(membership.id, 'MEMBER');
+    await this.families.makeFullAccess(membership.familyId, actorId);
     const message = `Ownership transferred from ${actor.fullName.trim()} to ${nextOwner.fullName.trim()}`;
     await this.families.recordAudit({
       familyId: membership.familyId,
@@ -182,7 +191,9 @@ export class FamilyLifecycleService {
     if (confirmation !== 'DISSOLVE') throw new AppError(400, 'Bad Request', 'Type DISSOLVE to continue');
     const membership = await this.families.findPrimaryMembership(userId);
     if (!membership) throw new AppError(404, 'Not Found', 'Family not found');
-    if (membership.role !== 'OWNER') throw new AppError(403, 'Forbidden', 'Only the family owner can dissolve the family');
+    if (!canDeleteHousehold({ role: membership.role, accessLevel: 0 })) {
+      throw new AppError(403, 'Forbidden', 'Only the family owner can dissolve the family');
+    }
     const members = await this.families.listActiveMembers(membership.familyId);
     if (members.some((member) => member.userId === userId && member.isGuardian)) {
       throw new AppError(400, 'Bad Request', 'You are a legal guardian. Remove that role before dissolving the family.');
@@ -253,12 +264,8 @@ export class FamilyLifecycleService {
     let blockedReason: string | null = null;
     if (soleGuardian) {
       blockedReason = 'Assign another guardian, transfer the dependent, or remove the dependent profile before leaving.';
-    } else if (membership.role === 'OWNER' && others && actorIsGuardian) {
-      blockedReason = 'You are a legal guardian. Transfer ownership, or remove the guardian role, before dissolving the family.';
-    } else if (membership.role === 'OWNER' && others) {
-      blockedReason = 'You are the family owner. Transfer ownership or dissolve the family before leaving.';
-    } else if (membership.role === 'OWNER') {
-      blockedReason = 'You already own this family.';
+    } else if (!canLeaveHousehold({ role: membership.role, accessLevel: 0 })) {
+      blockedReason = 'Transfer ownership before leaving the household.';
     }
 
     return {
@@ -286,13 +293,14 @@ export class FamilyLifecycleService {
   private eligibleOwners(
     actorId: string,
     members: FamilyMember[],
-    memberships: { userId: string }[],
+    memberships: { userId: string; role: FamilyRole }[],
     accounts: { id: string; fullName: string; mobile: string | null }[],
   ): EligibleOwner[] {
     const listed = new Set<string>();
     const owners: EligibleOwner[] = [];
     for (const member of members) {
       if (member.relationship === 'SELF' || member.userId === actorId || isDependent(member)) continue;
+      if (!isFullAccess({ role: 'MEMBER', accessLevel: member.accessLevel })) continue;
       const account = this.accountFor(member, accounts);
       if (account?.id === actorId) continue;
       owners.push({
@@ -309,6 +317,7 @@ export class FamilyLifecycleService {
       if (row.userId === actorId || listed.has(row.userId)) continue;
       const profile = members.find((member) => member.userId === row.userId);
       if (profile && isDependent(profile)) continue;
+      if (!isFullAccess({ role: row.role, accessLevel: profile?.accessLevel ?? 0 })) continue;
       const account = accounts.find((item) => item.id === row.userId);
       owners.push({
         memberId: profile?.id ?? null,

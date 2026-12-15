@@ -23,7 +23,7 @@ const RELATIONSHIP_ORDER = [
 ] as const;
 
 export const ACCESS_OPTIONS = [
-  { value: 'Full Access / Co-Admin', detail: 'Can manage vault, view all records & family members' },
+  { value: 'Full Access / Co-Admin', detail: 'Can invite members and organize the household. Private records stay with their owners' },
   { value: 'Emergency Access Only', detail: 'Unlocks in contingency / protocol activation' },
   { value: 'Protected Minor', detail: 'Read-only access for assigned educational & health records' },
   { value: 'Designated Trustee', detail: 'External steward / protocol verification privileges' },

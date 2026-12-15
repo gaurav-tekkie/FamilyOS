@@ -24,14 +24,14 @@ export class InvitationService {
 
   async list(actorId: string): Promise<InvitationResponse[]> {
     const familyId = await this.currentFamilyId(actorId);
-    await this.families.authorizeVault(familyId, actorId);
+    await this.families.authorizeManager(familyId, actorId);
     const rows = await this.invitations.listActive(familyId);
     return rows.map(toInvitation);
   }
 
   async create(actorId: string, role: FamilyRole = 'MEMBER'): Promise<InvitationResponse> {
     const familyId = await this.currentFamilyId(actorId);
-    const membership = await this.families.authorizeVault(familyId, actorId);
+    const membership = await this.families.authorizeManager(familyId, actorId);
     if (role === 'OWNER' && membership.role !== 'OWNER') {
       throw new AppError(403, 'Forbidden', 'Only the family owner can invite another owner');
     }
@@ -41,7 +41,7 @@ export class InvitationService {
 
   async revoke(actorId: string, invitationId: string): Promise<void> {
     const familyId = await this.currentFamilyId(actorId);
-    await this.families.authorizeVault(familyId, actorId);
+    await this.families.authorizeManager(familyId, actorId);
     const invite = await this.invitations.findForFamily(familyId, invitationId);
     if (!invite) throw new AppError(404, 'Not Found', 'Invitation not found');
     await this.invitations.remove(invite.id);

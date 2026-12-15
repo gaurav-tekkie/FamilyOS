@@ -275,6 +275,9 @@ model FamilyMembership {
   @@unique([familyId, userId])
   @@index([familyId], map: "idx_family_memberships_family_id")
   @@index([userId], map: "idx_family_memberships_user_id")
+  // One Owner per household is uq_family_memberships_one_owner, a partial unique index.
+  // schema.prisma cannot declare WHERE role = 'OWNER'. It is created in
+  // prisma/sql/owner-enforcement/migration.sql.
   @@map("family_memberships")
 }
 
@@ -320,7 +323,7 @@ model FinancialAsset {
   id                     String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   familyId               String       @map("family_id") @db.Uuid
   ownerMemberId          String?      @map("owner_member_id") @db.Uuid
-  createdByUserId        String?      @map("created_by_user_id") @db.Uuid
+  createdByUserId        String       @map("created_by_user_id") @db.Uuid
   assetType              AssetType    @map("asset_type")
   assetName              String       @map("asset_name") @db.VarChar(255)
   institutionName        String?      @map("institution_name") @db.VarChar(255)
@@ -341,13 +344,14 @@ model FinancialAsset {
 
   family        Family         @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   owner         FamilyMember?  @relation(fields: [ownerMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  createdByUser User?          @relation("AssetCreator", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdByUser User           @relation("AssetCreator", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   nominees  AssetNominee[]
   documents Document[]
   shares    AssetShare[]
 
   @@index([familyId], map: "idx_financial_assets_family_id")
   @@index([ownerMemberId], map: "idx_financial_assets_owner_member_id")
+  @@index([familyId, createdByUserId], map: "idx_financial_assets_family_creator")
   @@map("financial_assets")
 }
 
@@ -393,7 +397,7 @@ model Document {
   familyId             String            @map("family_id") @db.Uuid
   assetId              String?           @map("asset_id") @db.Uuid
   ownerMemberId        String?           @map("owner_member_id") @db.Uuid
-  createdByUserId      String?           @map("created_by_user_id") @db.Uuid
+  createdByUserId      String            @map("created_by_user_id") @db.Uuid
   uploadedById         String?           @map("uploaded_by") @db.Uuid
   documentType         DocumentCategory? @map("document_type")
   fileName             String            @map("file_name") @db.VarChar(500)
@@ -412,12 +416,13 @@ model Document {
   family     Family          @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   asset      FinancialAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   owner         FamilyMember?   @relation(fields: [ownerMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  createdByUser User?           @relation("DocumentCreator", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  createdByUser User            @relation("DocumentCreator", fields: [createdByUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   uploadedBy    User?           @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
   shares        DocumentShare[]
 
   @@index([familyId], map: "idx_documents_family_id")
   @@index([assetId], map: "idx_documents_asset_id")
+  @@index([familyId, createdByUserId], map: "idx_documents_family_creator")
   @@map("documents")
 }
 

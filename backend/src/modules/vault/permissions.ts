@@ -3,39 +3,61 @@ import type { FamilyRole, RecordVisibility } from '@prisma/client';
 /** Family member access level for Co-Admin / Full Access. Stored as a number on the profile. */
 export const FULL_ACCESS = 4;
 
-export type ShareGrant = { userId: string; canEdit: boolean };
-
-/** Creating vault records stays with the owner, an admin, or a member granted Full Access. */
-export function canManageVault(actor: { role: FamilyRole; accessLevel: number }): boolean {
-  return actor.accessLevel === FULL_ACCESS || actor.role === 'OWNER' || actor.role === 'ADMIN';
-}
-
-/** The creator controls visibility, sharing, and deletion. A household role does not. */
-export function canControlRecord(actorId: string, createdByUserId: string | null | undefined): boolean {
-  return Boolean(createdByUserId && createdByUserId === actorId);
-}
-
-export function canViewRecord(input: {
+export type VaultRecordAccess = {
   actorId: string;
   createdByUserId: string | null | undefined;
   visibility: RecordVisibility;
   sharedWithActor: boolean;
   legacyReleased: boolean;
   actorIsExecutor: boolean;
-}): boolean {
-  if (input.createdByUserId && input.createdByUserId === input.actorId) return true;
+};
+
+/** Any active household member can create a record they will own. */
+export function canCreateOwnDocument(isActiveHouseholdMember: boolean): boolean {
+  return isActiveHouseholdMember;
+}
+
+/** Household-wide vault organization. This does not grant visibility or personal creation. */
+export function canManageHouseholdVault(actor: { role: FamilyRole; accessLevel: number }): boolean {
+  return actor.accessLevel === FULL_ACCESS || actor.role === 'OWNER' || actor.role === 'ADMIN';
+}
+
+/** @deprecated Use canManageHouseholdVault. Kept so existing call sites stay stable. */
+export function canManageVault(actor: { role: FamilyRole; accessLevel: number }): boolean {
+  return canManageHouseholdVault(actor);
+}
+
+function isOwner(actorId: string, createdByUserId: string | null | undefined): boolean {
+  return Boolean(createdByUserId && createdByUserId === actorId);
+}
+
+/** The owner chose to share this record, either with named people or with the whole household. */
+function sharedWithActor(input: VaultRecordAccess): boolean {
   if (input.visibility === 'HOUSEHOLD') return true;
-  if (input.visibility === 'SHARED') return input.sharedWithActor;
+  return input.visibility === 'SHARED' && input.sharedWithActor;
+}
+
+/** Vault list, details, download, search, Ask AI, and the emergency brief. */
+export function canViewDocument(input: VaultRecordAccess): boolean {
+  if (isOwner(input.actorId, input.createdByUserId)) return true;
+  if (sharedWithActor(input)) return true;
   if (input.visibility === 'LEGACY') return input.legacyReleased && input.actorIsExecutor;
   return false;
 }
 
-export function canEditRecord(input: {
-  actorId: string;
-  createdByUserId: string | null | undefined;
-  grantedEdit: boolean;
-}): boolean {
-  return canControlRecord(input.actorId, input.createdByUserId) || input.grantedEdit;
+/** Upload, replace a file, and update details. Does not include visibility or deletion. */
+export function canEditDocument(input: VaultRecordAccess): boolean {
+  return isOwner(input.actorId, input.createdByUserId) || sharedWithActor(input);
+}
+
+/** Share, unshare, and every other visibility change. */
+export function canManageDocumentAccess(actorId: string, createdByUserId: string | null | undefined): boolean {
+  return isOwner(actorId, createdByUserId);
+}
+
+/** Delete, archive, restore, and purge. */
+export function canDeleteDocument(actorId: string, createdByUserId: string | null | undefined): boolean {
+  return isOwner(actorId, createdByUserId);
 }
 
 /** A household-wide share is the only visibility the older boolean represented. */

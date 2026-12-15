@@ -4,6 +4,7 @@ import { AppError } from '../../utils/app-error.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import { recordActivity } from '../notifications/activity.js';
+import { canCreateOwnDocument, canDeleteDocument, canEditDocument } from '../vault/permissions.js';
 import type { AuditResponse, ConfidentialResponse, ConfidentialWrite, InstructionResponse, InstructionWrite } from './instructions.types.js';
 import type { InstructionRepository } from './instructions.repository.js';
 
@@ -20,7 +21,10 @@ export class InstructionService {
   }
 
   async create(familyId: string, actorId: string, input: InstructionWrite): Promise<InstructionResponse> {
-    await this.families.authorizeMember(familyId, actorId);
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    if (!canCreateOwnDocument(Boolean(membership))) {
+      throw new AppError(403, 'Forbidden', 'Join the household before adding a record');
+    }
     if (!input.category || !input.title || !input.instructionText) {
       throw new AppError(400, 'Bad Request', 'Category, title, and instruction text are required');
     }
@@ -53,7 +57,7 @@ export class InstructionService {
 
   async update(familyId: string, instructionId: string, actorId: string, input: InstructionWrite): Promise<InstructionResponse> {
     const current = await this.requireInstruction(familyId, instructionId);
-    await this.assertEditor(familyId, actorId, current.createdById);
+    await this.assertInstructionEdit(familyId, actorId, current.createdById);
     const saved = toInstruction(await this.instructions.update(current.id, {
       category: input.category,
       title: input.title?.trim(),
@@ -76,7 +80,7 @@ export class InstructionService {
 
   async remove(familyId: string, instructionId: string, actorId: string): Promise<void> {
     const current = await this.requireInstruction(familyId, instructionId);
-    await this.assertEditor(familyId, actorId, current.createdById);
+    await this.assertInstructionDelete(familyId, actorId, current.createdById);
     await this.instructions.update(current.id, { isDeleted: true, updatedAt: new Date() });
     await recordActivity({
       familyId,
@@ -95,7 +99,10 @@ export class InstructionService {
   }
 
   async createConfidential(familyId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
-    await this.families.authorizeMember(familyId, actorId);
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    if (!canCreateOwnDocument(Boolean(membership))) {
+      throw new AppError(403, 'Forbidden', 'Join the household before adding a record');
+    }
     if (!input.instructionTitle || !input.instructionCategory || !input.instructionText || !input.releaseTrigger) {
       throw new AppError(400, 'Bad Request', 'Title, category, text, and release trigger are required');
     }
@@ -148,7 +155,7 @@ export class InstructionService {
 
   async updateConfidential(familyId: string, instructionId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
     const current = await this.requireConfidential(familyId, instructionId);
-    await this.assertEditor(familyId, actorId, current.createdByUserId);
+    await this.assertInstructionEdit(familyId, actorId, current.createdByUserId);
     if (input.recipientMemberId !== undefined) await this.assertRecipient(familyId, input.recipientMemberId);
     const instruction = await this.instructions.updateConfidential(current.id, {
       instructionTitle: input.instructionTitle?.trim(),
@@ -183,7 +190,7 @@ export class InstructionService {
 
   async removeConfidential(familyId: string, instructionId: string, actorId: string): Promise<void> {
     const current = await this.requireConfidential(familyId, instructionId);
-    await this.assertEditor(familyId, actorId, current.createdByUserId);
+    await this.assertInstructionDelete(familyId, actorId, current.createdByUserId);
     await this.instructions.updateConfidential(current.id, { isDeleted: true, updatedAt: new Date() });
     await this.instructions.addAudit({
       instructionId: current.id,
@@ -238,10 +245,23 @@ export class InstructionService {
     return instruction;
   }
 
-  private async assertEditor(familyId: string, actorId: string, createdBy: string): Promise<void> {
-    const membership = await this.families.authorizeMember(familyId, actorId);
-    if (createdBy === actorId || membership.role === 'OWNER' || membership.role === 'ADMIN') return;
-    throw new AppError(403, 'Forbidden', 'Owner, admin, or the author is required');
+  private async assertInstructionEdit(familyId: string, actorId: string, createdBy: string): Promise<void> {
+    await this.families.authorizeMember(familyId, actorId);
+    if (canEditDocument({
+      actorId,
+      createdByUserId: createdBy,
+      visibility: 'PRIVATE',
+      sharedWithActor: false,
+      legacyReleased: false,
+      actorIsExecutor: false,
+    })) return;
+    throw new AppError(403, 'Forbidden', 'You can update records you created or that were shared with you');
+  }
+
+  private async assertInstructionDelete(familyId: string, actorId: string, createdBy: string): Promise<void> {
+    await this.families.authorizeMember(familyId, actorId);
+    if (canDeleteDocument(actorId, createdBy)) return;
+    throw new AppError(403, 'Forbidden', 'Only the person who created this record can delete it');
   }
 
   private async assertRecipient(familyId: string, memberId: string | null | undefined): Promise<void> {

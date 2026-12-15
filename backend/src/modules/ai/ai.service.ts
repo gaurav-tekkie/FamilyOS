@@ -1,6 +1,6 @@
 import type { DashboardService } from '../dashboard/dashboard.service.js';
 import type { VaultScope } from '../families/family.service.js';
-import { canViewRecord } from '../vault/permissions.js';
+import { canViewDocument } from '../vault/permissions.js';
 import type { FamilyService } from '../families/family.service.js';
 import { buildEmergencyBrief } from './emergency-brief.js';
 import type { AiRepository } from './ai.repository.js';
@@ -52,7 +52,7 @@ export class AiService {
 }
 
 function visibleSnapshot(snapshot: FamilySnapshot, scope: VaultScope, actorId: string): FamilySnapshot {
-  const assets = snapshot.assets.filter((asset) => canViewRecord({
+  const assets = snapshot.assets.filter((asset) => canViewDocument({
     actorId,
     createdByUserId: asset.createdByUserId,
     visibility: asset.visibility,
@@ -66,7 +66,7 @@ function visibleSnapshot(snapshot: FamilySnapshot, scope: VaultScope, actorId: s
     assets,
     documents: snapshot.documents.filter((document) => (
       Boolean(document.assetId && visibleAssetIds.has(document.assetId))
-      || canViewRecord({
+      || canViewDocument({
         actorId,
         createdByUserId: document.createdByUserId ?? document.uploadedById,
         visibility: document.visibility,

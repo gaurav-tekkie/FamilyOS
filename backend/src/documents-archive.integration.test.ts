@@ -88,13 +88,14 @@ describe('member document archive', () => {
     assert.equal((await ok<Doc[]>(member, '/api/v1/documents')).some((document) => document.id === memberDocument.id), true);
 
     const uploadedByMember = await createDocument(owner, 'Uploaded Before Handoff', true);
+    await ok(owner, `/api/v1/families/members/${memberProfile.id}`, { method: 'PATCH', body: JSON.stringify({ accessLevel: 4 }) });
     await ok(owner, '/api/v1/family/transfer-ownership', { method: 'POST', body: JSON.stringify({ userId: member.user.id }) });
     assert.equal((await call(owner, `/api/v1/documents/${uploadedByMember.id}`, { method: 'DELETE' })).status, 204);
     const kept = await ok<Doc[]>(member, '/api/v1/documents?includeDeleted=true');
     const handed = kept.find((document) => document.id === uploadedByMember.id);
     assert.equal(handed?.uploadedById, owner.user.id);
     assert.equal(handed?.isDeleted, true);
-    assert.equal(handed?.ownerMemberId, null);
+    assert.equal(handed?.ownerMemberId, ownerProfile.id);
   });
 });
 

@@ -1,0 +1,56 @@
+import type { FamilyRole } from '@prisma/client';
+import { FULL_ACCESS } from '../vault/permissions.js';
+
+/** Household administration. Document visibility stays in the vault helpers. */
+export type MembershipActor = {
+  role: FamilyRole;
+  accessLevel: number;
+};
+
+/** Full Access is access level 4. An ADMIN membership is Full Access as well. */
+export function isFullAccess(actor: MembershipActor): boolean {
+  return actor.role !== 'OWNER' && (actor.accessLevel === FULL_ACCESS || actor.role === 'ADMIN');
+}
+
+export function isStandardMember(actor: MembershipActor): boolean {
+  return actor.role !== 'OWNER' && !isFullAccess(actor);
+}
+
+export function canManageHousehold(actor: MembershipActor): boolean {
+  return actor.role === 'OWNER' || isFullAccess(actor);
+}
+
+export function canInviteMembers(actor: MembershipActor): boolean {
+  return canManageHousehold(actor);
+}
+
+export function canManageFamilyTree(actor: MembershipActor): boolean {
+  return canManageHousehold(actor);
+}
+
+export function canTransferOwnership(actor: MembershipActor): boolean {
+  return actor.role === 'OWNER';
+}
+
+export function canDeleteHousehold(actor: MembershipActor): boolean {
+  return actor.role === 'OWNER';
+}
+
+export function canLeaveHousehold(actor: MembershipActor): boolean {
+  return actor.role !== 'OWNER';
+}
+
+/** The person receiving ownership is already a Full Access adult with an account. */
+export function canReceiveOwnership(actor: MembershipActor): boolean {
+  return isFullAccess(actor);
+}
+
+/**
+ * The Owner can remove anyone except the Owner.
+ * Full Access can remove a Standard Member only.
+ */
+export function canRemoveMembers(actor: MembershipActor, target: MembershipActor): boolean {
+  if (target.role === 'OWNER') return false;
+  if (actor.role === 'OWNER') return true;
+  return isFullAccess(actor) && isStandardMember(target);
+}
