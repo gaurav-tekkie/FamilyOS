@@ -48,7 +48,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Family OS uses your photos so you can add a picture for a family member."
+          "photosPermission": "Family OS uses your photos so you can add a picture for a family member.",
+          "cameraPermission": "Family OS uses the camera so you can photograph a document."
         }
       ],
       [

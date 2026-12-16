@@ -17,6 +17,7 @@ import { assetDetail, assetMeta } from '@/lib/assets/present';
 import type { FinancialAsset } from '@/lib/assets/types';
 import { authErrorMessage } from '@/lib/auth/errors';
 import * as documentApi from '@/lib/documents/api';
+import { captureDocumentPhoto } from '@/lib/documents/capture-photo';
 import { documentDetail, documentMeta, hasFile, needsAttention } from '@/lib/documents/present';
 import type { PickedFile, VaultDocument } from '@/lib/documents/types';
 import { confirmDuplicateSave, duplicateAsset, duplicateDocument } from '@/lib/vault/duplicate';
@@ -889,7 +890,20 @@ async function fileAssetDocument(asset: FinancialAsset, draft: AssetDraft): Prom
   return { asset: await assetApi.updateAsset(asset.id, { documentAvailable: true }), document };
 }
 
+function chooseFileSource(): Promise<'file' | 'camera' | null> {
+  return new Promise((resolve) => {
+    Alert.alert('Add a file', undefined, [
+      { text: 'Choose a file', onPress: () => resolve('file') },
+      { text: 'Take a photo', onPress: () => resolve('camera') },
+      { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
+    ]);
+  });
+}
+
 async function pickFile(): Promise<PickedFile | null> {
+  const source = await chooseFileSource();
+  if (source === 'camera') return captureDocumentPhoto();
+  if (source !== 'file') return null;
   const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: false, multiple: false });
   if (result.canceled || !result.assets[0]) return null;
   const asset = result.assets[0];

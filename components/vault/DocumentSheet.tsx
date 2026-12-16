@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { captureDocumentPhoto } from '@/lib/documents/capture-photo';
 import { type DocumentCategory, type PickedFile } from '@/lib/documents/types';
 import { documentChoices } from '@/lib/vault/groups';
 
@@ -60,6 +61,18 @@ export function DocumentSheet({ visible, documentType, initial, busy, error, onC
     setFileName((current) => current.trim() || asset.name.replace(/\.[^.]+$/, ''));
   }
 
+  async function takePhoto() {
+    setLocalError(null);
+    try {
+      const photo = await captureDocumentPhoto();
+      if (!photo) return;
+      setFile(photo);
+      setFileName((current) => current.trim() || 'Photographed document');
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : 'Could not take a photo');
+    }
+  }
+
   return (
     <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <View style={styles.header}>
@@ -102,10 +115,17 @@ export function DocumentSheet({ visible, documentType, initial, busy, error, onC
               <Text style={styles.label}>Visible to the whole household</Text>
               <Switch value={shared} onValueChange={setShared} />
             </View>
-            <Pressable accessibilityRole="button" onPress={() => void pickFile()} style={styles.fileButton}>
-              <MaterialSymbol ios="paperclip" android="attach_file" size={18} color={stitchColors.secondary} />
-              <Text style={styles.fileLabel}>{file ? file.name : initial ? 'Replace the file' : 'Choose a file'}</Text>
-            </Pressable>
+            <View style={styles.fileActions}>
+              <Pressable accessibilityRole="button" onPress={() => void pickFile()} style={styles.fileButton}>
+                <MaterialSymbol ios="paperclip" android="attach_file" size={18} color={stitchColors.secondary} />
+                <Text style={styles.fileLabel}>Choose a file</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Take a photo" onPress={() => void takePhoto()} style={styles.fileButton}>
+                <MaterialSymbol ios="camera" android="photo_camera" size={18} color={stitchColors.secondary} />
+                <Text style={styles.fileLabel}>Take a photo</Text>
+              </Pressable>
+            </View>
+            {file ? <Text style={styles.chosenFile}>{file.name}</Text> : null}
             {localError || error ? <Text style={styles.error}>{localError || error}</Text> : null}
             <Pressable
               accessibilityRole="button"
@@ -201,7 +221,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  fileActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
   fileButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -209,6 +234,11 @@ const styles = StyleSheet.create({
     backgroundColor: stitchColors.surfaceContainerLowest,
     paddingHorizontal: 14,
     paddingVertical: 12,
+  },
+  chosenFile: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    color: stitchColors.onSurfaceVariant,
   },
   fileLabel: {
     flex: 1,

@@ -7,6 +7,7 @@ import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { assetTypes, type AssetType } from '@/lib/assets/types';
+import { captureDocumentPhoto } from '@/lib/documents/capture-photo';
 import type { PickedFile } from '@/lib/documents/types';
 
 const NOMINEE_TYPES = new Set<AssetType>(['BANK_ACCOUNT', 'INVESTMENT', 'INSURANCE', 'LOAN', 'PROPERTY', 'GOLD']);
@@ -79,6 +80,16 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
       mimeType: picked.mimeType,
       file: picked.file,
     });
+  }
+
+  async function takePhoto() {
+    setLocalError(null);
+    try {
+      const photo = await captureDocumentPhoto();
+      if (photo) setFile(photo);
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : 'Could not take a photo');
+    }
   }
 
   return (
@@ -177,10 +188,17 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
                 />
               </>
             ) : null}
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void pickFile()} style={styles.fileButton}>
-              <MaterialSymbol ios="paperclip" android="attach_file" size={18} color={stitchColors.secondary} />
-              <Text style={styles.fileLabel}>{file ? file.name : 'Upload a document'}</Text>
-            </Pressable>
+            <View style={styles.fileActions}>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={() => void pickFile()} style={styles.fileButton}>
+                <MaterialSymbol ios="paperclip" android="attach_file" size={18} color={stitchColors.secondary} />
+                <Text style={styles.fileLabel}>Choose a file</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Take a photo" disabled={busy} onPress={() => void takePhoto()} style={styles.fileButton}>
+                <MaterialSymbol ios="camera" android="photo_camera" size={18} color={stitchColors.secondary} />
+                <Text style={styles.fileLabel}>Take a photo</Text>
+              </Pressable>
+            </View>
+            {file ? <Text style={styles.chosenFile}>{file.name}</Text> : null}
             {localError || error ? <Text style={styles.error}>{localError || error}</Text> : null}
             <Pressable
               accessibilityRole="button"
@@ -295,7 +313,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  fileActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
   fileButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -303,6 +326,11 @@ const styles = StyleSheet.create({
     backgroundColor: stitchColors.surfaceContainerLowest,
     paddingHorizontal: 14,
     paddingVertical: 12,
+  },
+  chosenFile: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    color: stitchColors.onSurfaceVariant,
   },
   fileLabel: {
     flex: 1,
