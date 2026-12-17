@@ -40,6 +40,15 @@ export class InstructionRepository {
     });
   }
 
+  findConfidentialByIds(ids: string[]): Promise<ConfidentialInstruction[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.db.confidentialInstruction.findMany({ where: { id: { in: ids }, isDeleted: false } });
+  }
+
+  findConfidentialById(instructionId: string): Promise<ConfidentialInstruction | null> {
+    return this.db.confidentialInstruction.findFirst({ where: { id: instructionId, isDeleted: false } });
+  }
+
   findConfidential(familyId: string, instructionId: string): Promise<ConfidentialInstruction | null> {
     return this.db.confidentialInstruction.findFirst({ where: { id: instructionId, familyId, isDeleted: false } });
   }

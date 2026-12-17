@@ -71,7 +71,7 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
 
   async function pickFile() {
     setLocalError(null);
-    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: false, type: '*/*' });
+    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, type: '*/*' });
     if (result.canceled || !result.assets[0]) return;
     const picked = result.assets[0];
     setFile({

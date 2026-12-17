@@ -1,6 +1,7 @@
 import type { ConfidentialInstruction, ConfidentialInstructionAudit, FamilyInstruction, InstructionCategory } from '@prisma/client';
 import { iso } from '../../utils/http.js';
 import { AppError } from '../../utils/app-error.js';
+import { familyRepository } from '../families/index.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import { recordActivity } from '../notifications/activity.js';
@@ -92,7 +93,11 @@ export class InstructionService {
 
   async listConfidential(familyId: string, actorId: string, includeDeleted: boolean): Promise<ConfidentialResponse[]> {
     await this.families.authorizeMember(familyId, actorId);
-    return (await this.instructions.listConfidential(familyId, includeDeleted)).map((row) => toConfidential(row, canRead(row, actorId)));
+    await familyRepository.restoreOriginRecords(actorId, familyId);
+    const rows = await this.instructions.listConfidential(familyId, includeDeleted);
+    const extra = await this.instructions.findConfidentialByIds(await familyRepository.ownedRecordIds(actorId, familyId, 'confidential_instructions'));
+    const merged = [...new Map([...rows, ...extra].map((row) => [row.id, row])).values()];
+    return merged.map((row) => toConfidential(row, canRead(row, actorId)));
   }
 
   async createConfidential(familyId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
@@ -116,6 +121,7 @@ export class InstructionService {
       accessScope: input.accessScope ?? 'FAMILY',
       recipientMemberId: input.recipientMemberId ?? null,
     });
+    await familyRepository.stampOrigin('confidential_instructions', instruction.id);
     await this.instructions.addAudit({
       instructionId: instruction.id,
       performedByUserId: actorId,
@@ -137,7 +143,7 @@ export class InstructionService {
 
   async getConfidential(familyId: string, instructionId: string, actorId: string): Promise<ConfidentialResponse> {
     await this.families.authorizeMember(familyId, actorId);
-    const instruction = await this.requireConfidential(familyId, instructionId);
+    const instruction = await this.requireConfidential(familyId, instructionId, actorId);
     const readable = canRead(instruction, actorId);
     if (readable) {
       await this.instructions.addAudit({
@@ -151,7 +157,7 @@ export class InstructionService {
   }
 
   async updateConfidential(familyId: string, instructionId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
-    const current = await this.requireConfidential(familyId, instructionId);
+    const current = await this.requireConfidential(familyId, instructionId, actorId);
     await this.assertInstructionEdit(familyId, actorId, current.createdByUserId);
     if (input.recipientMemberId !== undefined) await this.assertRecipient(familyId, input.recipientMemberId);
     const instruction = await this.instructions.updateConfidential(current.id, {
@@ -186,7 +192,7 @@ export class InstructionService {
   }
 
   async removeConfidential(familyId: string, instructionId: string, actorId: string): Promise<void> {
-    const current = await this.requireConfidential(familyId, instructionId);
+    const current = await this.requireConfidential(familyId, instructionId, actorId);
     await this.assertInstructionDelete(familyId, actorId, current.createdByUserId);
     await this.instructions.updateConfidential(current.id, { isDeleted: true, updatedAt: new Date() });
     await this.instructions.addAudit({
@@ -209,7 +215,7 @@ export class InstructionService {
 
   async release(familyId: string, instructionId: string, actorId: string): Promise<ConfidentialResponse> {
     await this.families.authorizeManager(familyId, actorId);
-    const current = await this.requireConfidential(familyId, instructionId);
+    const current = await this.requireConfidential(familyId, instructionId, actorId);
     const instruction = current.isReleased
       ? current
       : await this.instructions.updateConfidential(current.id, { isReleased: true, releasedAt: new Date(), updatedAt: new Date() });
@@ -226,7 +232,7 @@ export class InstructionService {
 
   async audit(familyId: string, instructionId: string, actorId: string): Promise<AuditResponse[]> {
     await this.families.authorizeMember(familyId, actorId);
-    await this.requireConfidential(familyId, instructionId);
+    await this.requireConfidential(familyId, instructionId, actorId);
     return (await this.instructions.listAudit(instructionId)).map(toAudit);
   }
 
@@ -236,9 +242,15 @@ export class InstructionService {
     return instruction;
   }
 
-  private async requireConfidential(familyId: string, instructionId: string): Promise<ConfidentialInstruction> {
-    const instruction = await this.instructions.findConfidential(familyId, instructionId);
+  private async requireConfidential(familyId: string, instructionId: string, actorId: string): Promise<ConfidentialInstruction> {
+    const instruction = await this.instructions.findConfidential(familyId, instructionId) ?? await this.ownedNote(actorId, instructionId);
     if (!instruction) throw new AppError(404, 'Not Found', 'Instruction not found');
+    return instruction;
+  }
+
+  private async ownedNote(actorId: string, instructionId: string): Promise<ConfidentialInstruction | null> {
+    const instruction = await this.instructions.findConfidentialById(instructionId);
+    if (!instruction || instruction.createdByUserId !== actorId) return null;
     return instruction;
   }
 

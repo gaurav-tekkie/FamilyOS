@@ -3,7 +3,7 @@ import { AppError } from '../../utils/app-error.js';
 import { phoneKey } from '../../utils/phone.js';
 import { userRepository } from '../auth/user.repository.js';
 import { notificationRepository } from '../notifications/notifications.repository.js';
-import { familyRepository } from './family.repository.js';
+import { familyRepository, restoreUntilFrom, type RestorationProfile } from './family.repository.js';
 import { canDeleteHousehold, canLeaveHousehold, canReceiveOwnership, canTransferOwnership, isFullAccess } from './member-permissions.js';
 
 export type EligibleOwner = {
@@ -23,9 +23,11 @@ export type LeaveImpact = {
   canLeave: boolean;
   blockedReason: string | null;
   sharedDocumentCount: number;
+  sharedAccountCount: number;
   sharedTaskCount: number;
   sharedMemberCount: number;
   ownedDocumentCount: number;
+  restoreUntil: string;
   requiresGuardian: boolean;
   canDissolve: boolean;
   eligibleOwners: EligibleOwner[];
@@ -65,6 +67,19 @@ function ownsDocument(document: { ownerMemberId: string | null; createdByUserId?
   return !document.ownerMemberId && (document.createdByUserId === userId || document.uploadedById === userId);
 }
 
+function ownsAsset(asset: { ownerMemberId: string | null; createdByUserId: string | null }, memberIds: Set<string>, userId: string): boolean {
+  if (asset.createdByUserId === userId) return true;
+  return Boolean(asset.ownerMemberId && memberIds.has(asset.ownerMemberId));
+}
+
+/** Records this person can see and will lose. Uses visibility, the same rule as the vault. */
+function visibleToLeaver(visibility: string, id: string, shareIds: Set<string>, legacyVisible: boolean): boolean {
+  if (visibility === 'HOUSEHOLD') return true;
+  if (visibility === 'SHARED') return shareIds.has(id);
+  if (visibility === 'LEGACY') return legacyVisible;
+  return false;
+}
+
 export class FamilyLifecycleService {
   constructor(
     private readonly families = familyRepository,
@@ -102,7 +117,7 @@ export class FamilyLifecycleService {
       eventType: 'FamilyLeaveInitiated',
       message: `${name} started leaving ${context.familyName}`,
     });
-    const created = await this.spinOut(userId, context.familyId);
+    const created = await this.spinOut(userId, context.familyId, true);
     await this.families.recordAudit({
       familyId: context.familyId,
       actorUserId: userId,
@@ -206,7 +221,7 @@ export class FamilyLifecycleService {
     });
     let created = { familyId: membership.familyId, familyName: membership.family.familyName };
     for (const row of memberships) {
-      const personal = await this.spinOut(row.userId, membership.familyId);
+      const personal = await this.spinOut(row.userId, membership.familyId, false);
       await this.families.recordAudit({
         familyId: personal.familyId,
         actorUserId: row.userId,
@@ -237,18 +252,25 @@ export class FamilyLifecycleService {
     if (!membership) throw new AppError(404, 'Not Found', 'Family not found');
     const user = await this.users.findActiveById(userId);
     if (!user) throw new AppError(401, 'Unauthorized', 'Sign in again');
-    const [members, memberships, documents, assets, instructions] = await Promise.all([
+    const [members, memberships, documents, assets, instructions, documentShares, assetShares, legacyReleased] = await Promise.all([
       this.families.listActiveMembers(membership.familyId),
       this.families.listMemberships(membership.familyId),
       this.families.listDocuments(membership.familyId),
       this.families.listAssets(membership.familyId),
       this.families.listInstructions(membership.familyId),
+      this.families.actorDocumentShares(membership.familyId, userId),
+      this.families.actorAssetShares(membership.familyId, userId),
+      this.families.legacyReleased(membership.familyId),
     ]);
     const mine = members.filter((member) => member.userId === userId);
     const memberIds = new Set(mine.map((member) => member.id));
+    const documentShareIds = new Set(documentShares.map((share) => share.documentId));
+    const assetShareIds = new Set(assetShares.map((share) => share.assetId));
+    const actorIsExecutor = mine.some((member) => member.isExecutor);
+    const legacyVisible = legacyReleased && actorIsExecutor;
     const ownedDocuments = documents.filter((document) => ownsDocument(document, memberIds, userId));
-    const sharedDocuments = documents.filter((document) => document.isSharedWithFamily && !ownsDocument(document, memberIds, userId));
-    const sharedAssets = assets.filter((asset) => asset.familyAccessible && !(asset.ownerMemberId && memberIds.has(asset.ownerMemberId)));
+    const sharedDocuments = documents.filter((document) => visibleToLeaver(document.visibility, document.id, documentShareIds, legacyVisible) && !ownsDocument(document, memberIds, userId));
+    const sharedAssets = assets.filter((asset) => visibleToLeaver(asset.visibility, asset.id, assetShareIds, legacyVisible) && !ownsAsset(asset, memberIds, userId));
     const sharedTasks = instructions.filter((instruction) => instruction.createdById !== userId).length
       + sharedDocuments.filter((document) => document.expiryDate).length
       + sharedAssets.filter((asset) => asset.renewalDate || asset.maturityDate).length;
@@ -264,7 +286,7 @@ export class FamilyLifecycleService {
     if (soleGuardian) {
       blockedReason = 'Assign another guardian, transfer the dependent, or remove the dependent profile before leaving.';
     } else if (!canLeaveHousehold({ role: membership.role, accessLevel: 0 })) {
-      blockedReason = 'Transfer ownership before leaving the household.';
+      blockedReason = 'You must transfer ownership before leaving this family.';
     }
 
     return {
@@ -279,9 +301,11 @@ export class FamilyLifecycleService {
         canLeave: blockedReason === null,
         blockedReason,
         sharedDocumentCount: sharedDocuments.length,
+        sharedAccountCount: sharedAssets.length,
         sharedTaskCount: sharedTasks,
         sharedMemberCount: members.filter((member) => member.userId !== userId).length,
         ownedDocumentCount: ownedDocuments.length,
+        restoreUntil: restoreUntilFrom(new Date()).toISOString(),
         requiresGuardian: soleGuardian,
         canDissolve: membership.role === 'OWNER' && others && !actorIsGuardian,
         eligibleOwners: membership.role === 'OWNER' ? eligibleOwners : [],
@@ -362,23 +386,58 @@ export class FamilyLifecycleService {
     return targetUserId;
   }
 
-  private async spinOut(userId: string, sourceFamilyId: string): Promise<{ familyId: string; familyName: string }> {
+  private async spinOut(userId: string, sourceFamilyId: string, remember: boolean): Promise<{ familyId: string; familyName: string }> {
     const user = await this.users.findActiveById(userId);
     if (!user) throw new AppError(404, 'Not Found', 'User not found');
-    const familyName = `${user.fullName.trim()}'s family`;
-    const family = await this.families.createWithOwner(familyName, userId);
-    const profile = await this.families.createOwnerProfile({
-      familyId: family.id,
+    if (remember) await this.rememberDeparture(sourceFamilyId, userId, user.mobile);
+    await this.families.revokeCreatorSharing(sourceFamilyId, userId);
+    const home = await this.families.soloHome(userId, sourceFamilyId);
+    const familyName = home?.familyName ?? `${user.fullName.trim()}'s family`;
+    const familyId = home?.id ?? (await this.families.createWithOwner(familyName, userId)).id;
+    const profileId = home?.profileId ?? (await this.families.createOwnerProfile({
+      familyId,
       userId,
       fullName: user.fullName.trim(),
       mobile: user.mobile,
       email: user.email,
-    });
-    await this.families.movePersonalRecords(sourceFamilyId, userId, family.id, profile.id);
+    })).id;
+    await this.families.movePersonalRecords(sourceFamilyId, userId, familyId, profileId);
     const old = await this.families.findMembership(sourceFamilyId, userId);
     if (old) await this.families.deleteMembership(old.id);
     await this.families.detachProfiles(sourceFamilyId, userId);
-    return { familyId: family.id, familyName: family.familyName };
+    return { familyId, familyName };
+  }
+
+  private async rememberDeparture(familyId: string, userId: string, mobile: string | null): Promise<void> {
+    const key = phoneKey(mobile);
+    if (!key) return;
+    const [membership, profiles] = await Promise.all([
+      this.families.findMembership(familyId, userId),
+      this.families.listActiveMembers(familyId),
+    ]);
+    if (!membership) return;
+    const mine = profiles.filter((profile) => profile.userId === userId);
+    const stored: RestorationProfile[] = mine.map((profile) => ({
+      id: profile.id,
+      fullName: profile.fullName,
+      nickname: profile.nickname,
+      mobile: profile.mobile,
+      email: profile.email,
+      relationship: profile.relationship,
+      dateOfBirth: profile.dateOfBirth ? profile.dateOfBirth.toISOString().slice(0, 10) : null,
+      photoUrl: profile.photoUrl,
+      accessLevel: profile.accessLevel,
+      isGuardian: profile.isGuardian,
+      isPrimaryFinancialManager: profile.isPrimaryFinancialManager,
+    }));
+    await this.families.rememberDeparture({
+      familyId,
+      userId,
+      phoneKey: key,
+      previousRole: membership.role,
+      relationship: mine[0]?.relationship ?? 'OTHER',
+      profiles: stored,
+    });
   }
 }
 

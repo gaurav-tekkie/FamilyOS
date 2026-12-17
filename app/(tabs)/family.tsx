@@ -20,7 +20,7 @@ import { listedEmergencyContacts } from '@/lib/emergency/roster';
 import * as emergencyApi from '@/lib/emergency/api';
 import type { EmergencyContact } from '@/lib/emergency/api';
 import * as familyApi from '@/lib/family/api';
-import { leaveImpact } from '@/lib/family/leave';
+import { leaveImpact, restorationExpiryText } from '@/lib/family/leave';
 import { emptyMemberForm, formToMember, isMinorRecord, memberToForm, needsGuardian, relationshipText, sortMembers, type MemberFormValues } from '@/lib/family/member-form';
 import { memberPhotoUri, uploadMemberPhoto } from '@/lib/family/photos';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
@@ -61,6 +61,7 @@ export default function FamilyScreen() {
   const [pickedDraft, setPickedDraft] = useState<ContactDraft | null>(null);
   const [memberDraft, setMemberDraft] = useState<MemberFormValues | null>(null);
   const [joinToken, setJoinToken] = useState('');
+  const [joinOpen, setJoinOpen] = useState(false);
   const requestId = useRef(0);
   const pendingArchive = useRef<{ id: string } | null>(null);
   const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -165,13 +166,28 @@ export default function FamilyScreen() {
     ]);
   }
 
-  async function joinFamily() {
+  async function joinFamily(choice?: 'restore' | 'new') {
+    const token = joinToken.trim();
+    if (!token) return;
     setBusy(true);
     setError(null);
     try {
-      await familyApi.acceptInvitation(joinToken.trim());
+      const result = await familyApi.acceptInvitation(token, choice);
+      if (result.restoration && !result.joined) {
+        const expiry = restorationExpiryText(result.restoration.restoreUntil);
+        Alert.alert(
+          'We found a previous membership in this family.',
+          `${expiry ? `${expiry}\n\n` : ''}Would you like to restore your previous membership?`,
+          [
+            { text: 'Join As New Member', onPress: () => void joinFamily('new') },
+            { text: 'Restore Previous Membership', onPress: () => void joinFamily('restore') },
+          ],
+        );
+        return;
+      }
       setJoinToken('');
-      setToast({ message: 'You joined the family' });
+      setJoinOpen(false);
+      setToast({ message: choice === 'restore' ? 'Your previous membership was restored' : 'You joined the family' });
       await load();
     } catch (cause) {
       setError(message(cause, 'Could not join with that token'));
@@ -564,6 +580,28 @@ export default function FamilyScreen() {
               }}
               onPulse={() => void pulse()}
             />
+            <Pressable accessibilityRole="button" onPress={() => setJoinOpen((open) => !open)} style={styles.transfer}>
+              <MaterialSymbol ios="person.badge.plus" android="group_add" size={20} color={stitchColors.secondary} />
+              <View style={styles.addText}>
+                <Text style={styles.transferLabel}>Join with an invite</Text>
+                <Text style={styles.transferDetail}>Use a token from an Owner or a Full Access member. A recent membership can be restored.</Text>
+              </View>
+            </Pressable>
+            {joinOpen ? (
+              <View style={styles.rename}>
+                <TextInput
+                  value={joinToken}
+                  onChangeText={setJoinToken}
+                  placeholder="Invitation token"
+                  placeholderTextColor={stitchColors.outline}
+                  autoCapitalize="none"
+                  style={styles.setupInput}
+                />
+                <Pressable accessibilityRole="button" disabled={busy || !joinToken.trim()} onPress={() => void joinFamily()} style={styles.setupButton}>
+                  <Text style={styles.setupButtonLabel}>{busy ? 'Joining...' : 'Continue'}</Text>
+                </Pressable>
+              </View>
+            ) : null}
             {isOwner ? (
               <Pressable accessibilityRole="button" onPress={() => router.push('/leave-family?intent=transfer')} style={styles.transfer}>
                 <MaterialSymbol ios="key" android="key" size={20} color={stitchColors.secondary} />

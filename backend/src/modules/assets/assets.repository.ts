@@ -24,6 +24,15 @@ export class AssetRepository {
     });
   }
 
+  findByIds(ids: string[]): Promise<FinancialAsset[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.db.financialAsset.findMany({ where: { id: { in: ids }, ...active } });
+  }
+
+  findActive(assetId: string): Promise<FinancialAsset | null> {
+    return this.db.financialAsset.findFirst({ where: { id: assetId, ...active } });
+  }
+
   findInFamily(familyId: string, assetId: string): Promise<FinancialAsset | null> {
     return this.db.financialAsset.findFirst({ where: { id: assetId, familyId, ...active } });
   }

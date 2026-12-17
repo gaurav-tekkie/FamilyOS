@@ -6,9 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
-import { canDissolveFamily, dissolveFamily, leaveFamily, leaveImpact, transferOwnership, type LeaveImpact } from '@/lib/family/leave';
+import { canDissolveFamily, dissolveFamily, leaveFamily, leaveImpact, restorationExpiry, transferOwnership, type LeaveImpact } from '@/lib/family/leave';
 
-type Step = 'menu' | 'intro' | 'impact' | 'confirm' | 'owner' | 'dissolve' | 'guardian' | 'blocked' | 'transferred' | 'done';
+type Step = 'menu' | 'intro' | 'confirm' | 'owner' | 'owner-warning' | 'dissolve' | 'guardian' | 'blocked' | 'transferred' | 'done';
 
 export default function LeaveFamilyScreen() {
   const insets = useSafeAreaInsets();
@@ -121,6 +121,7 @@ export default function LeaveFamilyScreen() {
               onLeave={() => {
                 setError(null);
                 if (impact.requiresGuardian) setStep('guardian');
+                else if (impact.role === 'OWNER') setStep('owner-warning');
                 else if (impact.canLeave) setStep('intro');
                 else setStep('blocked');
               }}
@@ -162,15 +163,16 @@ export default function LeaveFamilyScreen() {
               onBack={() => setStep('menu')}
             />
           ) : null}
-          {step === 'intro' ? (
-            <IntroBlock blocked={impact?.blockedReason ?? null} onContinue={() => impact?.canLeave ? setStep('impact') : undefined} />
+          {step === 'owner-warning' ? (
+            <OwnerWarning onTransfer={() => { setError(null); setStep('owner'); }} />
           ) : null}
-          {step === 'impact' && impact ? (
-            <ImpactBlock impact={impact} onLeave={() => { setConfirmation(''); setError(null); setStep('confirm'); }} />
+          {step === 'intro' && impact ? (
+            <LeaveGuide impact={impact} onLeave={() => { setConfirmation(''); setError(null); setStep('confirm'); }} />
           ) : null}
-          {step === 'confirm' ? (
+          {step === 'confirm' && impact ? (
             <ConfirmBlock
               confirmation={confirmation}
+              restoreUntil={impact.restoreUntil}
               busy={busy}
               error={error}
               onChange={setConfirmation}
@@ -257,42 +259,68 @@ function BlockedBlock({
   );
 }
 
-function IntroBlock({ blocked, onContinue }: { blocked: string | null; onContinue: () => void }) {
+function LeaveGuide({ impact, onLeave }: { impact: LeaveImpact; onLeave: () => void }) {
   return (
-    <View style={styles.card}>
-      <Text style={styles.message}>You are currently a member of this family.</Text>
-      <Text style={styles.body}>If you leave:</Text>
-      <Bullet text="Your account remains active." />
-      <Bullet text="Your private documents remain yours." />
-      <Bullet text="Shared family access will be removed." />
-      <Bullet text="Family tasks and shared records will no longer be visible." />
-      <Bullet text="A new personal family is created for you." />
-      {blocked ? <Text style={styles.error}>{blocked}</Text> : <Primary label="Continue" onPress={onContinue} />}
+    <View style={styles.stack}>
+      <Text style={styles.plain}>Leaving does not delete your account. Your personal records stay with you.</Text>
+      <View style={styles.card}>
+        <Text style={styles.message}>What happens when you leave?</Text>
+        <Check text="Your account stays active" />
+        <Check text="Your personal documents, accounts, policies, and legacy notes remain yours" />
+        <Check text="Your personal records become private" />
+        <Check text="Shared access to household records is removed" />
+        <Check text="Family members will be notified that you left" />
+        <Check text="You can be invited back later" />
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.message}>Can I come back later?</Text>
+        <Check text="Yes. An Owner or Full Access member can invite you again" />
+        <Check text="You will join using the role assigned in that invitation" />
+        <Check text="Family OS can restore your previous family membership information" />
+        <Warn text="Private document sharing is not automatically restored" />
+        <Warn text="Legacy permissions are not automatically restored" />
+        <ExpiryNote iso={impact.restoreUntil} />
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.message}>Resources affected</Text>
+        <Count label="Shared Documents" value={impact.sharedDocumentCount} />
+        <Count label="Shared Accounts" value={impact.sharedAccountCount ?? 0} />
+        <Count label="Shared Tasks" value={impact.sharedTaskCount} />
+        <Count label="Shared Members" value={impact.sharedMemberCount} />
+        <Text style={styles.body}>You will lose access to these shared household resources after leaving.</Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.message}>Leaving this Family</Text>
+        <Bullet text="Your account stays active" />
+        <Bullet text="Your personal records stay with you" />
+        <Bullet text="Shared household access will be removed" />
+        <Bullet text="You can be invited back later" />
+        <Bullet text="Previous family membership can be restored if you rejoin" />
+        <Primary label="Leave Family" onPress={onLeave} danger />
+      </View>
     </View>
   );
 }
 
-function ImpactBlock({ impact, onLeave }: { impact: LeaveImpact; onLeave: () => void }) {
+function OwnerWarning({ onTransfer }: { onTransfer: () => void }) {
   return (
     <View style={styles.card}>
-      <Count label="Shared Documents Count" value={impact.sharedDocumentCount} />
-      <Count label="Shared Tasks Count" value={impact.sharedTaskCount} />
-      <Count label="Shared Members Count" value={impact.sharedMemberCount} />
-      <Text style={styles.message}>After leaving you will lose access to these shared resources.</Text>
-      <Text style={styles.body}>Your personal records will not be deleted.</Text>
-      <Primary label="Leave Family" onPress={onLeave} danger />
+      <Text style={styles.message}>You must transfer ownership before leaving this family.</Text>
+      <Primary label="Transfer Ownership" onPress={onTransfer} />
     </View>
   );
 }
 
 function ConfirmBlock({
   confirmation,
+  restoreUntil,
   busy,
   error,
   onChange,
   onConfirm,
 }: {
   confirmation: string;
+  restoreUntil: string;
   busy: boolean;
   error: string | null;
   onChange: (value: string) => void;
@@ -302,6 +330,7 @@ function ConfirmBlock({
   return (
     <View style={styles.card}>
       <Text style={styles.message}>Type LEAVE to continue</Text>
+      <ExpiryNote iso={restoreUntil} />
       <TextInput
         accessibilityLabel="Type LEAVE to continue"
         value={confirmation}
@@ -399,17 +428,36 @@ function DissolveBlock({
   );
 }
 
-function GuardianBlock({ reason, onFamily }: { reason: string | null | undefined; onFamily: () => void }) {
+function GuardianBlock({ onFamily }: { reason: string | null | undefined; onFamily: () => void }) {
   return (
     <View style={styles.card}>
-      <Text style={styles.message}>A dependent still relies on you.</Text>
-      <Text style={styles.body}>{reason}</Text>
-      <Bullet text="Assign guardian" />
-      <Bullet text="Transfer dependency" />
-      <Bullet text="Remove dependent profile" />
+      <Text style={styles.message}>You cannot leave until another guardian is assigned.</Text>
+      <Text style={styles.body}>Assign another guardian, transfer the dependent, or remove the dependent profile before leaving.</Text>
       <Primary label="Open family" onPress={onFamily} />
     </View>
   );
+}
+
+function ExpiryNote({ iso }: { iso: string | null | undefined }) {
+  const expiry = restorationExpiry(iso);
+  if (!expiry) return null;
+  const remaining = expiry.days === 1 ? '1 day remaining' : `${expiry.days} days remaining`;
+  return (
+    <View style={styles.expiry}>
+      <Text style={styles.choiceLabel}>Previous membership available for restoration</Text>
+      <Text style={styles.body}>Expires on:</Text>
+      <Text style={styles.plain}>{expiry.date}</Text>
+      <Text style={styles.body}>({remaining})</Text>
+    </View>
+  );
+}
+
+function Check({ text }: { text: string }) {
+  return <Text style={styles.bullet}>{`✓  ${text}`}</Text>;
+}
+
+function Warn({ text }: { text: string }) {
+  return <Text style={styles.bullet}>{`⚠  ${text}`}</Text>;
 }
 
 function Bullet({ text }: { text: string }) {
@@ -464,6 +512,9 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  stack: {
+    gap: 12,
+  },
   card: {
     gap: 12,
     padding: 16,
@@ -480,6 +531,15 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     color: stitchColors.onSurfaceVariant,
+  },
+  plain: {
+    fontFamily: stitchFontFamily,
+    fontSize: 16,
+    lineHeight: 22,
+    color: stitchColors.onSurface,
+  },
+  expiry: {
+    gap: 2,
   },
   bullet: {
     fontFamily: stitchFontFamily,

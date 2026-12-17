@@ -68,7 +68,7 @@ These belong to the household. They do not belong to the creator, the uploader, 
 
 `canTransferOwnership()` is true only for the Owner.
 
-`canLeaveHousehold()` is true for a Standard Member and for Full Access. It is false for the Owner until ownership has been transferred. The Owner sees: "Transfer ownership before leaving the household."
+`canLeaveHousehold()` is true for a Standard Member and for Full Access. It is false for the Owner until ownership has been transferred. The Owner sees: "You must transfer ownership before leaving this family."
 
 It is also false for the only guardian of a dependent, including a Standard Member or Full Access member who would otherwise be allowed to leave. They must assign another guardian, transfer the dependent, or remove the dependent profile first.
 
@@ -111,11 +111,15 @@ Before leaving, the household shows:
 
 Leaving does these things:
 
-- Personal documents and legacy content stay with the member and move with them into the household they own next.
+- Personal records must remain accessible to their creator before leaving, after leaving, and after rejoining a household.
+- Personal documents, accounts, policies, and legacy notes stay with the member. `createdByUserId` does not change.
 - Those records become private. Household sharing is removed.
+- While the member's active household is the one they own alone, the records live there.
+- When they rejoin a shared household, only records that started in that household come back. They stay private, keep the same creator, the same file, and the same link to a record that comes back with them. Records created after leaving stay in the household the member owns alone. Those records stay visible to the person who created them and are not copied into the household they rejoin. Other members do not see either set unless the owner shares a record that has returned to that household.
 - The account is preserved.
 - Membership in the previous household is removed.
 - The previous household continues.
+- Family relationships, the family tree position, and the previous role are kept for 30 days. `restoreUntil` is `leftAt` plus 30 days. The same verified phone number can restore that membership in the same household. Restoring does not bring back document shares, legacy permissions, executor assignment, or emergency access. After 30 days, an invite starts a new membership.
 
 The Owner cannot leave while they still own the household. They transfer ownership first, then leave as Full Access.
 

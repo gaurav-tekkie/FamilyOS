@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import type { AssetNominee } from '@/lib/assets/api';
@@ -34,7 +35,12 @@ export function NomineeSheet({ visible, assetName, nominees, busy, error, onClos
 
   return (
     <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-          <Text style={styles.title}>Nominees</Text>
+          <View style={styles.header}>
+            <Text style={styles.title}>Nominees</Text>
+            <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} hitSlop={8}>
+              <MaterialSymbol ios="xmark" android="close" size={20} color={stitchColors.onSurfaceVariant} />
+            </Pressable>
+          </View>
           <Text style={styles.detail}>{assetName}</Text>
           {nominees.length === 0 ? <Text style={styles.detail}>No nominees yet</Text> : null}
           {nominees.map((nominee) => (
@@ -96,7 +102,14 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     backgroundColor: stitchColors.surface,
   },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   title: {
+    flex: 1,
     fontFamily: stitchFontFamily,
     fontSize: 18,
     fontWeight: '700',

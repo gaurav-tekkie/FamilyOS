@@ -26,13 +26,17 @@ export class DocumentService {
   ) {}
 
   async list(familyId: string, actorId: string, includeDeleted: boolean, documentType?: DocumentCategory): Promise<DocumentResponse[]> {
+    await familyRepository.restoreOriginRecords(actorId, familyId);
     const scope = await this.scope(familyId, actorId);
-    const [documents, assets] = await Promise.all([
+    const [documents, assets, ownedIds] = await Promise.all([
       this.documents.list(familyId, includeDeleted, documentType),
       assetRepository.list(familyId, { includeDeleted }),
+      familyRepository.ownedRecordIds(actorId, familyId, 'documents'),
     ]);
+    const extra = (await this.documents.findByIds(ownedIds)).filter((document) => !documentType || document.documentType === documentType);
+    const merged = [...new Map([...documents, ...extra].map((document) => [document.id, document])).values()];
     const parents = new Map(assets.map((asset) => [asset.id, asset]));
-    const visible = documents.filter((document) => canReadDocument(scope, actorId, document, document.assetId ? parents.get(document.assetId) ?? null : null));
+    const visible = merged.filter((document) => canReadDocument(scope, actorId, document, document.assetId ? parents.get(document.assetId) ?? null : null));
     return this.present(visible);
   }
 
@@ -68,6 +72,7 @@ export class DocumentService {
       visibility,
       isDeleted: false,
     });
+    await familyRepository.stampOrigin('documents', created.id);
     if (visibility === 'SHARED') await this.applyShares(familyId, created.id, input.sharedWithUserIds ?? [], input.sharedEditorIds ?? []);
     await notifyDocumentAdded(familyId, actorId, created.fileName, created.id, Boolean(created.isSharedWithFamily));
     const [presented] = await this.present([created]);
@@ -76,7 +81,7 @@ export class DocumentService {
 
   async get(familyId: string, documentId: string, actorId: string): Promise<DocumentResponse> {
     const scope = await this.scope(familyId, actorId);
-    const document = await this.requireDocument(familyId, documentId);
+    const document = await this.requireDocument(familyId, documentId, actorId);
     await this.assertReadable(scope, actorId, document);
     const [presented] = await this.present([document]);
     return presented;
@@ -89,7 +94,7 @@ export class DocumentService {
     file: { buffer: Buffer; originalname: string; mimetype: string; size: number },
   ): Promise<DocumentResponse> {
     const scope = await this.scope(familyId, actorId);
-    const current = await this.requireDocument(familyId, documentId);
+    const current = await this.requireDocument(familyId, documentId, actorId);
     if (!canReadDocument(scope, actorId, current, await this.parentOf(current))) {
       throw new AppError(404, 'Not Found', 'Document not found');
     }
@@ -116,7 +121,7 @@ export class DocumentService {
 
   async download(familyId: string, documentId: string, actorId: string): Promise<DocumentDownload> {
     const scope = await this.scope(familyId, actorId);
-    const document = await this.requireDocument(familyId, documentId);
+    const document = await this.requireDocument(familyId, documentId, actorId);
     await this.assertReadable(scope, actorId, document);
     if (/^https?:\/\//i.test(document.storageUrl)) {
       return { kind: 'redirect', url: document.storageUrl };
@@ -135,7 +140,7 @@ export class DocumentService {
 
   async contentUrl(familyId: string, documentId: string, actorId: string): Promise<string> {
     const scope = await this.scope(familyId, actorId);
-    const document = await this.requireDocument(familyId, documentId);
+    const document = await this.requireDocument(familyId, documentId, actorId);
     await this.assertReadable(scope, actorId, document);
     if (!/^https?:\/\//i.test(document.storageUrl)) {
       throw new AppError(404, 'Not Found', 'Document content is not available at a URL');
@@ -145,7 +150,7 @@ export class DocumentService {
 
   async update(familyId: string, documentId: string, actorId: string, input: DocumentUpdate): Promise<DocumentResponse> {
     const scope = await this.scope(familyId, actorId);
-    const current = await this.requireDocument(familyId, documentId);
+    const current = await this.requireDocument(familyId, documentId, actorId);
     await this.assertCanEdit(scope, actorId, current);
     const nextVisibility = input.visibility !== undefined || input.isSharedWithFamily !== undefined
       ? visibilityFromShareFlag(input.isSharedWithFamily, input.visibility)
@@ -198,7 +203,7 @@ export class DocumentService {
 
   async remove(familyId: string, documentId: string, actorId: string): Promise<void> {
     const scope = await this.scope(familyId, actorId);
-    const document = await this.requireDocument(familyId, documentId);
+    const document = await this.requireDocument(familyId, documentId, actorId);
     await this.assertReadable(scope, actorId, document);
     this.assertCanDelete(actorId, document);
     await this.documents.update(document.id, { isDeleted: true });
@@ -256,9 +261,15 @@ export class DocumentService {
     await this.syncAssetFile(document.assetId);
   }
 
-  private async requireDocument(familyId: string, documentId: string): Promise<Document> {
-    const document = await this.documents.findInFamily(familyId, documentId);
+  private async requireDocument(familyId: string, documentId: string, actorId: string): Promise<Document> {
+    const document = await this.documents.findInFamily(familyId, documentId) ?? await this.ownedElsewhere(actorId, documentId);
     if (!document) throw new AppError(404, 'Not Found', 'Document not found');
+    return document;
+  }
+
+  private async ownedElsewhere(actorId: string, documentId: string): Promise<Document | null> {
+    const document = await this.documents.findActive(documentId);
+    if (!document || document.createdByUserId !== actorId) return null;
     return document;
   }
 

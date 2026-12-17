@@ -23,6 +23,8 @@ type LeaveResult = { familyId: string; familyName: string; previousFamilyId: str
 type LeaveImpact = { memberCount: number; sharedMemberCount: number; canLeave: boolean; canDissolve?: boolean; role?: string };
 type AuditEvent = { eventType: string; message: string; familyId: string };
 type Citation = { title: string; entityType: string };
+type VaultAccount = { id: string; familyId: string; createdByUserId: string; visibility: string; sharedWith: { userId: string }[] };
+type StoredPaper = { id: string; storageUrl: string; assetId: string | null };
 
 before(async () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -375,7 +377,7 @@ describe('leave family', () => {
     assert.equal(impact.canDissolve, true);
     const response = await call(owner, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
     assert.equal(response.status, 400);
-    assert.match(detail(response.body), /Transfer ownership before leaving the household/i);
+    assert.match(detail(response.body), /You must transfer ownership before leaving this family/i);
     assert.equal((await ok<Family>(owner, '/api/v1/families/current')).familyName.includes('Blocked Owner'), true);
   });
 
@@ -571,6 +573,27 @@ describe('leave family', () => {
     assert.equal((await ok<Doc[]>(spouse, '/api/v1/documents')).some((document) => document.id === personal.id), false);
   });
 
+  it('counts a bank account shared with one person on the leave screen', async () => {
+    const owner = await register('Account Owner');
+    const phone = nextPhone();
+    await addMember(owner, { fullName: 'Account Spouse', relationship: 'SPOUSE', mobile: phone });
+    const spouse = await register('Account Spouse', phone);
+    await ok(owner, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({
+        assetType: 'BANK_ACCOUNT',
+        assetName: 'Shared bank',
+        visibility: 'SHARED',
+        sharedWithUserIds: [spouse.user.id],
+      }),
+    });
+    const impact = await ok<LeaveImpact & { sharedAccountCount: number; sharedDocumentCount: number }>(spouse, '/api/v1/family/leave-impact');
+    assert.equal(impact.sharedDocumentCount, 0);
+    assert.equal(impact.sharedAccountCount, 1);
+    const ownerImpact = await ok<LeaveImpact & { sharedAccountCount: number }>(owner, '/api/v1/family/leave-impact');
+    assert.equal(ownerImpact.sharedAccountCount, 0);
+  });
+
   it('recalculates family member totals after a member leaves', async () => {
     const owner = await register('Count Owner');
     const phone = nextPhone();
@@ -600,6 +623,323 @@ describe('leave family', () => {
     await ok(owner, `/api/v1/families/members/${self.id}`, { method: 'PATCH', body: JSON.stringify({ isGuardian: true }) });
     assert.equal(profile.isGuardian, true);
     assert.equal((await call(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) })).status, 200);
+  });
+
+  it('keeps personal accounts and documents visible after leaving and rejoining', async () => {
+    const owner = await register('Keep Owner');
+    const phone = nextPhone();
+    await addMember(owner, { fullName: 'Keep Spouse', relationship: 'SPOUSE', mobile: phone });
+    const spouse = await register('Keep Spouse', phone);
+    const account = await ok<{ id: string }>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'SBI' }),
+    });
+    const policy = await ok<{ id: string }>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'INSURANCE', assetName: 'Term' }),
+    });
+    const document = await ok<{ id: string; storageUrl: string }>(spouse, '/api/v1/documents', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: 'Passport', documentType: 'IDENTITY', isSharedWithFamily: false, storageUrl: 'https://files.example/passport' }),
+    });
+    const shared = await ok<Family>(owner, '/api/v1/families/current');
+    await ok(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    assert.equal((await ok<{ id: string; visibility: string }[]>(spouse, '/api/v1/financial-assets')).find((row) => row.id === account.id)?.visibility, 'PRIVATE');
+    const laterAccount = await ok<{ id: string; familyId: string }>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'After leaving' }),
+    });
+    const laterDocument = await ok<{ id: string; familyId: string; storageUrl: string }>(spouse, '/api/v1/documents', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: 'After leaving', documentType: 'IDENTITY', isSharedWithFamily: false, storageUrl: 'https://files.example/after' }),
+    });
+    assert.notEqual(laterAccount.familyId, shared.id);
+    assert.equal(laterDocument.familyId, laterAccount.familyId);
+    const invite = await ok<{ joinUrl: string }>(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) });
+    const token = invite.joinUrl.split('/').pop() ?? '';
+    await ok(spouse, '/api/v1/families/invitations/accept', { method: 'POST', body: JSON.stringify({ token, choice: 'new' }) });
+    const back = await ok<{ id: string; familyId: string; visibility: string; createdByUserId: string }[]>(spouse, '/api/v1/financial-assets');
+    const kept = back.find((row) => row.id === account.id);
+    assert.ok(kept);
+    assert.equal(kept.familyId, shared.id);
+    assert.equal(kept.visibility, 'PRIVATE');
+    assert.equal(kept.createdByUserId, spouse.user.id);
+    assert.equal(back.filter((row) => row.id === account.id).length, 1);
+    assert.equal(back.some((row) => row.id === policy.id), true);
+    const stayed = back.find((row) => row.id === laterAccount.id);
+    assert.ok(stayed);
+    assert.equal(stayed.familyId, laterAccount.familyId);
+    assert.equal(stayed.createdByUserId, spouse.user.id);
+    assert.equal(back.filter((row) => row.id === laterAccount.id).length, 1);
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === account.id || row.id === laterAccount.id), false);
+    const docs = await ok<{ id: string; familyId: string; createdByUserId: string; storageUrl: string }[]>(spouse, '/api/v1/documents');
+    const keptDocument = docs.find((row) => row.id === document.id);
+    assert.equal(keptDocument?.createdByUserId, spouse.user.id);
+    assert.equal(keptDocument?.familyId, shared.id);
+    assert.equal(keptDocument?.storageUrl, 'https://files.example/passport');
+    const stayedDocument = docs.find((row) => row.id === laterDocument.id);
+    assert.equal(stayedDocument?.familyId, laterDocument.familyId);
+    assert.equal(stayedDocument?.storageUrl, laterDocument.storageUrl);
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/documents')).some((row) => row.id === document.id || row.id === laterDocument.id), false);
+    assert.equal((await call(spouse, `/api/v1/financial-assets/${laterAccount.id}`)).status, 200);
+    await ok(spouse, `/api/v1/financial-assets/${account.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility: 'SHARED', sharedWithUserIds: [owner.user.id] }),
+    });
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === account.id), true);
+    await ok(spouse, `/api/v1/financial-assets/${account.id}`, { method: 'PATCH', body: JSON.stringify({ visibility: 'PRIVATE' }) });
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === account.id), false);
+  });
+
+  it('keeps private and shared accounts visible immediately after leaving', async () => {
+    const owner = await register('Away Owner');
+    const phone = nextPhone();
+    await addMember(owner, { fullName: 'Away Spouse', relationship: 'SPOUSE', mobile: phone });
+    const spouse = await register('Away Spouse', phone);
+    await ok(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    const firstInvite = await ok<{ joinUrl: string }>(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) });
+    await ok(spouse, '/api/v1/families/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token: firstInvite.joinUrl.split('/').pop(), choice: 'new' }),
+    });
+    const shared = await ok<Family>(owner, '/api/v1/families/current');
+    const privateAccount = await ok<{ id: string }>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Private Kotak', visibility: 'PRIVATE' }),
+    });
+    const sharedAccount = await ok<{ id: string }>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Shared Kotak', visibility: 'SHARED', sharedWithUserIds: [owner.user.id] }),
+    });
+    const statement = await ok<{ id: string; storageUrl: string }>(spouse, '/api/v1/documents', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: 'Kotak statement', documentType: 'BANKING', assetId: privateAccount.id, isSharedWithFamily: false, storageUrl: 'https://files.example/kotak-statement' }),
+    });
+    const before = await ok<{ id: string }[]>(spouse, '/api/v1/financial-assets');
+    assert.equal(before.some((row) => row.id === privateAccount.id), true);
+    assert.equal(before.some((row) => row.id === sharedAccount.id), true);
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === sharedAccount.id), true);
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === privateAccount.id), false);
+
+    await ok(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    const away = await ok<{ id: string; visibility: string; createdByUserId: string }[]>(spouse, '/api/v1/financial-assets');
+    for (const id of [privateAccount.id, sharedAccount.id]) {
+      const row = away.find((item) => item.id === id);
+      assert.ok(row);
+      assert.equal(row.visibility, 'PRIVATE');
+      assert.equal(row.createdByUserId, spouse.user.id);
+      assert.equal(away.filter((item) => item.id === id).length, 1);
+    }
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === privateAccount.id || row.id === sharedAccount.id), false);
+    const personal = await ok<Family>(spouse, '/api/v1/families/current');
+    assert.notEqual(personal.id, shared.id);
+    const edited = await ok<{ assetName: string }>(spouse, `/api/v1/financial-assets/${privateAccount.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ assetName: 'Private Kotak updated' }),
+    });
+    assert.equal(edited.assetName, 'Private Kotak updated');
+    const opened = await ok<{ storageUrl: string; assetId: string | null }>(spouse, `/api/v1/documents/${statement.id}`);
+    assert.equal(opened.storageUrl, statement.storageUrl);
+    assert.equal(opened.assetId, privateAccount.id);
+    const download = await fetch(`${base}/api/v1/documents/${statement.id}/download`, {
+      headers: { authorization: `Bearer ${spouse.accessToken}` },
+      redirect: 'manual',
+    });
+    assert.equal(download.status, 302);
+    assert.equal(download.headers.get('location'), statement.storageUrl);
+    const later = await ok<{ id: string; familyId: string }>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'INSURANCE', assetName: 'After leaving', visibility: 'PRIVATE' }),
+    });
+
+    const returnInvite = await ok<{ joinUrl: string }>(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) });
+    await ok(spouse, '/api/v1/families/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token: returnInvite.joinUrl.split('/').pop(), choice: 'restore' }),
+    });
+    const back = await ok<{ id: string; visibility: string; familyId: string }[]>(spouse, '/api/v1/financial-assets');
+    assert.equal(back.find((row) => row.id === privateAccount.id)?.visibility, 'PRIVATE');
+    assert.equal(back.find((row) => row.id === sharedAccount.id)?.visibility, 'PRIVATE');
+    assert.equal(back.find((row) => row.id === later.id)?.familyId, later.familyId);
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === privateAccount.id || row.id === sharedAccount.id || row.id === later.id), false);
+  });
+
+  it('keeps a full access member\'s accounts visible after leaving', async () => {
+    const owner = await register('Full Away Owner');
+    const phone = nextPhone();
+    await addMember(owner, { fullName: 'Full Away Spouse', relationship: 'SPOUSE', mobile: phone });
+    const spouse = await register('Full Away Spouse', phone);
+    await makeFullAccess(owner, spouse.user.id);
+    const account = await ok<{ id: string }>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Full access account', visibility: 'PRIVATE' }),
+    });
+    await ok(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    const away = await ok<{ id: string; visibility: string; createdByUserId: string }[]>(spouse, '/api/v1/financial-assets');
+    const kept = away.find((row) => row.id === account.id);
+    assert.equal(kept?.visibility, 'PRIVATE');
+    assert.equal(kept?.createdByUserId, spouse.user.id);
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === account.id), false);
+  });
+
+  it('keeps personal accounts visible when rejoining after 30 days', async () => {
+    const owner = await register('Late Away Owner');
+    const phone = nextPhone();
+    await addMember(owner, { fullName: 'Late Away Spouse', relationship: 'SPOUSE', mobile: phone });
+    const spouse = await register('Late Away Spouse', phone);
+    const family = await ok<Family>(owner, '/api/v1/families/current');
+    const account = await ok<{ id: string }>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Late account', visibility: 'SHARED', sharedWithUserIds: [owner.user.id] }),
+    });
+    await ok(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    assert.equal((await ok<{ id: string; visibility: string }[]>(spouse, '/api/v1/financial-assets')).find((row) => row.id === account.id)?.visibility, 'PRIVATE');
+    await prisma.$executeRaw`
+      UPDATE membership_restorations
+      SET restore_until = NOW() - interval '1 minute'
+      WHERE family_id = ${family.id}::uuid AND user_id = ${spouse.user.id}::uuid
+    `;
+    const invite = await ok<{ joinUrl: string }>(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) });
+    await ok(spouse, '/api/v1/families/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token: invite.joinUrl.split('/').pop() }),
+    });
+    const back = await ok<{ id: string; visibility: string }[]>(spouse, '/api/v1/financial-assets');
+    assert.equal(back.find((row) => row.id === account.id)?.visibility, 'PRIVATE');
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === account.id), false);
+  });
+
+  it('reuses one personal household when leaving and rejoining repeatedly', async () => {
+    const owner = await register('Cycle Owner');
+    const phone = nextPhone();
+    await addMember(owner, { fullName: 'Cycle Spouse', relationship: 'SPOUSE', mobile: phone });
+    const spouse = await register('Cycle Spouse', phone);
+    const shared = await ok<Family>(owner, '/api/v1/families/current');
+    assert.equal((await ok<Family>(spouse, '/api/v1/families/current')).id, shared.id);
+    assert.equal((await ok<Family[]>(spouse, '/api/v1/families')).length, 1);
+
+    const account = await ok<VaultAccount>(spouse, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Cycle Kotak', visibility: 'SHARED', sharedWithUserIds: [owner.user.id] }),
+    });
+    const statement = await ok<{ id: string; storageUrl: string; assetId: string | null }>(spouse, '/api/v1/documents', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: 'Cycle statement', documentType: 'BANKING', assetId: account.id, visibility: 'SHARED', sharedWithUserIds: [owner.user.id], storageUrl: 'https://files.example/cycle-statement' }),
+    });
+    assert.equal((await ok<VaultAccount[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === account.id), true);
+
+    const firstLeave = await ok<LeaveResult>(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    const personalId = firstLeave.familyId;
+    assert.notEqual(personalId, shared.id);
+    assert.deepEqual(await ownedHouseholdIds(spouse.user.id), [personalId]);
+    assert.equal((await ok<Family>(spouse, '/api/v1/families/current')).id, personalId);
+    await assertPersonalRecord(spouse, owner, account.id, statement, personalId, shared.id);
+
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      const invite = await ok<{ joinUrl: string }>(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) });
+      await ok(spouse, '/api/v1/families/invitations/accept', {
+        method: 'POST',
+        body: JSON.stringify({ token: invite.joinUrl.split('/').pop(), choice: 'restore' }),
+      });
+      assert.equal((await ok<Family>(spouse, '/api/v1/families/current')).id, shared.id);
+      const homes = await ok<Family[]>(spouse, '/api/v1/families');
+      assert.equal(homes.length, 2);
+      assert.equal(homes.some((family) => family.id === personalId), true);
+      assert.deepEqual(await ownedHouseholdIds(spouse.user.id), [personalId]);
+      const rejoined = await ok<VaultAccount[]>(spouse, '/api/v1/financial-assets');
+      assert.equal(rejoined.filter((row) => row.id === account.id).length, 1);
+      assert.equal(rejoined.find((row) => row.id === account.id)?.visibility, 'PRIVATE');
+      assert.equal(rejoined.find((row) => row.id === account.id)?.createdByUserId, spouse.user.id);
+      assert.equal(rejoined.find((row) => row.id === account.id)?.sharedWith.length, 0);
+      assert.equal((await ok<VaultAccount[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === account.id), false);
+
+      const left = await ok<LeaveResult>(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+      assert.equal(left.familyId, personalId);
+      assert.deepEqual(await ownedHouseholdIds(spouse.user.id), [personalId]);
+      assert.equal((await ok<Family[]>(spouse, '/api/v1/families')).length, 1);
+      await assertPersonalRecord(spouse, owner, account.id, statement, personalId, shared.id);
+    }
+
+    const storedAccounts = await prisma.financialAsset.count({ where: { createdByUserId: spouse.user.id, assetName: 'Cycle Kotak' } });
+    assert.equal(storedAccounts, 1);
+  });
+
+  it('explains leaving and restores family relationships within 30 days', async () => {
+    const owner = await register('Restore Owner');
+    const phone = nextPhone();
+    const added = await addMember(owner, { fullName: 'Restore Spouse', relationship: 'SPOUSE', mobile: phone });
+    const spouse = await register('Restore Spouse', phone);
+    await prisma.familyMember.update({ where: { id: added.id }, data: { accessLevel: 4, isExecutor: true } });
+    const shared = await ok<{ id: string }>(owner, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({
+        assetType: 'BANK_ACCOUNT',
+        assetName: 'Shared bank',
+        visibility: 'SHARED',
+        sharedWithUserIds: [spouse.user.id],
+      }),
+    });
+    const personal = await createDocument(spouse, 'Restore Personal', 'LEGAL', false);
+    const before = await ok<LeaveImpact & { restoreUntil: string; sharedAccountCount: number; canLeave: boolean }>(spouse, '/api/v1/family/leave-impact');
+    assert.equal(before.canLeave, true);
+    assert.equal(before.sharedAccountCount, 1);
+    const until = new Date(before.restoreUntil).getTime();
+    assert.ok(until > Date.now() + 29 * 24 * 60 * 60 * 1000);
+    assert.equal((await ok<{ id: string }[]>(spouse, '/api/v1/financial-assets')).some((asset) => asset.id === shared.id), true);
+
+    const family = await ok<Family>(owner, '/api/v1/families/current');
+    await ok(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    assert.equal((await ok<{ id: string }[]>(spouse, '/api/v1/financial-assets')).some((asset) => asset.id === shared.id), false);
+    const kept = await prisma.document.findUnique({ where: { id: personal.id } });
+    assert.equal(kept?.createdByUserId, spouse.user.id);
+    assert.notEqual(kept?.familyId, family.id);
+
+    const invite = await ok<{ joinUrl: string }>(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({ role: 'MEMBER' }) });
+    const token = invite.joinUrl.split('/').pop() ?? '';
+    const pending = await ok<{ joined: boolean; restoration: { relationship: string } | null }>(spouse, '/api/v1/families/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    assert.equal(pending.joined, false);
+    assert.equal(pending.restoration?.relationship, 'SPOUSE');
+    const restored = await ok<{ joined: boolean; role: string }>(spouse, '/api/v1/families/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token, choice: 'restore' }),
+    });
+    assert.equal(restored.joined, true);
+    assert.equal(restored.role, 'MEMBER');
+    const members = await ok<Member[]>(owner, '/api/v1/families/members');
+    const profile = members.find((member) => member.userId === spouse.user.id);
+    assert.equal(profile?.relationship, 'SPOUSE');
+    assert.equal(profile?.accessLevel, 4);
+    assert.equal(profile?.isExecutor, false);
+    assert.equal((await ok<{ id: string }[]>(spouse, '/api/v1/financial-assets')).some((asset) => asset.id === shared.id), false);
+    assert.equal((await prisma.document.findUnique({ where: { id: personal.id } }))?.createdByUserId, spouse.user.id);
+  });
+
+  it('joins as a new member after the 30 day restore window', async () => {
+    const owner = await register('Expired Owner');
+    const phone = nextPhone();
+    await addMember(owner, { fullName: 'Expired Spouse', relationship: 'SPOUSE', mobile: phone });
+    const spouse = await register('Expired Spouse', phone);
+    const family = await ok<Family>(owner, '/api/v1/families/current');
+    await ok(spouse, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    await prisma.$executeRaw`
+      UPDATE membership_restorations
+      SET restore_until = NOW() - interval '1 minute'
+      WHERE family_id = ${family.id}::uuid AND user_id = ${spouse.user.id}::uuid
+    `;
+    const invite = await ok<{ joinUrl: string }>(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) });
+    const token = invite.joinUrl.split('/').pop() ?? '';
+    const joined = await ok<{ joined: boolean; restoration: unknown }>(spouse, '/api/v1/families/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    assert.equal(joined.joined, true);
+    assert.equal(joined.restoration, null);
+    const members = await ok<Member[]>(owner, '/api/v1/families/members');
+    const profile = members.find((member) => member.userId === spouse.user.id);
+    assert.equal(profile?.relationship, 'OTHER');
   });
 
   it('notifies the remaining family and the person who left', async () => {
@@ -680,6 +1020,39 @@ async function uploadFamilyPhoto(auth: Auth): Promise<{ status: number; body: un
   const body = new FormData();
   body.append('file', new Blob([Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }), 'family.jpg');
   return call(auth, '/api/v1/families/current/card-photo', { method: 'POST', body });
+}
+
+async function ownedHouseholdIds(userId: string): Promise<string[]> {
+  const rows = await prisma.familyMembership.findMany({
+    where: { userId, role: 'OWNER' },
+    select: { familyId: true },
+    orderBy: { familyId: 'asc' },
+  });
+  return rows.map((row) => row.familyId);
+}
+
+async function assertPersonalRecord(spouse: Auth, owner: Auth, accountId: string, statement: StoredPaper, personalId: string, sharedId: string): Promise<void> {
+  const accounts = await ok<VaultAccount[]>(spouse, '/api/v1/financial-assets');
+  const account = accounts.find((row) => row.id === accountId);
+  assert.equal(accounts.filter((row) => row.id === accountId).length, 1);
+  assert.equal(account?.visibility, 'PRIVATE');
+  assert.equal(account?.createdByUserId, spouse.user.id);
+  assert.equal(account?.familyId, personalId);
+  assert.equal(account?.sharedWith.length, 0);
+  const opened = await ok<StoredPaper>(spouse, `/api/v1/documents/${statement.id}`);
+  const storedAccount = await prisma.financialAsset.findUnique({ where: { id: accountId } });
+  const storedDocument = await prisma.document.findUnique({ where: { id: statement.id } });
+  assert.equal(opened.storageUrl, statement.storageUrl);
+  assert.equal(opened.assetId, accountId);
+  assert.equal(storedAccount?.createdByUserId, spouse.user.id);
+  assert.equal(storedAccount?.visibility, 'PRIVATE');
+  assert.equal(storedAccount?.familyId, personalId);
+  assert.equal(storedAccount?.originFamilyId, sharedId);
+  assert.equal(storedDocument?.createdByUserId, spouse.user.id);
+  assert.equal(storedDocument?.storageUrl, statement.storageUrl);
+  assert.equal(storedDocument?.assetId, accountId);
+  assert.equal(storedDocument?.originFamilyId, sharedId);
+  assert.equal((await ok<VaultAccount[]>(owner, '/api/v1/financial-assets')).some((row) => row.id === accountId), false);
 }
 
 async function createDocument(auth: Auth, fileName: string, documentType: string, isSharedWithFamily: boolean): Promise<Doc> {

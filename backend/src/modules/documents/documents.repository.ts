@@ -14,6 +14,15 @@ export class DocumentRepository {
     });
   }
 
+  findByIds(ids: string[]): Promise<Document[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.db.document.findMany({ where: { id: { in: ids }, ...active } });
+  }
+
+  findActive(documentId: string): Promise<Document | null> {
+    return this.db.document.findFirst({ where: { id: documentId, ...active } });
+  }
+
   findInFamily(familyId: string, documentId: string): Promise<Document | null> {
     return this.db.document.findFirst({ where: { id: documentId, familyId, ...active } });
   }

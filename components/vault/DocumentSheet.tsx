@@ -49,7 +49,7 @@ export function DocumentSheet({ visible, documentType, initial, busy, error, onC
 
   async function pickFile() {
     setLocalError(null);
-    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: false, type: '*/*' });
+    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, type: '*/*' });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
     setFile({

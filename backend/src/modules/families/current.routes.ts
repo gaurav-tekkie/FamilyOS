@@ -209,10 +209,13 @@ currentFamilyRouter.get('/invitations', async (req, res, next) => {
   }
 });
 
-currentFamilyRouter.post('/invitations/accept', validateBody(z.object({ token: z.string().trim().min(1) })), async (req, res, next) => {
+currentFamilyRouter.post('/invitations/accept', validateBody(z.object({
+  token: z.string().trim().min(1),
+  choice: z.enum(['restore', 'new']).optional(),
+})), async (req, res, next) => {
   try {
-    const body = req.body as { token: string };
-    res.status(200).json(await invitationService.accept(requireUserId(req), body.token));
+    const body = req.body as { token: string; choice?: 'restore' | 'new' };
+    res.status(200).json(await invitationService.accept(requireUserId(req), body.token, body.choice));
   } catch (error) {
     next(error);
   }

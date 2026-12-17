@@ -1,4 +1,5 @@
 import { dateOnly, decimal, iso } from '../../utils/http.js';
+import { familyRepository } from '../families/index.js';
 import type { FamilyService } from '../families/family.service.js';
 import { canViewDocument } from '../vault/permissions.js';
 import type { FamilyResponse } from '../families/families.types.js';
@@ -92,8 +93,8 @@ export class DashboardService {
     const family = await this.families.currentFamily(actorId);
     const scope = await this.viewScope(family.id, actorId);
     const [assets, storedDocuments, memberCount, unreadNotifications] = await Promise.all([
-      this.dashboard.vaultAssets(family.id),
-      this.dashboard.homeDocuments(family.id),
+      this.assetsFor(family.id, actorId),
+      this.homeDocumentsFor(family.id, actorId),
       this.dashboard.memberCount(family.id),
       this.dashboard.unreadCount(family.id, actorId),
     ]);
@@ -201,6 +202,33 @@ export class DashboardService {
     return this.metricsFor(family.id, scope, actorId);
   }
 
+  private async assetsFor(familyId: string, actorId: string) {
+    const [rows, ids] = await Promise.all([
+      this.dashboard.vaultAssets(familyId),
+      familyRepository.ownedRecordIds(actorId, familyId, 'financial_assets'),
+    ]);
+    const extra = await this.dashboard.vaultAssetsByIds(ids);
+    return [...new Map([...rows, ...extra].map((asset) => [asset.id, asset])).values()];
+  }
+
+  private async documentsFor(familyId: string, actorId: string) {
+    const [rows, ids] = await Promise.all([
+      this.dashboard.vaultDocuments(familyId),
+      familyRepository.ownedRecordIds(actorId, familyId, 'documents'),
+    ]);
+    const extra = await this.dashboard.vaultDocumentsByIds(ids);
+    return [...new Map([...rows, ...extra].map((document) => [document.id, document])).values()];
+  }
+
+  private async homeDocumentsFor(familyId: string, actorId: string) {
+    const [rows, ids] = await Promise.all([
+      this.dashboard.homeDocuments(familyId),
+      familyRepository.ownedRecordIds(actorId, familyId, 'documents'),
+    ]);
+    const extra = await this.dashboard.homeDocumentsByIds(ids);
+    return [...new Map([...rows, ...extra].map((document) => [document.id, document])).values()];
+  }
+
   private async viewScope(familyId: string, actorId: string): Promise<VaultView> {
     const membership = await this.families.authorizeMember(familyId, actorId);
     const scope = await this.families.vaultScope(familyId, actorId, membership);
@@ -209,8 +237,8 @@ export class DashboardService {
 
   private async visibleDocumentCount(familyId: string, scope: VaultView, actorId: string): Promise<number> {
     const [assets, documents] = await Promise.all([
-      this.dashboard.vaultAssets(familyId),
-      this.dashboard.vaultDocuments(familyId),
+      this.assetsFor(familyId, actorId),
+      this.documentsFor(familyId, actorId),
     ]);
     const visibleAssetIds = new Set(assets.filter((asset) => canSeeAsset(scope, actorId, asset)).map((asset) => asset.id));
     return documents.filter((document) => canSeeDocument(scope, actorId, document, visibleAssetIds)).length;
@@ -218,8 +246,8 @@ export class DashboardService {
 
   private async metricsFor(familyId: string, scope: VaultView, actorId: string): Promise<VaultMetric[]> {
     const [assets, documents] = await Promise.all([
-      this.dashboard.vaultAssets(familyId),
-      this.dashboard.vaultDocuments(familyId),
+      this.assetsFor(familyId, actorId),
+      this.documentsFor(familyId, actorId),
     ]);
     const visibleAssets = assets.filter((asset) => canSeeAsset(scope, actorId, asset));
     const visibleAssetIds = new Set(visibleAssets.map((asset) => asset.id));

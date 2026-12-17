@@ -60,6 +60,27 @@ export class DashboardRepository {
     });
   }
 
+  vaultAssetsByIds(ids: string[]) {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.db.financialAsset.findMany({
+      where: { id: { in: ids }, ...active },
+      select: {
+        id: true,
+        assetName: true,
+        assetType: true,
+        estimatedValue: true,
+        documentAvailable: true,
+        familyAccessible: true,
+        visibility: true,
+        ownerMemberId: true,
+        createdByUserId: true,
+        assetStatus: true,
+        renewalDate: true,
+        maturityDate: true,
+      },
+    });
+  }
+
   vaultAssets(familyId: string) {
     return this.db.financialAsset.findMany({
       where: { familyId, ...active },
@@ -119,6 +140,35 @@ export class DashboardRepository {
   executorCount(familyId: string): Promise<number> {
     return this.db.familyMember.count({
       where: { familyId, isDeleted: false, isExecutor: true },
+    });
+  }
+
+  vaultDocumentsByIds(ids: string[]) {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.db.document.findMany({
+      where: { id: { in: ids }, ...active },
+      select: { id: true, assetId: true, documentType: true, expiryDate: true, storageUrl: true, isSharedWithFamily: true, visibility: true, uploadedById: true, createdByUserId: true, ownerMemberId: true },
+    });
+  }
+
+  homeDocumentsByIds(ids: string[]) {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.db.document.findMany({
+      where: { id: { in: ids }, ...active },
+      select: {
+        id: true,
+        fileName: true,
+        documentType: true,
+        expiryDate: true,
+        assetId: true,
+        storageUrl: true,
+        uploadedAt: true,
+        isSharedWithFamily: true,
+        visibility: true,
+        uploadedById: true,
+        createdByUserId: true,
+        ownerMemberId: true,
+      },
     });
   }
 

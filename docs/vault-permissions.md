@@ -73,6 +73,10 @@ Allows delete, archive, restore, and purge.
 
 Parul creates Medical Report as `PRIVATE`. Parul sees it. Gaurav does not.
 
+Personal records must remain accessible to their creator before leaving, after leaving, and after rejoining a household.
+
+Parul leaves the household and later rejoins. A report she created in that household comes back still `PRIVATE`, with the same creator and the same file. She sees it in the household vault. A record she creates after leaving stays in the household she owns alone. She can still open it. It is not copied into the household she rejoins. Gaurav does not see either record until she shares one that has returned. Leaving does not change `createdByUserId`.
+
 Parul shares Medical Report with Gaurav. Both see it. Other members do not. Gaurav can update the details. He cannot make it private, remove Parul, or delete it. Parul can set it back to `PRIVATE`, and Gaurav loses it again.
 
 Gaurav creates Term Insurance and shares it with Parul, either by name or with the whole household. Gaurav can edit it. Parul can edit it and upload the policy PDF. The owner stays Gaurav. Parul cannot make it private, remove Gaurav, or delete it.
@@ -81,4 +85,4 @@ Parul uploads a file onto Gaurav's document. The upload succeeds. Ownership stay
 
 ## What stays with the person
 
-When a member leaves, records assigned to their member profile move with them. Those records become private and `createdByUserId` becomes that person, so they can still see them in their new household. Transferring household ownership does not reveal the previous owner's private records. The creator keeps access to their own private records after they are no longer household Owner.
+When a member leaves, records assigned to their member profile move with them. Those records become private and `createdByUserId` stays with the person who created them, so they can still see them in their new household. Rejoining brings back only the records that started in that household. Records created after leaving stay in the member's own household and remain visible to their creator. Transferring household ownership does not reveal the previous owner's private records. The creator keeps access to their own private records after they are no longer household Owner.

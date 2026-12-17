@@ -904,7 +904,7 @@ async function pickFile(): Promise<PickedFile | null> {
   const source = await chooseFileSource();
   if (source === 'camera') return captureDocumentPhoto();
   if (source !== 'file') return null;
-  const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: false, multiple: false });
+  const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
   if (result.canceled || !result.assets[0]) return null;
   const asset = result.assets[0];
   return { uri: asset.uri, name: asset.name, mimeType: asset.mimeType ?? 'application/octet-stream', file: asset.file };

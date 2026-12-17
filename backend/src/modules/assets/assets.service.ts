@@ -21,9 +21,13 @@ export class AssetService {
   ) {}
 
   async list(familyId: string, actorId: string, filter: AssetListFilter): Promise<AssetResponse[]> {
+    await familyRepository.restoreOriginRecords(actorId, familyId);
     const scope = await this.scope(familyId, actorId);
     const rows = await this.assets.list(familyId, filter);
-    return this.present(rows.filter((asset) => canReadAsset(scope, actorId, asset)));
+    const elsewhere = (await this.assets.findByIds(await familyRepository.ownedRecordIds(actorId, familyId, 'financial_assets'))).filter((asset) =>
+      (!filter.assetType || asset.assetType === filter.assetType) && (!filter.assetStatus || asset.assetStatus === filter.assetStatus));
+    const merged = [...new Map([...rows, ...elsewhere].map((asset) => [asset.id, asset])).values()];
+    return this.present(merged.filter((asset) => canReadAsset(scope, actorId, asset)));
   }
 
   async create(familyId: string, actorId: string, input: AssetWrite): Promise<AssetResponse> {
@@ -59,6 +63,7 @@ export class AssetService {
       isCritical: input.isCritical ?? false,
       isDeleted: false,
     });
+    await familyRepository.stampOrigin('financial_assets', created.id);
     if (visibility === 'SHARED') await this.applyShares(familyId, created.id, input.sharedWithUserIds ?? [], input.sharedEditorIds ?? []);
     const [presented] = await this.present([created]);
     await recordActivity({
@@ -76,7 +81,7 @@ export class AssetService {
 
   async get(familyId: string, assetId: string, actorId: string): Promise<AssetResponse> {
     const scope = await this.scope(familyId, actorId);
-    const asset = await this.requireAsset(familyId, assetId);
+    const asset = await this.requireAsset(familyId, assetId, actorId);
     if (!canReadAsset(scope, actorId, asset)) {
       throw new AppError(404, 'Not Found', 'Asset not found');
     }
@@ -86,7 +91,7 @@ export class AssetService {
 
   async update(familyId: string, assetId: string, actorId: string, input: AssetWrite): Promise<AssetResponse> {
     const scope = await this.scope(familyId, actorId);
-    const current = await this.requireAsset(familyId, assetId);
+    const current = await this.requireAsset(familyId, assetId, actorId);
     if (!canReadAsset(scope, actorId, current)) throw new AppError(404, 'Not Found', 'Asset not found');
     const nextVisibility = input.visibility !== undefined || input.familyAccessible !== undefined
       ? visibilityFromShareFlag(input.familyAccessible, input.visibility)
@@ -144,7 +149,7 @@ export class AssetService {
 
   async remove(familyId: string, assetId: string, actorId: string): Promise<void> {
     const scope = await this.scope(familyId, actorId);
-    const asset = await this.requireAsset(familyId, assetId);
+    const asset = await this.requireAsset(familyId, assetId, actorId);
     this.assertCanDelete(actorId, asset.createdByUserId);
     await this.assets.archive(asset.id);
     await recordActivity({
@@ -205,7 +210,7 @@ export class AssetService {
 
   async listNominees(familyId: string, assetId: string, actorId: string): Promise<NomineeResponse[]> {
     const scope = await this.scope(familyId, actorId);
-    const asset = await this.requireAsset(familyId, assetId);
+    const asset = await this.requireAsset(familyId, assetId, actorId);
     if (!canReadAsset(scope, actorId, asset)) {
       throw new AppError(404, 'Not Found', 'Asset not found');
     }
@@ -300,9 +305,15 @@ export class AssetService {
     }
   }
 
-  private async requireAsset(familyId: string, assetId: string): Promise<FinancialAsset> {
-    const asset = await this.assets.findInFamily(familyId, assetId);
+  private async requireAsset(familyId: string, assetId: string, actorId: string): Promise<FinancialAsset> {
+    const asset = await this.assets.findInFamily(familyId, assetId) ?? await this.ownedElsewhere(actorId, assetId);
     if (!asset) throw new AppError(404, 'Not Found', 'Asset not found');
+    return asset;
+  }
+
+  private async ownedElsewhere(actorId: string, assetId: string): Promise<FinancialAsset | null> {
+    const asset = await this.assets.findActive(assetId);
+    if (!asset || asset.createdByUserId !== actorId) return null;
     return asset;
   }
 
@@ -319,7 +330,7 @@ export class AssetService {
 
   private async assertEditable(familyId: string, assetId: string, actorId: string): Promise<FinancialAsset> {
     const scope = await this.scope(familyId, actorId);
-    const asset = await this.requireAsset(familyId, assetId);
+    const asset = await this.requireAsset(familyId, assetId, actorId);
     if (!canViewDocument(recordAccess(scope, actorId, asset))) throw new AppError(404, 'Not Found', 'Asset not found');
     if (!canEditDocument(recordAccess(scope, actorId, asset))) {
       throw new AppError(403, 'Forbidden', 'You can update records you created or that were shared with you');

@@ -66,7 +66,7 @@ export async function uploadDocument(id: string, picked: PickedFile): Promise<Va
     try {
       return await uploadWithFile(id, picked);
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status !== 400) throw cause;
+      if (!(cause instanceof ApiError) || cause.status !== 400 || !/choose a file/i.test(cause.message)) throw cause;
     }
   }
   const bytes = await readPickedBytes(picked, {
@@ -116,27 +116,44 @@ async function uploadWithFile(id: string, picked: PickedFile, retry = true): Pro
 }
 
 export async function downloadDocument(document: VaultDocument): Promise<void> {
-  const response = await authorized(`/documents/${document.id}/download`, { method: 'GET' });
-  if (!response.ok) throw await errorFrom(response);
   const fileName = safeFileName(document.originalFileName || document.fileName);
-  const mimeType = mimeFor(fileName, response.headers.get('content-type'), document.mimeType);
+  const mimeType = mimeFor(fileName, null, document.mimeType);
   if (Platform.OS === 'web') {
+    const response = await authorized(`/documents/${document.id}/download`, { method: 'GET' });
+    if (!response.ok) throw await errorFrom(response);
     const blob = await response.blob();
     const url = URL.createObjectURL(new Blob([blob], { type: mimeType }));
     const opened = window.open(url, '_blank', 'noopener');
     if (!opened) window.location.assign(url);
     return;
   }
+  const file = await downloadToCache(document, fileName);
+  if (mimeType.startsWith('image/')) {
+    showDocument({ uri: file.uri, name: document.fileName, mimeType });
+    return;
+  }
+  await file.preview();
+}
+
+async function downloadToCache(document: VaultDocument, fileName: string, retry = true): Promise<File> {
+  const session = await readSession();
   const destination = new File(Paths.cache, `${Date.now()}-${fileName}`);
-  destination.create();
-  await destination.write(new Uint8Array(await response.arrayBuffer()));
-  const pdf = mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf');
-  showDocument({
-    uri: destination.uri,
-    name: document.fileName,
-    mimeType,
-    base64: pdf ? await destination.base64() : undefined,
-  });
+  try {
+    return await File.downloadFileAsync(`${apiBaseUrl}/documents/${document.id}/download`, destination, {
+      headers: {
+        accept: '*/*',
+        ...(session ? { authorization: `Bearer ${session.accessToken}` } : {}),
+      },
+    });
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : '';
+    if (retry && message.includes('401')) {
+      const token = await refreshAccessToken();
+      if (token) return downloadToCache(document, fileName, false);
+    }
+    if (message) throw new ApiError(message.includes('401') ? 401 : 400, 'Request failed', 'Could not open this document');
+    throw cause;
+  }
 }
 
 export function isMissingFamily(error: unknown): boolean {

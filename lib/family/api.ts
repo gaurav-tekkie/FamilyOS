@@ -50,8 +50,20 @@ export function revokeInvitation(id: string): Promise<void> {
   return api<void>(`/families/invitations/${id}`, { method: 'DELETE' });
 }
 
-export function acceptInvitation(token: string): Promise<{ familyId: string; role: string }> {
-  return api<{ familyId: string; role: string }>('/families/invitations/accept', { method: 'POST', body: { token } });
+export type InvitationAccept = {
+  familyId: string;
+  role: string;
+  joined: boolean;
+  restoration: {
+    previousRole: string;
+    relationship: string;
+    restoreUntil: string;
+    familyName: string;
+  } | null;
+};
+
+export function acceptInvitation(token: string, choice?: 'restore' | 'new'): Promise<InvitationAccept> {
+  return api<InvitationAccept>('/families/invitations/accept', { method: 'POST', body: { token, choice } });
 }
 
 export function checkIn(): Promise<Family> {
