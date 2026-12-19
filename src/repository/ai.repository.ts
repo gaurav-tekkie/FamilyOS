@@ -14,7 +14,7 @@ export class AiRepository {
       this.db.familyMember.findMany({ where: { familyId, isDeleted: false, fullName: contains }, take: 5 }),
       this.db.document.findMany({ where: { familyId, ...active, fileName: contains }, take: 5 }),
       this.db.familyInstruction.findMany({ where: { familyId, ...active, title: contains }, take: 5 }),
-      this.db.legacyReleaseRule.findUnique({ where: { familyId } }),
+      this.db.legacyReleaseRule.findFirst({ where: { familyId } }),
     ]);
 
     const citations: AskCitation[] = [

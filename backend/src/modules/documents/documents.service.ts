@@ -31,9 +31,9 @@ export class DocumentService {
     const [documents, assets, ownedIds] = await Promise.all([
       this.documents.list(familyId, includeDeleted, documentType),
       assetRepository.list(familyId, { includeDeleted }),
-      familyRepository.ownedRecordIds(actorId, familyId, 'documents'),
+      familyRepository.ownedRecordIds(actorId, familyId, 'documents', includeDeleted),
     ]);
-    const extra = (await this.documents.findByIds(ownedIds)).filter((document) => !documentType || document.documentType === documentType);
+    const extra = (await this.documents.findByIds(ownedIds, includeDeleted)).filter((document) => !documentType || document.documentType === documentType);
     const merged = [...new Map([...documents, ...extra].map((document) => [document.id, document])).values()];
     const parents = new Map(assets.map((asset) => [asset.id, asset]));
     const visible = merged.filter((document) => canReadDocument(scope, actorId, document, document.assetId ? parents.get(document.assetId) ?? null : null));
@@ -222,11 +222,11 @@ export class DocumentService {
 
   async restore(familyId: string, documentId: string, actorId: string): Promise<DocumentResponse> {
     const scope = await this.scope(familyId, actorId);
-    const document = await this.documents.findAny(familyId, documentId);
+    const document = await this.documents.findAny(familyId, documentId) ?? await this.documents.findOwned(documentId, actorId);
     if (!document?.isDeleted) throw new AppError(404, 'Not Found', 'Archived document not found');
     this.assertCanDelete(actorId, document);
     if (document.assetId) {
-      const asset = await assetRepository.findAny(familyId, document.assetId);
+      const asset = await assetRepository.findAny(familyId, document.assetId) ?? await assetRepository.findOwned(document.assetId, actorId);
       if (asset?.isDeleted) throw new AppError(400, 'Bad Request', 'Restore the record this document belongs to');
     }
     const restoredRow = await this.documents.update(document.id, { isDeleted: false });
@@ -247,7 +247,7 @@ export class DocumentService {
 
   async purge(familyId: string, documentId: string, actorId: string): Promise<void> {
     const scope = await this.scope(familyId, actorId);
-    const document = await this.documents.findAny(familyId, documentId);
+    const document = await this.documents.findAny(familyId, documentId) ?? await this.documents.findOwned(documentId, actorId);
     if (!document) throw new AppError(404, 'Not Found', 'Document not found');
     if (!document.isDeleted) throw new AppError(400, 'Bad Request', 'Archive the document before deleting it');
     this.assertCanDelete(actorId, document);
@@ -377,7 +377,7 @@ function canMaintainDocument(scope: VaultScope, actorId: string, document: Pick<
 }
 
 function canReadAsset(scope: VaultScope, actorId: string, asset: { id: string; createdByUserId: string | null; visibility: RecordVisibility }): boolean {
-  return canViewDocument(recordAccess(scope, actorId, asset, scope.assetShares));
+  return canViewDocument(recordAccess(scope, actorId, asset, scope.assetShares, scope.legacyAssetIds));
 }
 
 function recordAccess(
@@ -385,6 +385,7 @@ function recordAccess(
   actorId: string,
   record: { id: string; createdByUserId: string | null; visibility: RecordVisibility },
   shares: Set<string>,
+  grants: Set<string> = scope.legacyDocumentIds,
 ) {
   return {
     actorId,
@@ -393,6 +394,7 @@ function recordAccess(
     sharedWithActor: shares.has(record.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
+    legacyGrant: grants.has(record.id),
   };
 }
 
@@ -475,6 +477,7 @@ function canReadDocument(
     sharedWithActor: scope.documentShares.has(document.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
+    legacyGrant: parent ? false : scope.legacyDocumentIds.has(document.id),
   });
 }
 

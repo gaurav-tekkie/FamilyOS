@@ -34,6 +34,20 @@ export class AiService {
     }
     const snapshot = visibleSnapshot(await this.ai.snapshot(familyId), scope, actorId);
     const citations = rankCitations(snapshot, query, topic);
+    for (const note of snapshot.confidential ?? []) {
+      const visible = note.createdByUserId === actorId || scope.legacyNoteIds.has(note.id);
+      if (!visible) continue;
+      const haystack = `${note.instructionTitle} ${note.instructionText}`.toLowerCase();
+      if (!haystack.includes(query.toLowerCase())) continue;
+      citations.push({
+        entityType: 'INSTRUCTION',
+        entityId: note.id,
+        title: note.instructionTitle,
+        detail: 'Secure information',
+        phone: null,
+        vaultGroupId: null,
+      });
+    }
     const answer = citations.length
       ? `Found ${citations.length} family record${citations.length === 1 ? '' : 's'} for "${query}".`
       : `No family records matched "${query}".`;
@@ -59,10 +73,12 @@ function visibleSnapshot(snapshot: FamilySnapshot, scope: VaultScope, actorId: s
     sharedWithActor: scope.assetShares.has(asset.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
+    legacyGrant: scope.legacyAssetIds.has(asset.id),
   }));
   const visibleAssetIds = new Set(assets.map((asset) => asset.id));
-  return {
+    return {
     ...snapshot,
+    confidential: snapshot.confidential.filter((note) => note.createdByUserId === actorId || scope.legacyNoteIds.has(note.id)),
     assets,
     documents: snapshot.documents.filter((document) => (
       Boolean(document.assetId && visibleAssetIds.has(document.assetId))
@@ -73,6 +89,7 @@ function visibleSnapshot(snapshot: FamilySnapshot, scope: VaultScope, actorId: s
         sharedWithActor: scope.documentShares.has(document.id),
         legacyReleased: scope.legacyReleased,
         actorIsExecutor: scope.actorIsExecutor,
+        legacyGrant: document.assetId ? false : scope.legacyDocumentIds.has(document.id),
       })
     )),
   };

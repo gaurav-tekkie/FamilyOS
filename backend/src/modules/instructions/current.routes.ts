@@ -19,6 +19,7 @@ currentInstructionsRouter.post('/', validateBody(createInstructionSchema), bindF
 currentInstructionsRouter.get('/:instructionId', validateParams(instructionIdSchema), bindFamily(controller.get));
 currentInstructionsRouter.patch('/:instructionId', validateParams(instructionIdSchema), validateBody(updateInstructionSchema), bindFamily(controller.update));
 currentInstructionsRouter.delete('/:instructionId', validateParams(instructionIdSchema), bindFamily(controller.remove));
+currentInstructionsRouter.post('/:instructionId/restore', validateParams(instructionIdSchema), bindFamily(controller.restore));
 
 function bindFamily(action: (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => Promise<void>) {
   return async (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {

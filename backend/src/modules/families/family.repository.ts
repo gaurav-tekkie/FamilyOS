@@ -275,8 +275,8 @@ export class FamilyRepository {
   }
 
   legacyReleased(familyId: string): Promise<boolean> {
-    return this.db.legacyReleaseRule.findUnique({ where: { familyId }, select: { status: true } })
-      .then((rule) => rule?.status === 'ACTIVE');
+    return this.db.legacyReleaseRule.findFirst({ where: { familyId, status: 'ACTIVE' }, select: { id: true } })
+      .then((rule) => rule != null);
   }
 
   actorDocumentShares(familyId: string, userId: string): Promise<{ documentId: string; canEdit: boolean }[]> {
@@ -374,9 +374,11 @@ export class FamilyRepository {
     }
   }
 
-  async ownedRecordIds(userId: string, currentFamilyId: string, table: 'financial_assets' | 'documents' | 'confidential_instructions'): Promise<string[]> {
+  async ownedRecordIds(userId: string, currentFamilyId: string, table: 'financial_assets' | 'documents' | 'confidential_instructions', includeDeleted = false): Promise<string[]> {
     const idColumn = table === 'confidential_instructions' ? 'instruction_id' : 'id';
-    const deleted = table === 'confidential_instructions' ? 'is_deleted = false' : '(is_deleted = false OR is_deleted IS NULL)';
+    const deleted = includeDeleted
+      ? 'TRUE'
+      : table === 'confidential_instructions' ? 'is_deleted = false' : '(is_deleted = false OR is_deleted IS NULL)';
     const rows = await this.db.$queryRawUnsafe<{ id: string }[]>(
       `SELECT a.${idColumn}::text AS id
        FROM ${table} a

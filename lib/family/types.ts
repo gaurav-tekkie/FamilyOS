@@ -30,6 +30,7 @@ export type FamilyMemberRecord = {
   profileCompletionPct: number | null;
   lastReviewedAt: string | null;
   isDeleted: boolean;
+  isOwner?: boolean;
   createdAt: string;
   updatedAt: string;
 };

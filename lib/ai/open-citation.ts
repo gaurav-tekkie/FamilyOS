@@ -1,10 +1,10 @@
-import { Alert } from 'react-native';
 import { router } from 'expo-router';
 
 import { ApiError } from '@/lib/api/client';
 import type { AskCitation } from '@/lib/ai/api';
 import { getAsset } from '@/lib/assets/api';
 import * as documentApi from '@/lib/documents/api';
+import { showAlert } from '@/lib/ui/alert';
 
 export class MissingRecordError extends Error {
   constructor() {
@@ -28,7 +28,7 @@ export async function openCitation(citation: AskCitation): Promise<void> {
     try {
       const asset = await getAsset(citation.entityId);
       if (asset.assetType === 'EMERGENCY_INFO') {
-        Alert.alert(asset.assetName, asset.notes?.trim() || 'No details are saved on this record.');
+        showAlert(asset.assetName, asset.notes?.trim() || 'No details are saved on this record.');
         return;
       }
     } catch (cause) {
@@ -45,11 +45,11 @@ export async function openCitation(citation: AskCitation): Promise<void> {
     return;
   }
   if (citation.entityType === 'READINESS') {
-    Alert.alert(citation.title, citation.detail ?? 'No readiness score is saved.');
+    showAlert(citation.title, citation.detail ?? 'No readiness score is saved.');
     return;
   }
   if (citation.entityType === 'EMERGENCY_CONTACT' || citation.entityType === 'FAMILY_MEMBER') {
-    Alert.alert(citation.title, [citation.detail, citation.phone].filter(Boolean).join('\n') || 'No phone number is saved.');
+    showAlert(citation.title, [citation.detail, citation.phone].filter(Boolean).join('\n') || 'No phone number is saved.');
     return;
   }
   router.push('/family');

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
@@ -13,8 +13,10 @@ import { FamilyHero } from '@/components/family/FamilyHero';
 import { InviteSheet } from '@/components/family/InviteSheet';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
+import { ScreenNotice } from '@/components/ui/ScreenNotice';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { authErrorMessage } from '@/lib/auth/errors';
+import { showAlert } from '@/lib/ui/alert';
 import { useAuth } from '@/lib/auth/session';
 import { listedEmergencyContacts } from '@/lib/emergency/roster';
 import * as emergencyApi from '@/lib/emergency/api';
@@ -142,7 +144,7 @@ export default function FamilyScreen() {
 
   function cancelInvite() {
     if (!invitation || cancellingInvite) return;
-    Alert.alert('Cancel invite?', 'This link will stop working.', [
+    showAlert('Cancel invite?', 'This link will stop working.', [
       { text: 'Keep invite', style: 'cancel' },
       {
         text: 'Cancel Invite',
@@ -167,7 +169,7 @@ export default function FamilyScreen() {
   }
 
   async function joinFamily(choice?: 'restore' | 'new') {
-    const token = joinToken.trim();
+    const token = inviteToken(joinToken);
     if (!token) return;
     setBusy(true);
     setError(null);
@@ -175,7 +177,7 @@ export default function FamilyScreen() {
       const result = await familyApi.acceptInvitation(token, choice);
       if (result.restoration && !result.joined) {
         const expiry = restorationExpiryText(result.restoration.restoreUntil);
-        Alert.alert(
+        showAlert(
           'We found a previous membership in this family.',
           `${expiry ? `${expiry}\n\n` : ''}Would you like to restore your previous membership?`,
           [
@@ -539,21 +541,20 @@ export default function FamilyScreen() {
       </View>
       <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={16} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
         {missing ? (
           <View style={styles.setup}>
             <Text style={styles.setupTitle}>Name your family</Text>
-            <Text style={styles.setupDetail}>This creates the household you own. You can add people after it exists, or join one with an invite token.</Text>
+            <Text style={styles.setupDetail}>This creates the household you own. You can add people after it exists, or join one with an Invite Link from that family.</Text>
             <TextInput
               value={joinToken}
               onChangeText={setJoinToken}
-              placeholder="Invitation token"
+              placeholder="Invite link or code"
               placeholderTextColor={stitchColors.outline}
               autoCapitalize="none"
               style={styles.setupInput}
             />
-            <Pressable accessibilityRole="button" disabled={busy || !joinToken.trim()} onPress={() => void joinFamily()} style={styles.setupButton}>
-              <Text style={styles.setupButtonLabel}>{busy ? 'Joining...' : 'Join with token'}</Text>
+            <Pressable accessibilityRole="button" disabled={busy || !inviteToken(joinToken)} onPress={() => void joinFamily()} style={styles.setupButton}>
+              <Text style={styles.setupButtonLabel}>{busy ? 'Joining...' : 'Join with invite'}</Text>
             </Pressable>
             <TextInput
               value={familyName}
@@ -580,11 +581,19 @@ export default function FamilyScreen() {
               }}
               onPulse={() => void pulse()}
             />
+            {renaming ? (
+              <View style={styles.rename}>
+                <TextInput value={familyName} onChangeText={setFamilyName} style={styles.setupInput} />
+                <Pressable accessibilityRole="button" onPress={() => void renameFamily()} style={styles.setupButton}>
+                  <Text style={styles.setupButtonLabel}>Save name</Text>
+                </Pressable>
+              </View>
+            ) : null}
             <Pressable accessibilityRole="button" onPress={() => setJoinOpen((open) => !open)} style={styles.transfer}>
               <MaterialSymbol ios="person.badge.plus" android="group_add" size={20} color={stitchColors.secondary} />
               <View style={styles.addText}>
                 <Text style={styles.transferLabel}>Join with an invite</Text>
-                <Text style={styles.transferDetail}>Use a token from an Owner or a Full Access member. A recent membership can be restored.</Text>
+                <Text style={styles.transferDetail}>Paste the Invite Link from the Owner or a Full Access member. A recent membership can be restored.</Text>
               </View>
             </Pressable>
             {joinOpen ? (
@@ -592,12 +601,12 @@ export default function FamilyScreen() {
                 <TextInput
                   value={joinToken}
                   onChangeText={setJoinToken}
-                  placeholder="Invitation token"
+                  placeholder="Invite link or code"
                   placeholderTextColor={stitchColors.outline}
                   autoCapitalize="none"
                   style={styles.setupInput}
                 />
-                <Pressable accessibilityRole="button" disabled={busy || !joinToken.trim()} onPress={() => void joinFamily()} style={styles.setupButton}>
+                <Pressable accessibilityRole="button" disabled={busy || !inviteToken(joinToken)} onPress={() => void joinFamily()} style={styles.setupButton}>
                   <Text style={styles.setupButtonLabel}>{busy ? 'Joining...' : 'Continue'}</Text>
                 </Pressable>
               </View>
@@ -610,14 +619,6 @@ export default function FamilyScreen() {
                   <Text style={styles.transferDetail}>Choose an adult member to own this family. You stay a member.</Text>
                 </View>
               </Pressable>
-            ) : null}
-            {renaming ? (
-              <View style={styles.rename}>
-                <TextInput value={familyName} onChangeText={setFamilyName} style={styles.setupInput} />
-                <Pressable accessibilityRole="button" onPress={() => void renameFamily()} style={styles.setupButton}>
-                  <Text style={styles.setupButtonLabel}>Save name</Text>
-                </Pressable>
-              </View>
             ) : null}
             <View style={styles.addBar}>
               <Pressable accessibilityRole="button" onPress={() => { setEditing(null); setFormError(null); setAddOpen(true); }} style={styles.addCopy}>
@@ -700,6 +701,7 @@ export default function FamilyScreen() {
         onCancel={invitation ? () => cancelInvite() : undefined}
         onClose={() => setInviteOpen(false)}
       />
+      {error ? <ScreenNotice message={error} onDismiss={() => setError(null)} bottom={toast ? 88 : 24} /> : null}
       {toast ? (
         <View style={styles.toast}>
           <Text style={styles.toastText} numberOfLines={1}>{toast.message}</Text>
@@ -839,6 +841,12 @@ const styles = StyleSheet.create({
   toastText: { flex: 1, fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.surface },
   undo: { fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '800', color: stitchColors.secondaryFixed },
 });
+
+function inviteToken(value: string): string {
+  const trimmed = value.trim();
+  const fromLink = trimmed.match(/(?:^|\/)join\/([^/?#\s]+)/i);
+  return (fromLink?.[1] ?? trimmed).trim();
+}
 
 function familyMemberForContact(contact: EmergencyContact, members: FamilyMemberRecord[]): FamilyMemberRecord | undefined {
   if (contact.familyMemberId) return members.find((member) => member.id === contact.familyMemberId && !member.isDeleted);

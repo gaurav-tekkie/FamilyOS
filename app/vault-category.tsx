@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,21 +10,21 @@ import { DocumentSheet, type DocumentDraft } from '@/components/vault/DocumentSh
 import { NomineeSheet } from '@/components/vault/NomineeSheet';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { VaultToast } from '@/components/vault/VaultToast';
+import { ScreenNotice } from '@/components/ui/ScreenNotice';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import * as assetApi from '@/lib/assets/api';
 import type { AssetNominee } from '@/lib/assets/api';
 import { assetDetail, assetMeta } from '@/lib/assets/present';
-import type { FinancialAsset } from '@/lib/assets/types';
+import type { AssetType, FinancialAsset } from '@/lib/assets/types';
 import { authErrorMessage } from '@/lib/auth/errors';
 import * as documentApi from '@/lib/documents/api';
 import { captureDocumentPhoto } from '@/lib/documents/capture-photo';
 import { documentDetail, documentMeta, hasFile, needsAttention } from '@/lib/documents/present';
-import type { PickedFile, VaultDocument } from '@/lib/documents/types';
+import type { DocumentCategory, PickedFile, VaultDocument } from '@/lib/documents/types';
+import { showAlert } from '@/lib/ui/alert';
 import { confirmDuplicateSave, duplicateAsset, duplicateDocument } from '@/lib/vault/duplicate';
 import { documentTypeForAsset, vaultGroup } from '@/lib/vault/groups';
 import { assetKindLabel, documentKindLabel, optionalDate, quickAddChoices, type QuickAddChoice } from '@/lib/vault/quick-add';
-import type { AssetType } from '@/lib/assets/types';
-import type { DocumentCategory } from '@/lib/documents/types';
 
 export default function VaultCategoryScreen() {
   const { id, choice } = useLocalSearchParams<{ id?: string; choice?: string }>();
@@ -315,7 +315,7 @@ export default function VaultCategoryScreen() {
         setHidingId(pending.id);
         setError(message);
       }
-      Alert.alert('Could not undo', message);
+      showAlert('Could not undo', message);
     }
   }
 
@@ -392,7 +392,7 @@ export default function VaultCategoryScreen() {
           setError(message);
           setToast({ message });
         }
-        Alert.alert('Could not archive', message);
+        showAlert('Could not archive', message);
       }
     })();
   }
@@ -462,7 +462,7 @@ export default function VaultCategoryScreen() {
   function confirmDeleteSelected() {
     const count = selected.size;
     if (count === 0) return;
-    Alert.alert('Delete all', `Remove ${count} ${count === 1 ? 'record' : 'records'} from the vault? You can restore them later from Unarchive records.`, [
+    showAlert('Delete all', `Remove ${count} ${count === 1 ? 'record' : 'records'} from the vault? You can restore them later from Unarchive records.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete all', style: 'destructive', onPress: () => void deleteSelected() },
     ]);
@@ -527,7 +527,7 @@ export default function VaultCategoryScreen() {
     if (failures.length > 0) {
       const message = failures[0] ?? 'Could not archive every selected record';
       setError(message);
-      Alert.alert('Could not archive', message);
+      showAlert('Could not archive', message);
     }
     setBusyId(null);
   }
@@ -621,7 +621,6 @@ export default function VaultCategoryScreen() {
       </SafeAreaView>
       <ScrollView contentContainerStyle={styles.content}>
         {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
         {attentionCount > 0 ? (
           <Text style={styles.notice}>
             {attentionCount === 1 ? '1 record needs attention.' : `${attentionCount} records need attention.`} Use Fix to clear it.
@@ -702,7 +701,7 @@ export default function VaultCategoryScreen() {
               title={asset.assetName}
               detail={notes || `${assetMeta(asset)} · ${assetDetail(asset)}`}
               action={attachment ? 'Open' : notes ? 'View' : undefined}
-              onPress={attachment ? () => void openDocument(attachment, setError) : notes ? () => Alert.alert(asset.assetName, notes) : undefined}
+              onPress={attachment ? () => void openDocument(attachment, setError) : notes ? () => showAlert(asset.assetName, notes) : undefined}
               selected={fullVault && selected.has(assetKey(asset.id))}
               onSelect={fullVault ? () => toggleSelected(assetKey(asset.id)) : undefined}
               onUpdate={() => setEditingAsset(asset)}
@@ -776,6 +775,7 @@ export default function VaultCategoryScreen() {
         onSave={saveNominee}
         onRemove={(nominee) => void removeNominee(nominee)}
       />
+      {error ? <ScreenNotice message={error} onDismiss={() => setError(null)} bottom={toast ? 96 : 24} safe /> : null}
       {toast ? <VaultToast message={toast.message} onUndo={toast.onUndo} onDismiss={() => setToast(null)} /> : null}
     </View>
   );
@@ -891,8 +891,9 @@ async function fileAssetDocument(asset: FinancialAsset, draft: AssetDraft): Prom
 }
 
 function chooseFileSource(): Promise<'file' | 'camera' | null> {
+  if (Platform.OS === 'web') return Promise.resolve('file');
   return new Promise((resolve) => {
-    Alert.alert('Add a file', undefined, [
+    showAlert('Add a file', undefined, [
       { text: 'Choose a file', onPress: () => resolve('file') },
       { text: 'Take a photo', onPress: () => resolve('camera') },
       { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },

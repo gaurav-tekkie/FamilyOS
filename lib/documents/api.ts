@@ -66,6 +66,7 @@ export async function uploadDocument(id: string, picked: PickedFile): Promise<Va
     try {
       return await uploadWithFile(id, picked);
     } catch (cause) {
+      if (cannotReadForUpload(cause)) return uploadFromDeviceUri(id, picked);
       if (!(cause instanceof ApiError) || cause.status !== 400 || !/choose a file/i.test(cause.message)) throw cause;
     }
   }
@@ -90,6 +91,43 @@ export async function uploadDocument(id: string, picked: PickedFile): Promise<Va
   });
   if (!response.ok) throw await errorFrom(response);
   return (await response.json()) as VaultDocument;
+}
+
+function cannotReadForUpload(cause: unknown): boolean {
+  const message = cause instanceof Error ? cause.message : '';
+  return /missing ['"]?read['"]? permission/i.test(message);
+}
+
+async function uploadFromDeviceUri(id: string, picked: PickedFile, retry = true): Promise<VaultDocument> {
+  const session = await readSession();
+  const body = new FormData();
+  body.append('file', {
+    uri: picked.uri,
+    name: picked.name || 'document',
+    type: picked.mimeType ?? 'application/octet-stream',
+  } as unknown as Blob);
+  const result = await sendFilePart(`${apiBaseUrl}/documents/${id}/upload`, body, session?.accessToken);
+  if (result.status === 401 && retry) {
+    const token = await refreshAccessToken();
+    if (token) return uploadFromDeviceUri(id, picked, false);
+  }
+  if (result.status < 200 || result.status >= 300) {
+    const payload = JSON.parse(result.text || '{}') as { title?: string; detail?: string };
+    throw new ApiError(result.status, payload.title ?? 'Request failed', payload.detail);
+  }
+  return JSON.parse(result.text) as VaultDocument;
+}
+
+function sendFilePart(url: string, body: FormData, token?: string): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', url);
+    request.setRequestHeader('accept', 'application/json');
+    if (token) request.setRequestHeader('authorization', `Bearer ${token}`);
+    request.onload = () => resolve({ status: request.status, text: request.responseText });
+    request.onerror = () => reject(new Error('Could not upload the selected file'));
+    request.send(body);
+  });
 }
 
 async function uploadWithFile(id: string, picked: PickedFile, retry = true): Promise<VaultDocument> {

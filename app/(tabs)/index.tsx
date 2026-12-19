@@ -10,6 +10,7 @@ import { QuickAddBar } from '@/components/home/QuickAddBar';
 import { QuickAddSheet } from '@/components/home/QuickAddSheet';
 import { ReadinessCard } from '@/components/home/ReadinessCard';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
+import { ScreenNotice } from '@/components/ui/ScreenNotice';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/session';
@@ -135,7 +136,6 @@ export default function HomeScreen() {
       </View>
       <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={16} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
         {missingFamily ? (
           <Pressable accessibilityRole="button" onPress={() => router.push('/family')} style={styles.setup}>
             <Text style={styles.setupTitle}>Set up your family</Text>
@@ -221,6 +221,7 @@ export default function HomeScreen() {
           });
         }}
       />
+      {error ? <ScreenNotice message={error} onDismiss={() => setError(null)} /> : null}
     </View>
   );
 }

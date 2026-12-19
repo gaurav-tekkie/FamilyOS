@@ -20,7 +20,7 @@ export function VaultToast({ message, onUndo, onDismiss }: VaultToastProps) {
         <View style={styles.icon}>
           <MaterialSymbol ios="archivebox" android="archive" size={17} color={stitchColors.tertiaryFixed} />
         </View>
-        <Text style={styles.message} numberOfLines={1}>
+        <Text style={styles.message} numberOfLines={4}>
           {message}
         </Text>
       </View>

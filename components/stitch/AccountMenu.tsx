@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
@@ -10,6 +10,7 @@ import * as authApi from '@/lib/auth/api';
 import { useAuth } from '@/lib/auth/session';
 import { useProfilePhoto } from '@/lib/auth/use-profile-photo';
 import { pickPhoto, uploadProfilePhoto } from '@/lib/family/photos';
+import { showAlert } from '@/lib/ui/alert';
 import type { PickedFile } from '@/lib/documents/types';
 
 type AccountMenuProps = {
@@ -54,7 +55,7 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
 
   function confirmSignOut() {
     onClose();
-    Alert.alert('Sign out?', `${name} will need to sign in again to open this family.`, [
+    showAlert('Sign out?', `${name} will need to sign in again to open this family.`, [
       { text: 'Stay signed in', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
     ]);

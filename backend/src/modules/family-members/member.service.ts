@@ -1,4 +1,5 @@
 import type { FamilyMember, FamilyRole } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
 import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
 import { assertPhoto, readPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
@@ -21,12 +22,14 @@ export class MemberService {
   async list(familyId: string, actorId: string, includeDeleted: boolean): Promise<FamilyMemberResponse[]> {
     await this.families.authorizeMember(familyId, actorId);
     const members = await this.members.listByFamily(familyId, includeDeleted);
-    return members.map(toMember);
+    const ownerUserId = await this.ownerUserId(familyId);
+    return members.map((member) => toMember(member, ownerUserId));
   }
 
   async create(familyId: string, actorId: string, input: CreateMemberInput): Promise<FamilyMemberResponse> {
     await this.families.authorizeManager(familyId, actorId);
     await this.assertLinkedUser(familyId, input.userId);
+    await this.assertOwnerIsNotHelper(familyId, input.userId ?? null, input.relationship, input.isExecutor === true || input.accessLevel === 2);
     const mobile = mobileValue(input.mobile);
     if (mobile) {
       const existing = await this.members.findActiveByPhone(familyId, mobile);
@@ -56,7 +59,7 @@ export class MemberService {
       accessLevel: input.accessLevel ?? 0,
     });
     await this.joinMatchingAccount(mobile);
-    const saved = toMember(member);
+    const saved = await this.present(member);
     await recordActivity({
       familyId,
       actorId,
@@ -71,7 +74,7 @@ export class MemberService {
 
   async get(familyId: string, memberId: string, actorId: string): Promise<FamilyMemberResponse> {
     await this.families.authorizeMember(familyId, actorId);
-    return toMember(await this.requireMember(familyId, memberId));
+    return this.present(await this.requireMember(familyId, memberId));
   }
 
   async update(familyId: string, memberId: string, actorId: string, input: UpdateMemberInput): Promise<FamilyMemberResponse> {
@@ -111,13 +114,16 @@ export class MemberService {
     if (input.isEmergencyContact === true) data.emergencyOptOut = false;
     if (data.emergencyOptOut === true) data.isEmergencyContact = false;
     if (input.accessLevel !== undefined) data.accessLevel = input.accessLevel;
+    if (data.isExecutor === true) {
+      await this.assertOwnerIsNotHelper(member.familyId, member.userId, member.relationship, true);
+    }
     if (input.isVerified !== undefined) data.isVerified = input.isVerified;
     if (input.profileCompletionPct !== undefined) data.profileCompletionPct = input.profileCompletionPct;
     if (input.lastReviewedAt !== undefined) {
       data.lastReviewedAt = input.lastReviewedAt === null ? null : new Date(input.lastReviewedAt);
     }
 
-    const saved = toMember(await this.members.update(member.id, data));
+    const saved = await this.present(await this.members.update(member.id, data));
     if (data.mobile) await this.joinMatchingAccount(data.mobile);
     await recordActivity({
       familyId: member.familyId,
@@ -139,7 +145,7 @@ export class MemberService {
       throw new AppError(403, 'Forbidden', 'You can update your own profile');
     }
     const photoUrl = await writePhoto(`members/${familyId}/${member.id}`, file.mimetype, file.buffer);
-    const saved = toMember(await this.members.update(member.id, { photoUrl }));
+    const saved = await this.present(await this.members.update(member.id, { photoUrl }));
     await recordActivity({
       familyId,
       actorId,
@@ -167,9 +173,9 @@ export class MemberService {
       throw new AppError(404, 'Not Found', 'Member not found');
     }
     if (!member.isDeleted) {
-      return toMember(member);
+      return this.present(member);
     }
-    const saved = toMember(await this.members.restore(member.id));
+    const saved = await this.present(await this.members.restore(member.id));
     await recordActivity({
       familyId,
       actorId,
@@ -233,7 +239,7 @@ export class MemberService {
         await this.familyRecords.createMembership({ familyId: existing.familyId, userId, role: 'MEMBER' satisfies FamilyRole });
       }
     }
-    const saved = toMember(await this.members.update(existing.id, {
+    const saved = await this.present(await this.members.update(existing.id, {
       userId,
       fullName: input.fullName.trim(),
       mobile,
@@ -261,6 +267,23 @@ export class MemberService {
     if (account) await this.families.prepareHousehold(account.id);
   }
 
+  private async ownerUserId(familyId: string): Promise<string | null> {
+    const owner = await prisma.familyMembership.findFirst({ where: { familyId, role: 'OWNER' }, select: { userId: true } });
+    return owner?.userId ?? null;
+  }
+
+  private async present(member: FamilyMember): Promise<FamilyMemberResponse> {
+    return toMember(member, await this.ownerUserId(member.familyId));
+  }
+
+  private async assertOwnerIsNotHelper(familyId: string, userId: string | null, relationship: string, becomingHelper: boolean): Promise<void> {
+    if (!becomingHelper) return;
+    const owner = await prisma.familyMembership.findFirst({ where: { familyId, role: 'OWNER' }, select: { userId: true } });
+    if (relationship === 'SELF' || (userId != null && owner?.userId === userId)) {
+      throw new AppError(400, 'Bad Request', 'The household owner cannot be their own trusted helper');
+    }
+  }
+
   private async requireMember(familyId: string, memberId: string): Promise<FamilyMember> {
     const member = await this.members.findActiveById(familyId, memberId);
     if (!member) {
@@ -284,7 +307,7 @@ export class MemberService {
   }
 }
 
-function toMember(member: FamilyMember): FamilyMemberResponse {
+function toMember(member: FamilyMember, ownerUserId: string | null): FamilyMemberResponse {
   return {
     id: member.id,
     familyId: member.familyId,
@@ -306,6 +329,7 @@ function toMember(member: FamilyMember): FamilyMemberResponse {
     profileCompletionPct: member.profileCompletionPct === null ? null : Number(member.profileCompletionPct),
     lastReviewedAt: member.lastReviewedAt?.toISOString() ?? null,
     isDeleted: member.isDeleted,
+    isOwner: Boolean(ownerUserId && member.userId === ownerUserId),
     createdAt: member.createdAt.toISOString(),
     updatedAt: member.updatedAt.toISOString(),
   };

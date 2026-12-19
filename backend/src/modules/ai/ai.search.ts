@@ -1,6 +1,10 @@
 import type { FamilySnapshot } from './family-snapshot.js';
 import { emergencyRoster } from './emergency-roster.js';
 import type { AskCitation } from './ai.types.js';
+import { answerAskIntent } from './ai.intent.js';
+import { vaultGroupForAsset, vaultGroupForDocument } from './ai.vault.js';
+
+export { vaultGroupForAsset, vaultGroupForDocument };
 
 const STOP_WORDS = new Set([
   'where', 'is', 'our', 'the', 'a', 'an', 'and', 'or', 'what', 'who', 'which', 'are', 'for', 'my',
@@ -14,7 +18,7 @@ const TOPIC_PATTERNS: Record<string, RegExp> = {
   will: /will|testament|legacy|executor|legal/,
   property: /property|deed|mortgage|loan|home/,
   banking: /bank|account|routing/,
-  school: /school|education|student/,
+  school: /school|education|student|child|children|kid|minor/,
   pets: /pet|vet|dog|cat|vaccination/,
   travel: /passport|visa|travel|identity/,
 };
@@ -64,7 +68,7 @@ export function rankCitations(snapshot: FamilySnapshot, query: string, topic: st
         phone: member.mobile,
         vaultGroupId: null,
       },
-      haystack: [member.fullName, member.nickname, member.relationship, member.mobile, member.email, memberRoles(member)].join(' '),
+      haystack: [member.fullName, member.nickname, member.relationship, member.mobile, member.email, memberRoles(member), childSynonyms(member)].join(' '),
       topicHit: topicHit(topic, { member, text: member.fullName }),
     }, words, topicPattern)),
     ...snapshot.contacts.map((contact) => scoreRecord({
@@ -105,6 +109,9 @@ export function rankCitations(snapshot: FamilySnapshot, query: string, topic: st
     });
   }
 
+  const intent = answerAskIntent(snapshot, query);
+  if (intent) return intent.slice(0, 8);
+
   if (asksForEmergencyContacts(query, words)) {
     return emergencyRoster(snapshot.contacts, snapshot.members, snapshot.archivedMemberIds)
       .filter((person) => Boolean(person.phone?.replace(/\D/g, '')) && person.name.trim().toLowerCase() !== 'contact')
@@ -134,6 +141,26 @@ function asksForEmergencyContacts(query: string, words: string[]): boolean {
   return /emergency\s+contacts?/.test(query.toLowerCase()) || (words.includes('emergency') && words.some((word) => word.startsWith('contact')));
 }
 
+function asksForChildren(query: string): boolean {
+  return /\b(children|child|kids?|minors?)\b/.test(query.toLowerCase());
+}
+
+function isChildMember(member: { relationship: string; dateOfBirth?: Date | string | null }): boolean {
+  if (member.relationship === 'CHILD') return true;
+  if (!member.dateOfBirth) return false;
+  const born = member.dateOfBirth instanceof Date ? member.dateOfBirth : new Date(member.dateOfBirth);
+  if (Number.isNaN(born.getTime())) return false;
+  const today = new Date();
+  let age = today.getUTCFullYear() - born.getUTCFullYear();
+  const month = today.getUTCMonth() - born.getUTCMonth();
+  if (month < 0 || (month === 0 && today.getUTCDate() < born.getUTCDate())) age -= 1;
+  return age < 18;
+}
+
+function childSynonyms(member: { relationship: string; dateOfBirth?: Date | string | null }): string {
+  return isChildMember(member) ? 'child children kid minor school student' : '';
+}
+
 function scoreRecord(
   record: { citation: AskCitation; haystack: string; topicHit: boolean },
   words: string[],
@@ -144,7 +171,9 @@ function scoreRecord(
   for (const word of words) {
     if (wordMatches(haystack, word)) score += 2;
   }
-  const topicRelated = words.length === 0 || words.some((word) => topicPattern?.test(word) || wordMatches(haystack, word));
+  const topicRelated = words.length === 0
+    || record.topicHit
+    || words.some((word) => topicPattern?.test(word) || wordMatches(haystack, word));
   if (record.topicHit && topicRelated) score += 3;
   return { ...record.citation, score };
 }
@@ -168,7 +197,7 @@ function topicHit(topic: string | null, record: {
   assetType?: string;
   documentType?: string | null;
   instructionCategory?: string;
-  member?: { relationship: string; isGuardian: boolean; isEmergencyContact: boolean; isExecutor: boolean };
+  member?: { relationship: string; dateOfBirth?: Date | string | null; isGuardian: boolean; isEmergencyContact: boolean; isExecutor: boolean };
   text: string;
 }): boolean {
   if (!topic) return false;
@@ -183,7 +212,7 @@ function topicHit(topic: string | null, record: {
     case 'will':
       return record.documentType === 'LEGAL' || record.instructionCategory === 'LEGACY' || record.instructionCategory === 'LEGAL' || record.member?.isExecutor === true;
     case 'school':
-      return record.documentType === 'EDUCATION' || record.member?.relationship === 'CHILD';
+      return record.documentType === 'EDUCATION' || Boolean(record.member && isChildMember(record.member));
     case 'travel':
       return record.documentType === 'IDENTITY';
     case 'pets':
@@ -228,32 +257,6 @@ function documentSynonyms(documentType: string | null): string {
     case 'EDUCATION': return 'school education';
     case 'VEHICLE': return 'vehicle car';
     default: return '';
-  }
-}
-
-export function vaultGroupForAsset(assetType: string): string {
-  switch (assetType) {
-    case 'BANK_ACCOUNT': return 'bank';
-    case 'INSURANCE': return 'insurance';
-    case 'LOAN':
-    case 'PROPERTY': return 'property';
-    case 'EMERGENCY_INFO':
-    case 'GOLD': return 'keys';
-    default: return 'other';
-  }
-}
-
-export function vaultGroupForDocument(documentType: string | null): string {
-  switch (documentType) {
-    case 'INSURANCE': return 'insurance';
-    case 'PROPERTY': return 'property';
-    case 'IDENTITY': return 'identity';
-    case 'BANKING': return 'bank';
-    case 'LEGAL': return 'legal';
-    case 'VEHICLE': return 'vehicles';
-    case 'MEDICAL': return 'medical';
-    case 'EDUCATION': return 'education';
-    default: return 'other';
   }
 }
 

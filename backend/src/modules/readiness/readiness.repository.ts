@@ -86,7 +86,7 @@ export class ReadinessRepository {
         where: { familyId, isDeleted: false },
         select: { accessLevel: true, isExecutor: true, isGuardian: true },
       }),
-      this.db.legacyReleaseRule.findUnique({ where: { familyId }, select: { id: true } }),
+      this.db.legacyReleaseRule.findFirst({ where: { familyId }, select: { id: true } }),
     ]);
     return { assets, members, hasLegacyRule: legacy !== null };
   }

@@ -105,6 +105,7 @@ export function sortMembers(members: FamilyMemberRecord[]): FamilyMemberRecord[]
 }
 
 function memberRank(member: FamilyMemberRecord): number {
+  if (member.isOwner) return -2;
   if (member.relationship === 'SELF') return -1;
   const rank = RELATIONSHIP_ORDER.indexOf(relationshipLabel(member) as (typeof RELATIONSHIP_ORDER)[number]);
   return rank === -1 ? RELATIONSHIP_ORDER.length : rank;

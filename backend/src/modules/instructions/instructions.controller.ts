@@ -27,6 +27,10 @@ export class InstructionController {
     res.status(204).send();
   });
 
+  restore = handle(async (req, res) => {
+    res.status(200).json(await this.instructions.restore(param(req, 'familyId'), param(req, 'instructionId'), requireUserId(req)));
+  });
+
   listConfidential = handle(async (req, res) => {
     res.status(200).json(await this.instructions.listConfidential(param(req, 'familyId'), requireUserId(req), queryFlag(req.query.includeDeleted)));
   });
@@ -48,8 +52,13 @@ export class InstructionController {
     res.status(204).send();
   });
 
+  restoreConfidential = handle(async (req, res) => {
+    res.status(200).json(await this.instructions.restoreConfidential(param(req, 'familyId'), param(req, 'instructionId'), requireUserId(req)));
+  });
+
   release = handle(async (req, res) => {
-    res.status(200).json(await this.instructions.release(param(req, 'familyId'), param(req, 'instructionId'), requireUserId(req)));
+    const password = typeof req.body?.password === 'string' ? req.body.password : undefined;
+    res.status(200).json(await this.instructions.release(param(req, 'familyId'), param(req, 'instructionId'), requireUserId(req), password));
   });
 
   audit = handle(async (req, res) => {

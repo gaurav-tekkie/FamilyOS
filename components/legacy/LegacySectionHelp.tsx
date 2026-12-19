@@ -1,7 +1,8 @@
-import { Alert, Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { stitchColors } from '@/constants/stitch';
+import { showAlert } from '@/lib/ui/alert';
 
 type LegacySectionHelpProps = {
   accessibilityLabel: string;
@@ -15,7 +16,7 @@ export function LegacySectionHelp({ accessibilityLabel, title, message }: Legacy
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       hitSlop={8}
-      onPress={() => Alert.alert(title, message)}
+      onPress={() => showAlert(title, message)}
       style={styles.hit}>
       <MaterialSymbol ios="info.circle" android="info" size={16} color={stitchColors.onSurfaceVariant} />
     </Pressable>

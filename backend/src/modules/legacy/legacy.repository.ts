@@ -5,19 +5,19 @@ import type { LegacyRuleWrite } from './legacy.types.js';
 export class LegacyRepository {
   constructor(private readonly db: PrismaClient) {}
 
-  findByFamily(familyId: string): Promise<LegacyReleaseRule | null> {
-    return this.db.legacyReleaseRule.findUnique({ where: { familyId } });
+  findOwn(familyId: string, ownerUserId: string): Promise<LegacyReleaseRule | null> {
+    return this.db.legacyReleaseRule.findUnique({ where: { familyId_ownerUserId: { familyId, ownerUserId } } });
   }
 
-  list(familyId: string): Promise<LegacyReleaseRule[]> {
-    return this.db.legacyReleaseRule.findMany({ where: { familyId }, orderBy: { createdAt: 'desc' } });
+  listOwn(familyId: string, ownerUserId: string): Promise<LegacyReleaseRule[]> {
+    return this.db.legacyReleaseRule.findMany({ where: { familyId, ownerUserId }, orderBy: { createdAt: 'desc' } });
   }
 
   findInFamily(familyId: string, id: string): Promise<LegacyReleaseRule | null> {
     return this.db.legacyReleaseRule.findFirst({ where: { id, familyId } });
   }
 
-  save(familyId: string, input: LegacyRuleWrite): Promise<LegacyReleaseRule> {
+  save(familyId: string, ownerUserId: string, input: LegacyRuleWrite): Promise<LegacyReleaseRule> {
     const data = {
       inactivityDays: input.inactivityDays ?? null,
       requiredApprovals: input.requiredApprovals,
@@ -25,16 +25,17 @@ export class LegacyRepository {
       status: input.status,
     };
     return this.db.legacyReleaseRule.upsert({
-      where: { familyId },
-      create: { familyId, ...data },
+      where: { familyId_ownerUserId: { familyId, ownerUserId } },
+      create: { familyId, ownerUserId, ...data },
       update: { ...data, updatedAt: new Date() },
     });
   }
 
-  create(familyId: string, input: LegacyRuleWrite): Promise<LegacyReleaseRule> {
+  create(familyId: string, ownerUserId: string, input: LegacyRuleWrite): Promise<LegacyReleaseRule> {
     return this.db.legacyReleaseRule.create({
       data: {
         familyId,
+        ownerUserId,
         inactivityDays: input.inactivityDays ?? null,
         requiredApprovals: input.requiredApprovals,
         ownerReleaseEnabled: input.ownerReleaseEnabled,

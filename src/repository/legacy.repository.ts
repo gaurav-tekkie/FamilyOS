@@ -6,7 +6,7 @@ export class LegacyRepository {
   constructor(private readonly db: PrismaClient) {}
 
   findByFamily(familyId: string): Promise<LegacyReleaseRule | null> {
-    return this.db.legacyReleaseRule.findUnique({ where: { familyId } });
+    return this.db.legacyReleaseRule.findFirst({ where: { familyId } });
   }
 
   save(familyId: string, input: LegacyRuleWrite): Promise<LegacyReleaseRule> {
@@ -16,10 +16,14 @@ export class LegacyRepository {
       ownerReleaseEnabled: input.ownerReleaseEnabled,
       status: input.status,
     };
-    return this.db.legacyReleaseRule.upsert({
-      where: { familyId },
-      create: { familyId, ...data },
-      update: { ...data, updatedAt: new Date() },
+    return this.db.legacyReleaseRule.findFirst({ where: { familyId } }).then((current) => {
+      if (!current) {
+        throw new Error('A personal Legacy plan is required');
+      }
+      return this.db.legacyReleaseRule.update({
+        where: { id: current.id },
+        data: { ...data, updatedAt: new Date() },
+      });
     });
   }
 }

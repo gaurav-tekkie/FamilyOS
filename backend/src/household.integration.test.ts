@@ -14,7 +14,7 @@ let server: ReturnType<typeof app.listen>;
 let phones = 0;
 
 type Auth = { accessToken: string; refreshToken: string; user: { id: string; fullName: string } };
-type Member = { id: string; fullName: string; relationship: string; mobile: string | null; isGuardian: boolean; isExecutor: boolean; accessLevel: number; userId: string | null };
+type Member = { id: string; fullName: string; relationship: string; mobile: string | null; isGuardian: boolean; isExecutor: boolean; accessLevel: number; userId: string | null; isOwner?: boolean };
 type Doc = { id: string; fileName: string; isSharedWithFamily: boolean; uploadedById: string | null };
 type Membership = { id: string; userId: string; role: string; familyId: string };
 type Family = { id: string; familyName: string };
@@ -72,7 +72,23 @@ describe('household linking and vault sharing', () => {
     assert.equal(members.length, 1);
     assert.equal(members[0]?.relationship, 'SELF');
     assert.equal(members[0]?.userId, owner.user.id);
+    assert.equal(members[0]?.isOwner, true);
     assert.equal(memberships.some((item) => item.role === 'OWNER' && item.userId === owner.user.id), true);
+  });
+
+  it('keeps the household owner marked even when that profile is not SELF', async () => {
+    const owner = await register('Ranked Owner');
+    const spouse = await addMember(owner, { fullName: 'Ranked Spouse', relationship: 'SPOUSE', mobile: nextPhone() });
+    const before = await ok<(Member & { isOwner: boolean })[]>(owner, '/api/v1/families/members');
+    const ownerProfile = before.find((member) => member.userId === owner.user.id);
+    assert.ok(ownerProfile);
+    assert.equal(ownerProfile.isOwner, true);
+    assert.equal(before.find((member) => member.id === spouse.id)?.isOwner, false);
+    await prisma.familyMember.update({ where: { id: ownerProfile.id }, data: { relationship: 'PARENT' } });
+    const after = await ok<(Member & { isOwner: boolean; relationship: string })[]>(owner, '/api/v1/families/members');
+    const ranked = after.find((member) => member.id === ownerProfile.id);
+    assert.equal(ranked?.relationship, 'PARENT');
+    assert.equal(ranked?.isOwner, true);
   });
 
   it('saves spouse, child, dependent, parent, and guardian without duplicates', async () => {

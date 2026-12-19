@@ -5,6 +5,8 @@ import { familyRepository } from '../families/index.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import { recordActivity } from '../notifications/activity.js';
+import { hasActiveNoteGrant } from '../legacy/legacy-access.js';
+import { releaseConfidentialNow } from '../legacy/legacy-release.service.js';
 import { canCreateOwnDocument, canDeleteDocument, canEditDocument } from '../vault/permissions.js';
 import type { AuditResponse, ConfidentialResponse, ConfidentialWrite, InstructionResponse, InstructionWrite } from './instructions.types.js';
 import type { InstructionRepository } from './instructions.repository.js';
@@ -91,13 +93,35 @@ export class InstructionService {
     });
   }
 
+  async restore(familyId: string, instructionId: string, actorId: string): Promise<InstructionResponse> {
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
+    const current = await this.instructions.findAnyInFamily(familyId, instructionId);
+    if (!current) throw new AppError(404, 'Not Found', 'Instruction not found');
+    const saved = toInstruction(await this.instructions.update(current.id, { isDeleted: false, updatedAt: new Date() }));
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Family instruction restored',
+      message: `${saved.title} was restored.`,
+      notificationType: 'SYSTEM',
+      relatedEntityType: 'instruction',
+      relatedEntityId: saved.id,
+    });
+    return saved;
+  }
+
   async listConfidential(familyId: string, actorId: string, includeDeleted: boolean): Promise<ConfidentialResponse[]> {
     await this.families.authorizeMember(familyId, actorId);
     await familyRepository.restoreOriginRecords(actorId, familyId);
     const rows = await this.instructions.listConfidential(familyId, includeDeleted);
     const extra = await this.instructions.findConfidentialByIds(await familyRepository.ownedRecordIds(actorId, familyId, 'confidential_instructions'));
     const merged = [...new Map([...rows, ...extra].map((row) => [row.id, row])).values()];
-    return merged.map((row) => toConfidential(row, canRead(row, actorId)));
+    const visible = [];
+    for (const row of merged) {
+      if (row.isDeleted && row.createdByUserId !== actorId) continue;
+      if (await canReadNote(row, actorId)) visible.push(toConfidential(row, true));
+    }
+    return visible;
   }
 
   async createConfidential(familyId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
@@ -144,16 +168,14 @@ export class InstructionService {
   async getConfidential(familyId: string, instructionId: string, actorId: string): Promise<ConfidentialResponse> {
     await this.families.authorizeMember(familyId, actorId);
     const instruction = await this.requireConfidential(familyId, instructionId, actorId);
-    const readable = canRead(instruction, actorId);
-    if (readable) {
-      await this.instructions.addAudit({
-        instructionId: instruction.id,
-        performedByUserId: actorId,
-        performedForMemberId: instruction.recipientMemberId,
-        actionType: 'VIEWED',
-      });
-    }
-    return toConfidential(instruction, readable);
+    if (!await canReadNote(instruction, actorId)) throw new AppError(404, 'Not Found', 'Instruction not found');
+    await this.instructions.addAudit({
+      instructionId: instruction.id,
+      performedByUserId: actorId,
+      performedForMemberId: instruction.recipientMemberId,
+      actionType: 'VIEWED',
+    });
+    return toConfidential(instruction, true);
   }
 
   async updateConfidential(familyId: string, instructionId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
@@ -213,20 +235,40 @@ export class InstructionService {
     });
   }
 
-  async release(familyId: string, instructionId: string, actorId: string): Promise<ConfidentialResponse> {
-    await this.families.authorizeManager(familyId, actorId);
-    const current = await this.requireConfidential(familyId, instructionId, actorId);
-    const instruction = current.isReleased
-      ? current
-      : await this.instructions.updateConfidential(current.id, { isReleased: true, releasedAt: new Date(), updatedAt: new Date() });
-    if (!current.isReleased) {
-      await this.instructions.addAudit({
-        instructionId: instruction.id,
-        performedByUserId: actorId,
-        performedForMemberId: instruction.recipientMemberId,
-        actionType: 'RELEASED',
-      });
-    }
+  async restoreConfidential(familyId: string, instructionId: string, actorId: string): Promise<ConfidentialResponse> {
+    const current = await this.instructions.findAnyConfidential(familyId, instructionId);
+    if (!current) throw new AppError(404, 'Not Found', 'Instruction not found');
+    await this.assertInstructionDelete(familyId, actorId, current.createdByUserId);
+    const instruction = await this.instructions.updateConfidential(current.id, { isDeleted: false, updatedAt: new Date() });
+    await this.instructions.addAudit({
+      instructionId: instruction.id,
+      performedByUserId: actorId,
+      performedForMemberId: instruction.recipientMemberId,
+      actionType: 'UPDATED',
+    });
+    await recordActivity({
+      familyId,
+      actorId,
+      title: 'Secure information restored',
+      message: `${instruction.instructionTitle} was restored.`,
+      notificationType: 'ACCESS',
+      relatedEntityType: 'confidential_instruction',
+      relatedEntityId: instruction.id,
+      audience: 'actor',
+    });
+    return toConfidential(instruction, true);
+  }
+
+  async release(familyId: string, instructionId: string, actorId: string, password?: string): Promise<ConfidentialResponse> {
+    await this.families.authorizeMember(familyId, actorId);
+    await releaseConfidentialNow(familyId, actorId, instructionId, password);
+    const instruction = await this.requireConfidential(familyId, instructionId, actorId);
+    await this.instructions.addAudit({
+      instructionId: instruction.id,
+      performedByUserId: actorId,
+      performedForMemberId: instruction.recipientMemberId,
+      actionType: 'RELEASED',
+    });
     return toConfidential(instruction, true);
   }
 
@@ -280,8 +322,9 @@ export class InstructionService {
   }
 }
 
-function canRead(instruction: ConfidentialInstruction, actorId: string): boolean {
-  return instruction.isReleased || instruction.createdByUserId === actorId;
+async function canReadNote(instruction: ConfidentialInstruction, actorId: string): Promise<boolean> {
+  if (instruction.createdByUserId === actorId) return true;
+  return hasActiveNoteGrant(actorId, instruction.familyId, instruction.id);
 }
 
 function toInstruction(instruction: FamilyInstruction): InstructionResponse {

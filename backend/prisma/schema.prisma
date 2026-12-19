@@ -86,6 +86,36 @@ enum ReleaseRuleStatus {
   @@map("release_rule_status")
 }
 
+enum LegacyVerificationState {
+  GRACE_PERIOD
+  AWAITING_HELPER_APPROVAL
+  FINAL_NOTICE
+  RELEASED
+  CANCELLED
+  EXPIRED
+  ON_HOLD
+
+  @@map("legacy_verification_state")
+}
+
+enum LegacySubjectType {
+  DOCUMENT
+  ASSET
+  CONFIDENTIAL
+
+  @@map("legacy_subject_type")
+}
+
+enum LegacyRequestStatus {
+  PENDING
+  APPROVED
+  DISPUTED
+  EXPIRED
+  INVALIDATED
+
+  @@map("legacy_request_status")
+}
+
 enum ConfidentialityLevel {
   LOW
   MEDIUM
@@ -202,6 +232,13 @@ model User {
   passwordResetTokens           PasswordResetToken[]
   familyInvitations             FamilyInvitation[]
   membershipRestorations        MembershipRestoration[]
+  legacyHelperRequests          LegacyVerificationRequest[]
+  legacyReleaseGrants           LegacyReleaseGrant[]
+  legacyReleaseEvents           LegacyReleaseEvent[]
+  legacyPlanSetups              LegacyPlanSetup[]
+  legacyItemExclusions          LegacyItemExclusion[]
+  legacyReleaseRules            LegacyReleaseRule[]
+  legacyPlanHelpers             LegacyPlanHelper[]
 
   @@map("users")
 }
@@ -226,13 +263,18 @@ model Family {
   onboardingProgress       OnboardingProgress?
   readinessScoreHistory    ReadinessScoreHistory[]
   confidentialInstructions ConfidentialInstruction[]
-  legacyReleaseRule        LegacyReleaseRule?
+  legacyReleaseRules       LegacyReleaseRule[]
+  legacyPlanHelpers        LegacyPlanHelper[]
   invitations              FamilyInvitation[]
   auditEvents              FamilyAuditEvent[]
   membershipRestorations   MembershipRestoration[]
   assetOrigins             FinancialAsset[]           @relation("AssetOrigin")
   documentOrigins          Document[]                 @relation("DocumentOrigin")
   noteOrigins              ConfidentialInstruction[]  @relation("NoteOrigin")
+  legacyVerificationCases  LegacyVerificationCase[]
+  legacyItemRecipients     LegacyItemRecipient[]
+  legacyPlanSetups         LegacyPlanSetup[]
+  legacyItemExclusions     LegacyItemExclusion[]
 
   @@map("families")
 }
@@ -341,6 +383,11 @@ model FamilyMember {
   emergencyContacts               EmergencyContact[]
   confidentialInstructions        ConfidentialInstruction[]
   confidentialInstructionAudits   ConfidentialInstructionAudit[]
+  legacyItemRecipients            LegacyItemRecipient[]
+  legacyHelperRequests            LegacyVerificationRequest[]
+  legacyCaseItems                 LegacyCaseItem[]
+  legacyReleaseGrants             LegacyReleaseGrant[]
+  legacyPlanHelpers               LegacyPlanHelper[]
 
   @@index([familyId], map: "idx_family_members_family_id")
   @@map("family_members")
@@ -649,17 +696,185 @@ model ConfidentialInstructionAudit {
 
 model LegacyReleaseRule {
   id                   String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  familyId             String            @unique(map: "uq_legacy_release_rules_family") @map("family_id") @db.Uuid
+  familyId             String            @map("family_id") @db.Uuid
+  ownerUserId          String            @map("owner_user_id") @db.Uuid
   inactivityDays       Int?              @map("inactivity_days")
   requiredApprovals    Int               @default(0) @map("required_approvals")
   ownerReleaseEnabled  Boolean           @default(true) @map("owner_release_enabled")
   status               ReleaseRuleStatus @default(ACTIVE)
+  lastOwnerCheckInAt   DateTime          @default(now()) @map("last_owner_check_in_at") @db.Timestamp(6)
   createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt            DateTime          @default(now()) @map("updated_at") @db.Timestamp(6)
 
-  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  family Family                    @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner  User                      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  cases  LegacyVerificationCase[]
 
+  @@unique([familyId, ownerUserId])
   @@map("legacy_release_rules")
+}
+
+model LegacyPlanHelper {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId    String   @map("family_id") @db.Uuid
+  ownerUserId String   @map("owner_user_id") @db.Uuid
+  memberId    String   @map("member_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family Family       @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner  User         @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  member FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([familyId, ownerUserId, memberId])
+  @@index([familyId, ownerUserId], map: "idx_legacy_plan_helpers_owner")
+  @@map("legacy_plan_helpers")
+}
+
+model LegacyVerificationCase {
+  id                String                  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId          String                  @map("family_id") @db.Uuid
+  ruleId            String                  @map("rule_id") @db.Uuid
+  state             LegacyVerificationState
+  checkInSnapshot   DateTime                @map("check_in_snapshot") @db.Timestamp(6)
+  overdueAt         DateTime                @map("overdue_at") @db.Timestamp(6)
+  graceEndsAt       DateTime                @map("grace_ends_at") @db.Timestamp(6)
+  finalNoticeEndsAt DateTime?               @map("final_notice_ends_at") @db.Timestamp(6)
+  requiredApprovals Int                     @map("required_approvals")
+  holdReason        String?                 @map("hold_reason") @db.VarChar(200)
+  releasedAt        DateTime?               @map("released_at") @db.Timestamp(6)
+  cancelledAt       DateTime?               @map("cancelled_at") @db.Timestamp(6)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt         DateTime                @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family   Family                       @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  rule     LegacyReleaseRule            @relation(fields: [ruleId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  requests LegacyVerificationRequest[]
+  items    LegacyCaseItem[]
+  grants   LegacyReleaseGrant[]
+  events   LegacyReleaseEvent[]
+  contactAttempts LegacyNotificationAttempt[]
+
+  @@index([familyId, state], map: "idx_legacy_verification_cases_family_state")
+  @@index([ruleId, createdAt], map: "idx_legacy_verification_cases_rule")
+  @@map("legacy_verification_cases")
+}
+
+model LegacyVerificationRequest {
+  id             String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  caseId         String               @map("case_id") @db.Uuid
+  helperMemberId String               @map("helper_member_id") @db.Uuid
+  helperUserId   String               @map("helper_user_id") @db.Uuid
+  status         LegacyRequestStatus  @default(PENDING)
+  expiresAt      DateTime             @map("expires_at") @db.Timestamp(6)
+  respondedAt    DateTime?            @map("responded_at") @db.Timestamp(6)
+  authenticatedAt DateTime?           @map("authenticated_at") @db.Timestamp(6)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamp(6)
+
+  case         LegacyVerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  helperMember FamilyMember           @relation(fields: [helperMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  helperUser   User                   @relation(fields: [helperUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([caseId, helperUserId])
+  @@index([helperUserId], map: "idx_legacy_verification_requests_helper")
+  @@map("legacy_verification_requests")
+}
+
+model LegacyItemRecipient {
+  id              String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId        String            @map("family_id") @db.Uuid
+  subjectType     LegacySubjectType @map("subject_type")
+  subjectId       String            @map("subject_id") @db.Uuid
+  memberId        String            @map("member_id") @db.Uuid
+  createdByUserId String            @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family Family       @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  member FamilyMember @relation(fields: [memberId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([subjectType, subjectId, memberId])
+  @@index([familyId], map: "idx_legacy_item_recipients_family")
+  @@map("legacy_item_recipients")
+}
+
+model LegacyCaseItem {
+  id                String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  caseId            String            @map("case_id") @db.Uuid
+  subjectType       LegacySubjectType @map("subject_type")
+  subjectId         String            @map("subject_id") @db.Uuid
+  recipientMemberId String            @map("recipient_member_id") @db.Uuid
+  recipientUserId   String            @map("recipient_user_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamp(6)
+
+  case      LegacyVerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recipient FamilyMember           @relation(fields: [recipientMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([caseId, subjectType, subjectId, recipientUserId])
+  @@map("legacy_case_items")
+}
+
+model LegacyReleaseGrant {
+  id                String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  caseId            String            @map("case_id") @db.Uuid
+  familyId          String            @map("family_id") @db.Uuid
+  subjectType       LegacySubjectType @map("subject_type")
+  subjectId         String            @map("subject_id") @db.Uuid
+  recipientMemberId String            @map("recipient_member_id") @db.Uuid
+  recipientUserId   String            @map("recipient_user_id") @db.Uuid
+  grantedAt         DateTime          @default(now()) @map("granted_at") @db.Timestamp(6)
+  revokedAt         DateTime?         @map("revoked_at") @db.Timestamp(6)
+
+  case      LegacyVerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recipient FamilyMember           @relation(fields: [recipientMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user      User                   @relation(fields: [recipientUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([caseId, subjectType, subjectId, recipientUserId])
+  @@index([recipientUserId, familyId], map: "idx_legacy_release_grants_recipient")
+  @@map("legacy_release_grants")
+}
+
+model LegacyReleaseEvent {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  caseId      String   @map("case_id") @db.Uuid
+  familyId    String   @map("family_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  eventType   String   @map("event_type") @db.VarChar(80)
+  message     String   @db.VarChar(300)
+  dedupeKey   String   @unique @map("dedupe_key") @db.VarChar(200)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  case  LegacyVerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  actor User?                  @relation(fields: [actorUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([caseId], map: "idx_legacy_release_events_case")
+  @@map("legacy_release_events")
+}
+
+enum LegacyContactStatus {
+  UNCONFIRMED
+  DELIVERED
+  FAILED
+
+  @@map("legacy_contact_status")
+}
+
+model LegacyNotificationAttempt {
+  id             String              @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  caseId         String              @map("case_id") @db.Uuid
+  familyId       String              @map("family_id") @db.Uuid
+  userId         String              @map("user_id") @db.Uuid
+  purpose        String              @db.VarChar(40)
+  channel        String              @db.VarChar(20)
+  status         LegacyContactStatus @default(UNCONFIRMED)
+  failureReason  String?             @map("failure_reason") @db.VarChar(200)
+  notificationId String?             @map("notification_id") @db.Uuid
+  attemptNumber  Int                 @map("attempt_number")
+  attemptedAt    DateTime            @map("attempted_at") @db.Timestamp(6)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamp(6)
+
+  case LegacyVerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([caseId, purpose, status], map: "idx_legacy_notification_attempts_case_purpose")
+  @@map("legacy_notification_attempts")
 }
 
 model RefreshToken {
@@ -687,6 +902,38 @@ model OwnerCreatorBackfillLog {
 
   @@id([tableName, rowId])
   @@map("owner_creator_backfill_log")
+}
+
+model LegacyPlanSetup {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId     String    @map("family_id") @db.Uuid
+  ownerUserId  String    @map("owner_user_id") @db.Uuid
+  currentStep  Int       @default(1) @map("current_step")
+  selectedItems Json     @default("[]") @map("selected_items")
+  confirmedAt  DateTime? @map("confirmed_at") @db.Timestamp(6)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner  User   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([familyId, ownerUserId])
+  @@map("legacy_plan_setups")
+}
+
+model LegacyItemExclusion {
+  id          String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId    String            @map("family_id") @db.Uuid
+  ownerUserId String            @map("owner_user_id") @db.Uuid
+  subjectType LegacySubjectType @map("subject_type")
+  subjectId   String            @map("subject_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner  User   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([ownerUserId, subjectType, subjectId])
+  @@index([familyId], map: "idx_legacy_item_exclusions_family")
+  @@map("legacy_item_exclusions")
 }
 
 model PasswordResetToken {

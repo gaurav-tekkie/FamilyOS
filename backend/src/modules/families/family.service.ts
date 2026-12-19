@@ -10,6 +10,8 @@ import type {
   UpdateFamilyInput,
   UpdateMembershipInput,
 } from './families.types.js';
+import { activeLegacyGrants } from '../legacy/legacy-access.js';
+import { recordOwnerCheckIn } from '../legacy/legacy-release.service.js';
 import { recordActivity } from '../notifications/activity.js';
 import { canManageVault } from '../vault/permissions.js';
 import { canInviteMembers, canManageHouseholdProfile, canReceiveOwnership, canRemoveMembers, type MembershipActor } from './member-permissions.js';
@@ -25,6 +27,9 @@ export type VaultScope = {
   assetShares: Set<string>;
   documentEditors: Set<string>;
   assetEditors: Set<string>;
+  legacyDocumentIds: Set<string>;
+  legacyAssetIds: Set<string>;
+  legacyNoteIds: Set<string>;
 };
 
 export class FamilyService {
@@ -65,11 +70,12 @@ export class FamilyService {
 
   async vaultScope(familyId: string, actorId: string, membership?: FamilyMembership): Promise<VaultScope> {
     const row = membership ?? await this.requireMembership(familyId, actorId);
-    const [members, legacyReleased, documentShares, assetShares] = await Promise.all([
+    const [members, legacyReleased, documentShares, assetShares, legacyGrants] = await Promise.all([
       this.families.listActiveMembers(familyId),
       this.families.legacyReleased(familyId),
       this.families.actorDocumentShares(familyId, actorId),
       this.families.actorAssetShares(familyId, actorId),
+      activeLegacyGrants(actorId, familyId),
     ]);
     const mine = members.filter((member) => member.userId === actorId);
     const accessLevel = mine.reduce((highest, member) => Math.max(highest, member.accessLevel), 0);
@@ -83,6 +89,9 @@ export class FamilyService {
       assetShares: new Set(assetShares.map((share) => share.assetId)),
       documentEditors: new Set(documentShares.filter((share) => share.canEdit).map((share) => share.documentId)),
       assetEditors: new Set(assetShares.filter((share) => share.canEdit).map((share) => share.assetId)),
+      legacyDocumentIds: legacyGrants.documents,
+      legacyAssetIds: legacyGrants.assets,
+      legacyNoteIds: legacyGrants.notes,
     };
   }
 
@@ -127,6 +136,7 @@ export class FamilyService {
     await this.requireMembership(familyId, actorId);
     try {
       const family = toFamily(await this.families.checkIn(familyId));
+      await recordOwnerCheckIn(familyId, actorId);
       await recordActivity({
         familyId,
         actorId,

@@ -23,6 +23,7 @@ export type FamilyMemberResponse = {
   profileCompletionPct: number | null;
   lastReviewedAt: string | null;
   isDeleted: boolean;
+  isOwner: boolean;
   createdAt: string;
   updatedAt: string;
 };

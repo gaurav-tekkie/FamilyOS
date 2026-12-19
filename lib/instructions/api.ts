@@ -25,8 +25,8 @@ export type InstructionInput = {
   isActive?: boolean;
 };
 
-export function listInstructions(): Promise<FamilyInstruction[]> {
-  return api<FamilyInstruction[]>('/instructions');
+export function listInstructions(includeDeleted = false): Promise<FamilyInstruction[]> {
+  return api<FamilyInstruction[]>(includeDeleted ? '/instructions?includeDeleted=true' : '/instructions');
 }
 
 export function createInstruction(input: InstructionInput): Promise<FamilyInstruction> {
@@ -39,6 +39,10 @@ export function updateInstruction(id: string, input: Partial<InstructionInput>):
 
 export function deleteInstruction(id: string): Promise<void> {
   return api<void>(`/instructions/${id}`, { method: 'DELETE' });
+}
+
+export function restoreInstruction(id: string): Promise<FamilyInstruction> {
+  return api<FamilyInstruction>(`/instructions/${id}/restore`, { method: 'POST' });
 }
 
 export function isMissingFamily(error: unknown): boolean {

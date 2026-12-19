@@ -29,7 +29,7 @@ New records are `PRIVATE`.
 | `PRIVATE` | The owner only |
 | `SHARED` | The owner and the people named on the share |
 | `HOUSEHOLD` | Every active member of the household |
-| `LEGACY` | The owner until the legacy release is active. After release, the owner and members marked as executors |
+| `LEGACY` | An older marker. New preparation leaves visibility as `PRIVATE`, `SHARED`, or `HOUSEHOLD`. A leftover `LEGACY` record is visible to the owner, and to a named recipient only after a verified release grant. |
 
 The app switch "Visible to the whole household" sets `HOUSEHOLD`. The older flags `isSharedWithFamily` and `familyAccessible` are true only for `HOUSEHOLD`. A named share with nobody selected is rejected. A named share must be an active member of the same household.
 
@@ -41,7 +41,7 @@ A record the actor cannot see returns 404. A record they can see but cannot chan
 
 ### `canViewDocument()`
 
-True when the actor is the owner, the record is `HOUSEHOLD`, the record is `SHARED` and the actor is on the share list, or the record is `LEGACY`, the release is active, and the actor is an executor.
+True when the actor is the owner, the record is `HOUSEHOLD`, the record is `SHARED` and the actor is on the share list, or that person holds an active Legacy release grant for that record. A grant adds read-only access and does not change everyday visibility. Turning the Legacy plan on, missing a check-in, or being marked as a trusted helper does not grant access. The release rules are in `docs/legacy-release-blueprint.md`.
 
 Used by the Vault list, Vault details, downloads, Ask AI, search, the emergency brief, and Family Ready. Family Ready counts a file only when this actor can see a stored file.
 

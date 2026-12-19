@@ -27,6 +27,7 @@ instructionsRouter.post('/:familyId/instructions', validateParams(familyParamsSc
 instructionsRouter.get('/:familyId/instructions/:instructionId', validateParams(instructionParamsSchema), controller.get);
 instructionsRouter.patch('/:familyId/instructions/:instructionId', validateParams(instructionParamsSchema), validateBody(updateInstructionSchema), controller.update);
 instructionsRouter.delete('/:familyId/instructions/:instructionId', validateParams(instructionParamsSchema), controller.remove);
+instructionsRouter.post('/:familyId/instructions/:instructionId/restore', validateParams(instructionParamsSchema), controller.restore);
 instructionsRouter.get('/:familyId/confidential-instructions', validateParams(familyParamsSchema), validateQuery(confidentialListQuerySchema), controller.listConfidential);
 instructionsRouter.post('/:familyId/confidential-instructions', validateParams(familyParamsSchema), validateBody(createConfidentialSchema), controller.createConfidential);
 instructionsRouter.get('/:familyId/confidential-instructions/:instructionId/audit', validateParams(instructionParamsSchema), controller.audit);
@@ -34,3 +35,4 @@ instructionsRouter.post('/:familyId/confidential-instructions/:instructionId/rel
 instructionsRouter.get('/:familyId/confidential-instructions/:instructionId', validateParams(instructionParamsSchema), controller.getConfidential);
 instructionsRouter.patch('/:familyId/confidential-instructions/:instructionId', validateParams(instructionParamsSchema), validateBody(updateConfidentialSchema), controller.updateConfidential);
 instructionsRouter.delete('/:familyId/confidential-instructions/:instructionId', validateParams(instructionParamsSchema), controller.removeConfidential);
+instructionsRouter.post('/:familyId/confidential-instructions/:instructionId/restore', validateParams(instructionParamsSchema), controller.restoreConfidential);

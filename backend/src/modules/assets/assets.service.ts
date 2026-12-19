@@ -24,7 +24,10 @@ export class AssetService {
     await familyRepository.restoreOriginRecords(actorId, familyId);
     const scope = await this.scope(familyId, actorId);
     const rows = await this.assets.list(familyId, filter);
-    const elsewhere = (await this.assets.findByIds(await familyRepository.ownedRecordIds(actorId, familyId, 'financial_assets'))).filter((asset) =>
+    const elsewhere = (await this.assets.findByIds(
+      await familyRepository.ownedRecordIds(actorId, familyId, 'financial_assets', filter.includeDeleted === true),
+      filter.includeDeleted === true,
+    )).filter((asset) =>
       (!filter.assetType || asset.assetType === filter.assetType) && (!filter.assetStatus || asset.assetStatus === filter.assetStatus));
     const merged = [...new Map([...rows, ...elsewhere].map((asset) => [asset.id, asset])).values()];
     return this.present(merged.filter((asset) => canReadAsset(scope, actorId, asset)));
@@ -166,7 +169,7 @@ export class AssetService {
 
   async restore(familyId: string, assetId: string, actorId: string): Promise<AssetResponse> {
     const scope = await this.scope(familyId, actorId);
-    const asset = await this.assets.findAny(familyId, assetId);
+    const asset = await this.assets.findAny(familyId, assetId) ?? await this.assets.findOwned(assetId, actorId);
     if (asset) this.assertCanDelete(actorId, asset.createdByUserId);
     if (!asset?.isDeleted) throw new AppError(404, 'Not Found', 'Archived asset not found');
     const [saved] = await this.present([await this.assets.unarchive(asset.id)]);
@@ -185,7 +188,7 @@ export class AssetService {
 
   async purge(familyId: string, assetId: string, actorId: string): Promise<void> {
     const scope = await this.scope(familyId, actorId);
-    const asset = await this.assets.findAny(familyId, assetId);
+    const asset = await this.assets.findAny(familyId, assetId) ?? await this.assets.findOwned(assetId, actorId);
     if (asset) this.assertCanDelete(actorId, asset.createdByUserId);
     if (!asset) throw new AppError(404, 'Not Found', 'Asset not found');
     if (!asset.isDeleted) throw new AppError(400, 'Bad Request', 'Archive the record before deleting it');
@@ -404,6 +407,7 @@ function recordAccess(scope: VaultScope, actorId: string, asset: FinancialAsset)
     sharedWithActor: scope.assetShares.has(asset.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
+    legacyGrant: scope.legacyAssetIds.has(asset.id),
   };
 }
 

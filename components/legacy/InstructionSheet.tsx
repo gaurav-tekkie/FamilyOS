@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { instructionCategories, type InstructionCategory } from '@/lib/instructions/api';
@@ -27,24 +28,21 @@ type InstructionSheetProps = {
 
 export function InstructionSheet({ visible, heading = 'Add a guide', saveLabel = 'Save guide', initial, triggers, busy, error, onClose, onSave }: InstructionSheetProps) {
   const insets = useSafeAreaInsets();
-  const [title, setTitle] = useState('');
-  const [text, setText] = useState('');
-  const [category, setCategory] = useState<InstructionCategory>('FAMILY');
-  const [trigger, setTrigger] = useState(triggers?.[0] ?? 'MANUAL');
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [text, setText] = useState(initial?.instructionText ?? '');
+  const [category, setCategory] = useState<InstructionCategory>(initial?.category ?? 'FAMILY');
+  const [trigger, setTrigger] = useState(initial?.releaseTrigger ?? triggers?.[0] ?? 'MANUAL');
   const [localError, setLocalError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!visible) return;
-    setTitle(initial?.title ?? '');
-    setText(initial?.instructionText ?? '');
-    setCategory(initial?.category ?? 'FAMILY');
-    setTrigger(initial?.releaseTrigger ?? triggers?.[0] ?? 'MANUAL');
-    setLocalError(null);
-  }, [visible, initial, triggers]);
 
   return (
     <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-          <Text style={styles.heading}>{heading}</Text>
+          <View style={styles.header}>
+            <Text style={styles.heading}>{heading}</Text>
+            <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} hitSlop={8} style={styles.close}>
+              <MaterialSymbol ios="xmark" android="close" size={22} color={stitchColors.onSurfaceVariant} />
+            </Pressable>
+          </View>
+          <ScrollView style={styles.formScroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <TextInput accessibilityLabel="Title" value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={stitchColors.onSurfaceVariant} style={styles.input} />
           <TextInput
             accessibilityLabel="Instruction"
@@ -85,13 +83,18 @@ export function InstructionSheet({ visible, heading = 'Add a guide', saveLabel =
             style={styles.save}>
             <Text style={styles.saveLabel}>{busy ? 'Saving...' : saveLabel}</Text>
           </Pressable>
+          </ScrollView>
     </FormSheet>
   );
 }
 
 const styles = StyleSheet.create({
   sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: stitchColors.surface, padding: 20, gap: 10 },
-  heading: { fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: stitchColors.onSurface },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  heading: { flex: 1, fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: stitchColors.onSurface },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  formScroll: { flex: 1 },
+  form: { gap: 10, paddingBottom: 12 },
   input: { borderRadius: 12, backgroundColor: stitchColors.surfaceContainerLowest, paddingHorizontal: 14, paddingVertical: 12, fontFamily: stitchFontFamily, fontSize: 16, color: stitchColors.onSurface },
   multiline: { minHeight: 88, textAlignVertical: 'top' },
   categories: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

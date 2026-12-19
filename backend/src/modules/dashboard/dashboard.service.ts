@@ -177,7 +177,7 @@ export class DashboardService {
     const scope = await this.viewScope(family.id, actorId);
     const [assessment, rule, nominees, executors, documents, contacts] = await Promise.all([
       this.dashboard.assessment(family.id),
-      this.dashboard.legacyRule(family.id),
+      this.dashboard.legacyRule(family.id, actorId),
       this.dashboard.nomineeCount(family.id),
       this.dashboard.executorCount(family.id),
       this.visibleDocumentCount(family.id, scope, actorId),
@@ -261,6 +261,8 @@ type VaultView = {
   actorIsExecutor: boolean;
   documentShares: Set<string>;
   assetShares: Set<string>;
+  legacyDocumentIds: Set<string>;
+  legacyAssetIds: Set<string>;
 };
 
 function canSeeAsset(scope: VaultView, actorId: string, asset: { id: string; familyAccessible: boolean | null; visibility?: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY'; createdByUserId?: string | null }): boolean {
@@ -271,6 +273,7 @@ function canSeeAsset(scope: VaultView, actorId: string, asset: { id: string; fam
     sharedWithActor: scope.assetShares.has(asset.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
+    legacyGrant: scope.legacyAssetIds.has(asset.id),
   });
 }
 
@@ -288,6 +291,7 @@ function canSeeDocument(
     sharedWithActor: Boolean(document.id && scope.documentShares.has(document.id)),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
+    legacyGrant: Boolean(!document.assetId && document.id && scope.legacyDocumentIds.has(document.id)),
   });
 }
 
@@ -358,9 +362,9 @@ function attentionTasks(
 }
 
 function releaseLabel(status: string | null): string {
-  if (status === 'ACTIVE') return 'Release protocol active';
-  if (status === 'PAUSED') return 'Release protocol paused';
-  if (status === 'DISABLED') return 'Release protocol disabled';
+  if (status === 'ACTIVE') return 'Sharing preferences saved';
+  if (status === 'PAUSED') return 'Sharing preferences paused';
+  if (status === 'DISABLED') return 'Sharing preferences off';
   return 'Release rule';
 }
 

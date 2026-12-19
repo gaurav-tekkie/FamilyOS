@@ -25,6 +25,10 @@ export class InstructionRepository {
     return this.db.familyInstruction.findFirst({ where: { id: instructionId, familyId, ...active } });
   }
 
+  findAnyInFamily(familyId: string, instructionId: string): Promise<FamilyInstruction | null> {
+    return this.db.familyInstruction.findFirst({ where: { id: instructionId, familyId } });
+  }
+
   create(data: Prisma.FamilyInstructionUncheckedCreateInput): Promise<FamilyInstruction> {
     return this.db.familyInstruction.create({ data });
   }
@@ -51,6 +55,10 @@ export class InstructionRepository {
 
   findConfidential(familyId: string, instructionId: string): Promise<ConfidentialInstruction | null> {
     return this.db.confidentialInstruction.findFirst({ where: { id: instructionId, familyId, isDeleted: false } });
+  }
+
+  findAnyConfidential(familyId: string, instructionId: string): Promise<ConfidentialInstruction | null> {
+    return this.db.confidentialInstruction.findFirst({ where: { id: instructionId, familyId } });
   }
 
   createConfidential(data: Prisma.ConfidentialInstructionUncheckedCreateInput): Promise<ConfidentialInstruction> {

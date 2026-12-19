@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { router, useFocusEffect } from 'expo-router';
 
@@ -22,6 +22,7 @@ import type { AssetNominee } from '@/lib/assets/api';
 import { assetDetail, assetIcon, assetMeta, assetNeedsAttention } from '@/lib/assets/present';
 import type { AssetType, FinancialAsset } from '@/lib/assets/types';
 import { authErrorMessage } from '@/lib/auth/errors';
+import { showAlert } from '@/lib/ui/alert';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
 import * as documentApi from '@/lib/documents/api';
 import * as emergencyApi from '@/lib/emergency/api';
@@ -440,7 +441,7 @@ export default function VaultScreen() {
       if (mounted.current) hidePending(pending);
       const message = authErrorMessage(cause, 'Could not undo the archive');
       if (mounted.current) setToast({ message });
-      Alert.alert('Could not undo', message);
+      showAlert('Could not undo', message);
     }
   }
 
@@ -515,7 +516,7 @@ export default function VaultScreen() {
           restorePending(pending);
           setToast({ message });
         }
-        Alert.alert('Could not archive', message);
+        showAlert('Could not archive', message);
       }
     })();
   }

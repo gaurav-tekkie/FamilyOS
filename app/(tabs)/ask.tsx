@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { useFocusEffect } from 'expo-router';
 
@@ -8,6 +8,7 @@ import { EmergencyButton } from '@/components/ask/EmergencyButton';
 import { QueryCard } from '@/components/ask/QueryCard';
 import { RelatedQuestions } from '@/components/ask/RelatedQuestions';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
+import { ScreenNotice } from '@/components/ui/ScreenNotice';
 import { TopicChip } from '@/components/stitch/TopicChip';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { askFamily, type AskCitation, type AskResult } from '@/lib/ai/api';
@@ -75,11 +76,7 @@ export default function AskScreen() {
           <View style={styles.inset}>
             <QueryCard value={query} busy={busy} onChangeText={setQuery} onSubmit={() => void submit()} />
           </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.topicScroll}
-            contentContainerStyle={styles.topics}>
+          <View style={styles.topics}>
             {ASK_TOPICS.map((topic) => (
               <TopicChip
                 key={topic.id}
@@ -92,9 +89,8 @@ export default function AskScreen() {
                 }}
               />
             ))}
-          </ScrollView>
+          </View>
         </View>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.inset}>
           <AnswerCard
             answer={result?.answer}
@@ -106,12 +102,13 @@ export default function AskScreen() {
         <View style={styles.inset}>
           <RelatedQuestions
             topicId={activeTopic}
-            onSelect={(question) => void submit(question)}
+            onSelect={(question) => void submit(question, activeTopic)}
             onViewDocs={() => openVaultGroup(vaultGroupForTopic(activeTopic))}
           />
         </View>
       </ScrollView>
       <EmergencyButton />
+      {error ? <ScreenNotice message={error} onDismiss={() => setError(null)} bottom={76} /> : null}
     </View>
   );
 }
@@ -151,9 +148,6 @@ const styles = StyleSheet.create({
   inset: {
     paddingHorizontal: 20,
   },
-  topicScroll: {
-    flexGrow: 0,
-  },
   error: {
     paddingHorizontal: 20,
     fontFamily: stitchFontFamily,
@@ -161,7 +155,7 @@ const styles = StyleSheet.create({
   },
   topics: {
     flexDirection: 'row',
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingBottom: 4,

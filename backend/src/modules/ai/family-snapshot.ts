@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 const notDeleted = { OR: [{ isDeleted: false }, { isDeleted: null }] };
 
 export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
-  const [assets, members, documents, instructions, contacts, archivedContacts, legacy] = await Promise.all([
+  const [assets, members, documents, instructions, contacts, archivedContacts, confidential, legacy] = await Promise.all([
     db.financialAsset.findMany({
       where: { familyId, ...notDeleted },
       select: {
@@ -29,6 +29,7 @@ export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
         mobile: true,
         email: true,
         relationship: true,
+        dateOfBirth: true,
         isGuardian: true,
         isEmergencyContact: true,
         isExecutor: true,
@@ -86,7 +87,13 @@ export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
       where: { familyId, isDeleted: true, familyMemberId: { not: null } },
       select: { familyMemberId: true },
     }),
-    db.legacyReleaseRule.findUnique({
+    db.confidentialInstruction.findMany({
+      where: { familyId, isDeleted: false },
+      select: { id: true, instructionTitle: true, instructionText: true, createdByUserId: true },
+      take: 40,
+      orderBy: { updatedAt: 'desc' },
+    }),
+    db.legacyReleaseRule.findFirst({
       where: { familyId },
       select: { id: true, status: true },
     }),
@@ -98,6 +105,7 @@ export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
     instructions,
     contacts,
     archivedMemberIds: archivedContacts.map((contact) => contact.familyMemberId).filter((id): id is string => Boolean(id)),
+    confidential,
     legacy,
   };
 }

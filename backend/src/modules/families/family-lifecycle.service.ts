@@ -2,6 +2,8 @@ import type { FamilyMember, FamilyRole } from '@prisma/client';
 import { AppError } from '../../utils/app-error.js';
 import { phoneKey } from '../../utils/phone.js';
 import { userRepository } from '../auth/user.repository.js';
+import { activeLegacyGrants } from '../legacy/legacy-access.js';
+import { revokeLegacyAccessForUser } from '../legacy/legacy-release.service.js';
 import { notificationRepository } from '../notifications/notifications.repository.js';
 import { familyRepository, restoreUntilFrom, type RestorationProfile } from './family.repository.js';
 import { canDeleteHousehold, canLeaveHousehold, canReceiveOwnership, canTransferOwnership, isFullAccess } from './member-permissions.js';
@@ -73,10 +75,10 @@ function ownsAsset(asset: { ownerMemberId: string | null; createdByUserId: strin
 }
 
 /** Records this person can see and will lose. Uses visibility, the same rule as the vault. */
-function visibleToLeaver(visibility: string, id: string, shareIds: Set<string>, legacyVisible: boolean): boolean {
+function visibleToLeaver(visibility: string, id: string, shareIds: Set<string>, grantIds: Set<string>): boolean {
   if (visibility === 'HOUSEHOLD') return true;
-  if (visibility === 'SHARED') return shareIds.has(id);
-  if (visibility === 'LEGACY') return legacyVisible;
+  if (visibility === 'SHARED' && shareIds.has(id)) return true;
+  if (grantIds.has(id)) return true;
   return false;
 }
 
@@ -252,7 +254,7 @@ export class FamilyLifecycleService {
     if (!membership) throw new AppError(404, 'Not Found', 'Family not found');
     const user = await this.users.findActiveById(userId);
     if (!user) throw new AppError(401, 'Unauthorized', 'Sign in again');
-    const [members, memberships, documents, assets, instructions, documentShares, assetShares, legacyReleased] = await Promise.all([
+    const [members, memberships, documents, assets, instructions, documentShares, assetShares, legacyGrants] = await Promise.all([
       this.families.listActiveMembers(membership.familyId),
       this.families.listMemberships(membership.familyId),
       this.families.listDocuments(membership.familyId),
@@ -260,17 +262,15 @@ export class FamilyLifecycleService {
       this.families.listInstructions(membership.familyId),
       this.families.actorDocumentShares(membership.familyId, userId),
       this.families.actorAssetShares(membership.familyId, userId),
-      this.families.legacyReleased(membership.familyId),
+      activeLegacyGrants(userId, membership.familyId),
     ]);
     const mine = members.filter((member) => member.userId === userId);
     const memberIds = new Set(mine.map((member) => member.id));
     const documentShareIds = new Set(documentShares.map((share) => share.documentId));
     const assetShareIds = new Set(assetShares.map((share) => share.assetId));
-    const actorIsExecutor = mine.some((member) => member.isExecutor);
-    const legacyVisible = legacyReleased && actorIsExecutor;
     const ownedDocuments = documents.filter((document) => ownsDocument(document, memberIds, userId));
-    const sharedDocuments = documents.filter((document) => visibleToLeaver(document.visibility, document.id, documentShareIds, legacyVisible) && !ownsDocument(document, memberIds, userId));
-    const sharedAssets = assets.filter((asset) => visibleToLeaver(asset.visibility, asset.id, assetShareIds, legacyVisible) && !ownsAsset(asset, memberIds, userId));
+    const sharedDocuments = documents.filter((document) => visibleToLeaver(document.visibility, document.id, documentShareIds, legacyGrants.documents) && !ownsDocument(document, memberIds, userId));
+    const sharedAssets = assets.filter((asset) => visibleToLeaver(asset.visibility, asset.id, assetShareIds, legacyGrants.assets) && !ownsAsset(asset, memberIds, userId));
     const sharedTasks = instructions.filter((instruction) => instruction.createdById !== userId).length
       + sharedDocuments.filter((document) => document.expiryDate).length
       + sharedAssets.filter((asset) => asset.renewalDate || asset.maturityDate).length;
@@ -391,6 +391,7 @@ export class FamilyLifecycleService {
     if (!user) throw new AppError(404, 'Not Found', 'User not found');
     if (remember) await this.rememberDeparture(sourceFamilyId, userId, user.mobile);
     await this.families.revokeCreatorSharing(sourceFamilyId, userId);
+    await revokeLegacyAccessForUser(userId);
     const home = await this.families.soloHome(userId, sourceFamilyId);
     const familyName = home?.familyName ?? `${user.fullName.trim()}'s family`;
     const familyId = home?.id ?? (await this.families.createWithOwner(familyName, userId)).id;

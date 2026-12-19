@@ -24,9 +24,13 @@ export class AssetRepository {
     });
   }
 
-  findByIds(ids: string[]): Promise<FinancialAsset[]> {
+  findByIds(ids: string[], includeDeleted = false): Promise<FinancialAsset[]> {
     if (ids.length === 0) return Promise.resolve([]);
-    return this.db.financialAsset.findMany({ where: { id: { in: ids }, ...active } });
+    return this.db.financialAsset.findMany({ where: { id: { in: ids }, ...(includeDeleted ? {} : active) } });
+  }
+
+  findOwned(assetId: string, userId: string): Promise<FinancialAsset | null> {
+    return this.db.financialAsset.findFirst({ where: { id: assetId, createdByUserId: userId } });
   }
 
   findActive(assetId: string): Promise<FinancialAsset | null> {

@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { showAlert } from '@/lib/ui/alert';
 
 import type { AssetType, FinancialAsset } from '@/lib/assets/types';
 import type { DocumentCategory, VaultDocument } from '@/lib/documents/types';
@@ -40,7 +40,7 @@ export function duplicateDocument(
 export function confirmDuplicateSave(name: string, category: string): Promise<boolean> {
   const title = name.trim();
   return new Promise((resolve) => {
-    Alert.alert(
+    showAlert(
       `${title} is already saved`,
       `${title} is already in ${category}. Save another one?`,
       [

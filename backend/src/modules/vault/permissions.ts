@@ -10,6 +10,7 @@ export type VaultRecordAccess = {
   sharedWithActor: boolean;
   legacyReleased: boolean;
   actorIsExecutor: boolean;
+  legacyGrant?: boolean;
 };
 
 /** Any active household member can create a record they will own. */
@@ -41,7 +42,7 @@ function sharedWithActor(input: VaultRecordAccess): boolean {
 export function canViewDocument(input: VaultRecordAccess): boolean {
   if (isOwner(input.actorId, input.createdByUserId)) return true;
   if (sharedWithActor(input)) return true;
-  if (input.visibility === 'LEGACY') return input.legacyReleased && input.actorIsExecutor;
+  if (input.legacyGrant === true) return true;
   return false;
 }
 

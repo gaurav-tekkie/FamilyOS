@@ -97,6 +97,38 @@ describe('member document archive', () => {
     assert.equal(handed?.isDeleted, true);
     assert.equal(handed?.ownerMemberId, ownerProfile.id);
   });
+
+  it('keeps an archived personal document available after rejoining', async () => {
+    const owner = await register('Away Archive Owner');
+    const phone = nextPhone();
+    await addMember(owner, 'Away Archive Member', phone);
+    const member = await register('Away Archive Member', phone);
+    await ok(member, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
+    const document = await createDocument(member, 'Personal deed', false);
+    const account = await ok<{ id: string }>(member, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Personal account', visibility: 'PRIVATE' }),
+    });
+    const invite = await ok<{ joinUrl: string }>(owner, '/api/v1/families/invitations', { method: 'POST', body: JSON.stringify({}) });
+    await ok(member, '/api/v1/families/invitations/accept', {
+      method: 'POST',
+      body: JSON.stringify({ token: invite.joinUrl.split('/').pop(), choice: 'restore' }),
+    });
+
+    await ok(member, `/api/v1/documents/${document.id}`, { method: 'DELETE' });
+    assert.equal((await ok<Doc[]>(member, '/api/v1/documents')).some((row) => row.id === document.id), false);
+    const archived = await ok<Doc[]>(member, '/api/v1/documents?includeDeleted=true');
+    assert.equal(archived.find((row) => row.id === document.id)?.isDeleted, true);
+    assert.equal((await ok<Doc[]>(owner, '/api/v1/documents?includeDeleted=true')).some((row) => row.id === document.id), false);
+    const restored = await ok<Doc>(member, `/api/v1/documents/${document.id}/restore`, { method: 'POST' });
+    assert.equal(restored.isDeleted, false);
+
+    await ok(member, `/api/v1/financial-assets/${account.id}`, { method: 'DELETE' });
+    const archivedAssets = await ok<{ id: string; isDeleted: boolean }[]>(member, '/api/v1/financial-assets?includeDeleted=true');
+    assert.equal(archivedAssets.find((row) => row.id === account.id)?.isDeleted, true);
+    assert.equal((await ok<{ id: string }[]>(member, '/api/v1/financial-assets')).some((row) => row.id === account.id), false);
+    assert.equal((await ok<{ id: string }[]>(owner, '/api/v1/financial-assets?includeDeleted=true')).some((row) => row.id === account.id), false);
+  });
 });
 
 async function register(fullName: string, mobile = nextPhone()): Promise<Auth> {

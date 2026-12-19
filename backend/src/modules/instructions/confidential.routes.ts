@@ -21,6 +21,7 @@ currentConfidentialRouter.post('/:instructionId/release', validateParams(instruc
 currentConfidentialRouter.get('/:instructionId', validateParams(instructionIdSchema), bindFamily(controller.getConfidential));
 currentConfidentialRouter.patch('/:instructionId', validateParams(instructionIdSchema), validateBody(updateConfidentialSchema), bindFamily(controller.updateConfidential));
 currentConfidentialRouter.delete('/:instructionId', validateParams(instructionIdSchema), bindFamily(controller.removeConfidential));
+currentConfidentialRouter.post('/:instructionId/restore', validateParams(instructionIdSchema), bindFamily(controller.restoreConfidential));
 
 function bindFamily(action: (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => Promise<void>) {
   return async (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {

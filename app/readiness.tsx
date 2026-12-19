@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 
 import { FindingSheet } from '@/components/readiness/FindingSheet';
 import { Card } from '@/components/ui/Card';
@@ -48,9 +49,9 @@ export default function ReadinessScreen() {
     }
   }, []);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     void load();
-  }, [load]);
+  }, [load]));
 
   async function recordOnboarding() {
     setBusy(true);
@@ -107,6 +108,9 @@ export default function ReadinessScreen() {
 
   return (
     <Screen>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}>
+        <Text style={styles.backLabel}>Back</Text>
+      </Pressable>
       <PageHeader kicker="Ready" title="Family Readiness Center" detail="Monitor preparedness, risks and continuity." />
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       <Card tone="teal">
@@ -152,6 +156,15 @@ export default function ReadinessScreen() {
 }
 
 const styles = StyleSheet.create({
+  back: {
+    alignSelf: 'flex-start',
+    paddingVertical: 8,
+  },
+  backLabel: {
+    color: colors.teal,
+    fontSize: 15,
+    fontWeight: '700',
+  },
   notice: {
     color: colors.muted,
     fontSize: 14,

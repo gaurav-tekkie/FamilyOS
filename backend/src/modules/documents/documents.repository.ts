@@ -14,9 +14,13 @@ export class DocumentRepository {
     });
   }
 
-  findByIds(ids: string[]): Promise<Document[]> {
+  findByIds(ids: string[], includeDeleted = false): Promise<Document[]> {
     if (ids.length === 0) return Promise.resolve([]);
-    return this.db.document.findMany({ where: { id: { in: ids }, ...active } });
+    return this.db.document.findMany({ where: { id: { in: ids }, ...(includeDeleted ? {} : active) } });
+  }
+
+  findOwned(documentId: string, userId: string): Promise<Document | null> {
+    return this.db.document.findFirst({ where: { id: documentId, createdByUserId: userId } });
   }
 
   findActive(documentId: string): Promise<Document | null> {

@@ -22,7 +22,7 @@ These fields are the permission decision.
 
 On `documents` and `financial_assets`. Values are `PRIVATE`, `SHARED`, `HOUSEHOLD`, and `LEGACY`.
 
-`canViewDocument()` and `canEditDocument()` read this column. `PRIVATE` is the owner only. `SHARED` is the owner and the people named on a share row. `HOUSEHOLD` is every active member, for both viewing and updating. `LEGACY` is the owner until the household legacy release is active, then also executors, and those executors can view only.
+`canViewDocument()` and `canEditDocument()` read this column. `PRIVATE` is the owner only. `SHARED` is the owner and the people named on a share row. `HOUSEHOLD` is every active member, for both viewing and updating. `LEGACY` is the owner until a verified release grant exists for a named recipient, and that recipient can view only. See `docs/legacy-release-blueprint.md`.
 
 **access_level**
 
@@ -40,7 +40,7 @@ The helpers also identify who the record belongs to and who was named on a share
 
 - `created_by_user_id` is the document owner. It does not change when someone else uploads a file or edits details. Older rows with no creator fall back to `uploaded_by`.
 - A row in `document_shares` or `asset_shares` means that person was explicitly shared the record. The row is the share. The `can_edit` column on that row is not.
-- `family_members.is_executor` and `legacy_release_rules.status` decide legacy viewing.
+- A Legacy document is visible to a named recipient only after a verified release grant. `family_members.is_executor` selects trusted helpers. It does not grant viewing. See `docs/legacy-release-blueprint.md`.
 - `family_members.is_guardian` and `date_of_birth` decide whether the only guardian of a dependent may leave.
 - `family_instructions.created_by` records who wrote a household instruction. `canManageHouseholdProfile()` does not read it.
 

@@ -29,8 +29,8 @@ export type ConfidentialAudit = {
   actionTimestamp: string;
 };
 
-export function listConfidential(): Promise<ConfidentialInstruction[]> {
-  return api<ConfidentialInstruction[]>('/confidential-instructions');
+export function listConfidential(includeDeleted = false): Promise<ConfidentialInstruction[]> {
+  return api<ConfidentialInstruction[]>(includeDeleted ? '/confidential-instructions?includeDeleted=true' : '/confidential-instructions');
 }
 
 export function createConfidential(input: ConfidentialInput): Promise<ConfidentialInstruction> {
@@ -45,8 +45,12 @@ export function deleteConfidential(id: string): Promise<void> {
   return api<void>(`/confidential-instructions/${id}`, { method: 'DELETE' });
 }
 
-export function releaseConfidential(id: string): Promise<ConfidentialInstruction> {
-  return api<ConfidentialInstruction>(`/confidential-instructions/${id}/release`, { method: 'POST' });
+export function restoreConfidential(id: string): Promise<ConfidentialInstruction> {
+  return api<ConfidentialInstruction>(`/confidential-instructions/${id}/restore`, { method: 'POST' });
+}
+
+export function releaseConfidential(id: string, password: string): Promise<ConfidentialInstruction> {
+  return api<ConfidentialInstruction>(`/confidential-instructions/${id}/release`, { method: 'POST', body: { password } });
 }
 
 export function listConfidentialAudit(id: string): Promise<ConfidentialAudit[]> {

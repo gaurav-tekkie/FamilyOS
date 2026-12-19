@@ -101,9 +101,9 @@ export class DashboardRepository {
     });
   }
 
-  legacyRule(familyId: string) {
+  legacyRule(familyId: string, ownerUserId: string) {
     return this.db.legacyReleaseRule.findUnique({
-      where: { familyId },
+      where: { familyId_ownerUserId: { familyId, ownerUserId } },
       select: { status: true, updatedAt: true },
     });
   }

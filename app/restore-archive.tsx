@@ -1,12 +1,14 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ArchiveBulkBar, ArchiveCheck } from '@/components/archive/ArchiveBulkBar';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { ScreenNotice } from '@/components/ui/ScreenNotice';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
+import { showAlert } from '@/lib/ui/alert';
 import * as emergencyApi from '@/lib/emergency/api';
 import type { EmergencyContact } from '@/lib/emergency/api';
 import * as familyApi from '@/lib/family/api';
@@ -58,7 +60,7 @@ export default function RestoreArchiveScreen() {
   }
 
   function confirmDeleteMember(member: FamilyMemberRecord) {
-    Alert.alert('Delete family member', `Delete ${member.fullName} permanently? This cannot be undone.`, [
+    showAlert('Delete family member', `Delete ${member.fullName} permanently? This cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void deleteMember(member) },
     ]);
@@ -91,7 +93,7 @@ export default function RestoreArchiveScreen() {
   }
 
   function confirmDeleteContact(contact: EmergencyContact) {
-    Alert.alert('Delete emergency contact', `Delete ${contact.contactName ?? 'this contact'} permanently? This cannot be undone.`, [
+    showAlert('Delete emergency contact', `Delete ${contact.contactName ?? 'this contact'} permanently? This cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void deleteContact(contact) },
     ]);
@@ -129,7 +131,7 @@ export default function RestoreArchiveScreen() {
   function confirmUnarchiveSelected() {
     const count = selected.size;
     if (count === 0) return;
-    Alert.alert('Unarchive all', `Restore ${count} archived ${count === 1 ? 'item' : 'items'}?`, [
+    showAlert('Unarchive all', `Restore ${count} archived ${count === 1 ? 'item' : 'items'}?`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Unarchive all', onPress: () => void unarchiveSelected() },
     ]);
@@ -172,7 +174,7 @@ export default function RestoreArchiveScreen() {
   function confirmDeleteSelected() {
     const count = selected.size;
     if (count === 0) return;
-    Alert.alert('Delete all', `Delete ${count} archived ${count === 1 ? 'item' : 'items'} permanently? This cannot be undone.`, [
+    showAlert('Delete all', `Delete ${count} archived ${count === 1 ? 'item' : 'items'} permanently? This cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete all', style: 'destructive', onPress: () => void deleteSelected() },
     ]);
@@ -222,7 +224,6 @@ export default function RestoreArchiveScreen() {
       </SafeAreaView>
       <ScrollView contentContainerStyle={styles.content}>
         {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
         {empty ? <Text style={styles.empty}>Nothing is archived.</Text> : null}
         <ArchiveBulkBar
           total={keys.length}
@@ -269,6 +270,7 @@ export default function RestoreArchiveScreen() {
           </View>
         ))}
       </ScrollView>
+      {error ? <ScreenNotice message={error} onDismiss={() => setError(null)} safe /> : null}
     </View>
   );
 }

@@ -1,14 +1,16 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ArchiveBulkBar, ArchiveCheck } from '@/components/archive/ArchiveBulkBar';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { ScreenNotice } from '@/components/ui/ScreenNotice';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import * as assetApi from '@/lib/assets/api';
 import type { FinancialAsset } from '@/lib/assets/types';
 import { authErrorMessage } from '@/lib/auth/errors';
+import { showAlert } from '@/lib/ui/alert';
 import * as documentApi from '@/lib/documents/api';
 import type { VaultDocument } from '@/lib/documents/types';
 
@@ -59,7 +61,7 @@ export default function VaultArchiveScreen() {
   }
 
   function confirmDeleteDocument(document: VaultDocument) {
-    Alert.alert('Delete document', `Delete ${document.fileName} permanently? This cannot be undone.`, [
+    showAlert('Delete document', `Delete ${document.fileName} permanently? This cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void deleteDocument(document) },
     ]);
@@ -98,7 +100,7 @@ export default function VaultArchiveScreen() {
   }
 
   function confirmDeleteAsset(asset: FinancialAsset) {
-    Alert.alert('Delete record', `Delete ${asset.assetName} permanently? This cannot be undone.`, [
+    showAlert('Delete record', `Delete ${asset.assetName} permanently? This cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void deleteAsset(asset) },
     ]);
@@ -142,7 +144,7 @@ export default function VaultArchiveScreen() {
   function confirmUnarchiveSelected() {
     const count = selected.size;
     if (count === 0) return;
-    Alert.alert('Unarchive all', `Restore ${count} archived ${count === 1 ? 'item' : 'items'}?`, [
+    showAlert('Unarchive all', `Restore ${count} archived ${count === 1 ? 'item' : 'items'}?`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Unarchive all', onPress: () => void unarchiveSelected() },
     ]);
@@ -192,7 +194,7 @@ export default function VaultArchiveScreen() {
   function confirmDeleteSelected() {
     const count = selected.size;
     if (count === 0) return;
-    Alert.alert('Delete all', `Delete ${count} archived ${count === 1 ? 'item' : 'items'} permanently? This cannot be undone.`, [
+    showAlert('Delete all', `Delete ${count} archived ${count === 1 ? 'item' : 'items'} permanently? This cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete all', style: 'destructive', onPress: () => void deleteSelected() },
     ]);
@@ -243,7 +245,6 @@ export default function VaultArchiveScreen() {
       </SafeAreaView>
       <ScrollView contentContainerStyle={styles.content}>
         {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
         {empty ? <Text style={styles.empty}>Nothing is archived.</Text> : null}
         <ArchiveBulkBar
           total={keys.length}
@@ -290,6 +291,7 @@ export default function VaultArchiveScreen() {
           </View>
         ))}
       </ScrollView>
+      {error ? <ScreenNotice message={error} onDismiss={() => setError(null)} safe /> : null}
     </View>
   );
 }

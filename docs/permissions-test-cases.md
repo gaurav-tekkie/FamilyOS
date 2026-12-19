@@ -153,7 +153,7 @@ Parul and Rohan look for the letter. Gaurav then activates legacy release. Parul
 
 **Expected result**
 
-Before release, only Gaurav sees the letter. After release, Parul can read it because she is an executor. She cannot edit it, upload a replacement, change who can see it, or delete it. Rohan still cannot see it. Gaurav remains the owner. Parul can create and read her own legacy note. She does not see Gaurav's private legacy note unless it has been released to her under its own rule.
+Before release, only Gaurav sees the letter, including after he saves Parul as the recipient. After the verified release in `docs/legacy-release-blueprint.md`, Parul can read it only if she was named as the recipient for that letter. Being an executor is not enough. She cannot edit it, upload a replacement, change who can see it, or delete it. Rohan still cannot see it. Gaurav remains the owner. Parul can create and read her own legacy note. She does not see Gaurav's private legacy note unless that note names her and the same verification finishes. Saving a recipient does not share the letter, and it does not turn the letter into a household document.
 
 ## 9. Ask AI
 
@@ -226,3 +226,39 @@ Meera tries to remove Rohan. Parul removes Rohan. Parul tries to remove Gaurav. 
 **Expected result**
 
 Meera cannot remove Rohan. Parul can remove Rohan because she has Full Access and Rohan is a Standard Member. Rohan's account remains. His school certificate and legacy note stay his. The household no longer sees them, and the household share on his certificate is removed. Parul cannot remove Gaurav. Gaurav can remove Meera. Meera's personal records stay hers, and the household loses access to them.
+
+## 13. Legacy recipients
+
+**Scenario**
+
+Gaurav chooses who may receive a private document and a secure note after verification. Choosing them does not share anything now.
+
+**Initial setup**
+
+Gaurav owns Term Insurance and a secure note. Parul is a trusted helper with her own account. Rohan is another adult member. A child profile has no login. The document is private. Automated release is off.
+
+**User action**
+
+Gaurav selects Parul, saves, then selects Parul again. He adds Rohan, then removes Rohan. He opens the chooser and cancels. During an open check-in he replaces Parul with Rohan. After a completed release he adds a new person and removes Parul. Parul leaves and rejoins.
+
+**Expected result**
+
+One assignment exists for Parul. The document stays private until verification finishes, then only Parul can read it. Rohan's assignment is separate and removing it leaves Parul's. Cancel saves nothing. The open check-in still releases to Parul, not to the later list. A person added after release gets no access from the old approval. Removing Parul after release revokes her access. A file she already downloaded is not recalled. Rejoining does not restore it. The child is shown as unavailable. Rohan cannot open the document or the note, and Ask does not return the note text to him. A trusted helper who was not named cannot read the document.
+
+## 14. Prepared-only Legacy plans
+
+**Scenario**
+
+A household has fewer than two trusted helpers. The owner can still save a Legacy plan. Verified release does not run.
+
+**Initial setup**
+
+Gaurav owns a private document and names Parul as the recipient. Parul has an account. There may be no trusted helper, only Parul, or Parul plus one other adult. Automated release is off.
+
+**User action**
+
+Gaurav saves the plan. He may also mark himself as a trusted helper, save an approval count of one, or remove a helper after verification has started. A profile with no login is marked as a helper.
+
+**Expected result**
+
+The plan stays saved. With no eligible helper the screen says Needs helpers. With one it says Prepared. With two it says Ready for verification and still does not say automatic release is active. Gaurav cannot be his own helper. Two profiles for Parul count once. A profile with no login does not count. One approval, or an approval count of one, grants nothing. If a helper becomes inactive or leaves during verification, the attempt is held and Parul still cannot open the document. Saving Parul as a recipient does not open the document.

@@ -80,7 +80,6 @@ export default function TabLayout() {
           tabBarIcon: ({ focused }) => <TabIcon ios="key.fill" android="key" color="#3B4CC0" focused={focused} />,
         }}
       />
-      <Tabs.Screen name="readiness" options={{ href: null }} />
     </Tabs>
   );
 }

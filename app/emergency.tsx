@@ -4,6 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { ScreenNotice } from '@/components/ui/ScreenNotice';
 import { stitchCard, stitchColors, stitchFontFamily, stitchOutline } from '@/constants/stitch';
 import { emergencyBrief, type EmergencyBrief, type EmergencyPerson, type EmergencyPolicy } from '@/lib/ai/api';
 import { openDocument, openVaultGroup } from '@/lib/ai/open-citation';
@@ -200,7 +201,6 @@ export default function EmergencyScreen() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
           {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
           <Section title="Emergency Contacts">
@@ -359,6 +359,7 @@ export default function EmergencyScreen() {
           </Section>
         </ScrollView>
       )}
+      {error ? <ScreenNotice message={error} onDismiss={() => setError(null)} safe /> : null}
       {lost ? (
         <View style={styles.lostOverlay}>
           <SafeAreaView style={styles.lostCard}>
