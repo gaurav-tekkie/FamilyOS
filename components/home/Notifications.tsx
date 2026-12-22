@@ -27,10 +27,10 @@ export function Notifications({ items, onRead, onReadAll, onClearAll }: Notifica
     <PrioritySection
       title="Notifications"
       icon={{ ios: 'bell', android: 'notifications' }}
-      aside={unread > 0 ? 'Mark as read' : items.length > 0 ? 'Clear all' : 'All clear'}
+      aside={unread > 0 ? 'Mark as read' : items.length > 0 ? 'Clear all' : 'View All'}
       onAside={unread > 0 ? onReadAll : items.length > 0 ? onClearAll : undefined}
       items={cards}
-      empty="Nothing new"
+      empty="No new notifications yet"
     />
   );
 }

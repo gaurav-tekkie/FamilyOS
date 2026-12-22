@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { AuthButton, AuthError, AuthField, AuthScreen } from '@/components/auth/AuthForm';
-import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { stitchFontFamily } from '@/constants/stitch';
 import * as authApi from '@/lib/auth/api';
 import { authErrorMessage } from '@/lib/auth/errors';
 import { identifierIssue, splitIdentifier } from '@/lib/auth/identifier';
@@ -39,13 +39,13 @@ export default function ForgotPasswordScreen() {
   }
 
   return (
-    <AuthScreen title="Reset password" subtitle="Enter the email or mobile number for the account. A reset token opens the next step.">
-      <AuthField label="Email or mobile" value={identifier} onChangeText={setIdentifier} placeholder="name@email.com or 10-digit mobile" />
+    <AuthScreen title="Reset Password" subtitle="Enter the email or mobile number for your account. We'll send reset instructions so you can create a new password." illustration="reset">
+      <AuthField label="Email or mobile" value={identifier} onChangeText={setIdentifier} placeholder="Email or mobile number" ios="envelope" android="mail" />
       <AuthError message={error} />
       {message ? <Text style={styles.message}>{message}</Text> : null}
-      <AuthButton label="Send reset" onPress={() => void submit()} busy={busy} />
+      <AuthButton label="Send Reset Instructions" onPress={() => void submit()} busy={busy} />
       <Link href="/(auth)/login" style={styles.link}>
-        Back to sign in
+        Back to Sign In
       </Link>
     </AuthScreen>
   );
@@ -56,13 +56,13 @@ const styles = StyleSheet.create({
     fontFamily: stitchFontFamily,
     fontSize: 14,
     lineHeight: 20,
-    color: stitchColors.onSurfaceVariant,
+    color: '#5C534C',
   },
   link: {
     fontFamily: stitchFontFamily,
     fontSize: 15,
     fontWeight: '600',
-    color: stitchColors.secondary,
+    color: '#C45C26',
     textAlign: 'center',
   },
 });

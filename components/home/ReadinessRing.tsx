@@ -2,18 +2,27 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 
-const SIZE = 96;
-const STROKE = 8;
 const STEPS = 48;
 
-export function ReadinessRing({ score }: { score: number | null }) {
+export function ReadinessRing({
+  score,
+  size = 96,
+  caption = 'Family\nReady',
+}: {
+  score: number | null;
+  size?: number;
+  caption?: string;
+}) {
   const progress = Math.max(0, Math.min(100, score ?? 0));
   const color = ringColor(progress);
-  const radius = (SIZE - STROKE) / 2;
-  const center = SIZE / 2;
+  const stroke = size >= 120 ? 10 : 8;
+  const radius = (size - stroke) / 2;
+  const center = size / 2;
+  const inset = stroke + 4;
+  const inner = size - inset * 2;
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, { width: size, height: size }]}>
       {Array.from({ length: STEPS }, (_, index) => {
         const turn = (index / STEPS) * Math.PI * 2 - Math.PI / 2;
         const filled = progress > 0 && ((index + 1) / STEPS) * 100 <= progress + 0.01;
@@ -23,20 +32,33 @@ export function ReadinessRing({ score }: { score: number | null }) {
             style={[
               styles.mark,
               {
-                left: center + radius * Math.cos(turn) - STROKE / 2,
-                top: center + radius * Math.sin(turn) - STROKE / 2,
+                width: stroke,
+                height: stroke,
+                borderRadius: stroke / 2,
+                left: center + radius * Math.cos(turn) - stroke / 2,
+                top: center + radius * Math.sin(turn) - stroke / 2,
                 backgroundColor: filled ? color : stitchColors.surfaceContainerHighest,
               },
             ]}
           />
         );
       })}
-      <View style={styles.center}>
-        <Text style={styles.score}>
+      <View
+        style={[
+          styles.center,
+          {
+            top: inset,
+            left: inset,
+            width: inner,
+            height: inner,
+            borderRadius: inner / 2,
+          },
+        ]}>
+        <Text style={[styles.score, size >= 120 && styles.scoreLarge]}>
           {score == null ? '—' : Math.round(score)}
-          <Text style={styles.percent}>%</Text>
+          {score == null ? null : <Text style={[styles.percent, size >= 120 && styles.percentLarge]}>%</Text>}
         </Text>
-        <Text style={styles.caption}>Family Ready</Text>
+        <Text style={[styles.caption, size >= 120 && styles.captionLarge]}>{caption}</Text>
       </View>
     </View>
   );
@@ -51,25 +73,15 @@ function ringColor(score: number): string {
 
 const styles = StyleSheet.create({
   wrap: {
-    width: SIZE,
-    height: SIZE,
     flexShrink: 0,
     overflow: 'hidden',
   },
   mark: {
     position: 'absolute',
-    width: STROKE,
-    height: STROKE,
-    borderRadius: STROKE / 2,
   },
   center: {
     position: 'absolute',
-    top: STROKE + 4,
-    left: STROKE + 4,
-    width: SIZE - (STROKE + 4) * 2,
-    height: SIZE - (STROKE + 4) * 2,
-    borderRadius: (SIZE - (STROKE + 4) * 2) / 2,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    backgroundColor: '#E5F3F0',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -80,6 +92,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: stitchColors.onSurface,
   },
+  scoreLarge: {
+    fontSize: 28,
+    lineHeight: 32,
+  },
   percent: {
     fontFamily: stitchFontFamily,
     fontSize: 12,
@@ -87,15 +103,24 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     color: stitchColors.onSurfaceVariant,
   },
+  percentLarge: {
+    fontSize: 16,
+    lineHeight: 20,
+  },
   caption: {
-    marginTop: 2,
+    marginTop: 1,
     fontFamily: stitchFontFamily,
     fontSize: 9,
     lineHeight: 11,
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
     fontWeight: '700',
-    color: stitchColors.onSurfaceVariant,
+    color: '#3D4F4B',
     textAlign: 'center',
     textTransform: 'uppercase',
+  },
+  captionLarge: {
+    fontSize: 12,
+    lineHeight: 16,
+    textTransform: 'none',
   },
 });

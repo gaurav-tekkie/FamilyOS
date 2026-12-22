@@ -1,6 +1,5 @@
 import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
-import { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
@@ -97,27 +96,14 @@ type RecentActivityProps = {
 };
 
 export function RecentActivity({ entries, filter, filterCount, onClearFilter, onViewFull, onOpen, onShare, onNominees, onEdit, onArchive }: RecentActivityProps) {
-  const pulse = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 0.35, duration: 900, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
-
   const badge = filter ? FILTER_BADGE[filter] : null;
 
   return (
     <View style={styles.section}>
       <View style={styles.header}>
         <View style={styles.heading}>
+          <MaterialSymbol ios="clock" android="schedule" size={18} color="#C45C26" />
           <Text style={styles.title}>Recent Activity</Text>
-          <Animated.View style={[styles.live, { opacity: pulse }]} />
         </View>
         <View style={styles.actions}>
           {badge ? (
@@ -132,7 +118,7 @@ export function RecentActivity({ entries, filter, filterCount, onClearFilter, on
           ) : null}
           <Pressable accessibilityRole="button" hitSlop={8} onPress={onViewFull} style={({ pressed }) => [styles.fullVault, pressed && styles.fullVaultPressed]}>
             <Text style={styles.fullVaultLabel}>View Full Vault</Text>
-            <MaterialSymbol ios="arrow.right" android="arrow_forward" size={14} color={stitchColors.secondary} />
+            <MaterialSymbol ios="arrow.right" android="arrow_forward" size={14} color="#C45C26" />
           </Pressable>
         </View>
       </View>
@@ -157,7 +143,15 @@ export function RecentActivity({ entries, filter, filterCount, onClearFilter, on
                     <Text style={styles.entryTitle} numberOfLines={1}>
                       {entry.title}
                     </Text>
-                    <Text style={styles.meta} numberOfLines={1}>{entry.meta}</Text>
+                    <Text
+                      style={[
+                        styles.badge,
+                        entry.badgeTone === 'added' && styles.badgeAdded,
+                        entry.badgeTone === 'refreshed' && styles.badgeRefreshed,
+                        entry.badgeTone === 'uploaded' && styles.badgeUploaded,
+                      ]}>
+                      {entry.badge}
+                    </Text>
                   </View>
                   <Text style={styles.detail} numberOfLines={1}>
                     {entry.detail}
@@ -165,15 +159,6 @@ export function RecentActivity({ entries, filter, filterCount, onClearFilter, on
                 </View>
               </Pressable>
               <View style={styles.trailing}>
-                <Text
-                  style={[
-                    styles.badge,
-                    entry.badgeTone === 'added' && styles.badgeAdded,
-                    entry.badgeTone === 'refreshed' && styles.badgeRefreshed,
-                    entry.badgeTone === 'uploaded' && styles.badgeUploaded,
-                  ]}>
-                  {entry.badge}
-                </Text>
                 <Pressable
                   accessibilityLabel={entry.shared ? 'Make private' : 'Share with family'}
                   accessibilityRole="button"
@@ -204,7 +189,7 @@ export function RecentActivity({ entries, filter, filterCount, onClearFilter, on
                   accessibilityRole="button"
                   onPress={() => onArchive(entry)}
                   style={styles.archive}>
-                  <MaterialSymbol ios="archivebox" android="archive" size={28} color={stitchColors.onSurfaceVariant} />
+                  <MaterialSymbol ios="archivebox" android="archive" size={18} color={stitchColors.onSurfaceVariant} />
                 </Pressable>
               </View>
             </View>
@@ -233,18 +218,12 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: stitchFontFamily,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.09,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
-  live: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: stitchColors.onTertiaryContainer,
-  },
+
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -269,24 +248,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 12,
+    paddingHorizontal: 4,
     paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: stitchColors.surfaceContainer,
   },
   fullVaultPressed: {
     opacity: 0.7,
   },
   fullVaultLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
-    fontWeight: '600',
-    color: stitchColors.secondary,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#C45C26',
   },
   list: {
-    gap: 4,
+    gap: 10,
   },
   empty: {
     fontFamily: stitchFontFamily,
@@ -295,16 +271,14 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 8,
-    height: 76,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    minHeight: 76,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E7E2D8',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
@@ -344,11 +318,10 @@ const styles = StyleSheet.create({
   entryTitle: {
     flexShrink: 1,
     fontFamily: stitchFontFamily,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
-    letterSpacing: 0.14,
-    fontWeight: '500',
-    color: stitchColors.onSurface,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   meta: {
     flexShrink: 1,
@@ -368,7 +341,7 @@ const styles = StyleSheet.create({
   trailing: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexShrink: 0,
+    justifyContent: 'flex-end',
     gap: 4,
   },
   badge: {

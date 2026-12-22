@@ -26,4 +26,5 @@ export const env = {
   jwtSecret: required('JWT_SECRET'),
   jwtAccessTtlSeconds: seconds('JWT_ACCESS_TTL_SECONDS', 15 * 60),
   jwtRefreshTtlSeconds: seconds('JWT_REFRESH_TTL_SECONDS', 30 * 24 * 60 * 60),
+  registerOtpEnabled: process.env.REGISTER_OTP_ENABLED === 'true',
 };

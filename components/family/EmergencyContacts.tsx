@@ -1,7 +1,7 @@
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
-import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { stitchFontFamily } from '@/constants/stitch';
 import type { EmergencyContact } from '@/lib/emergency/api';
 import { singleName } from '@/lib/family/phonebook';
 
@@ -19,17 +19,17 @@ export function EmergencyContacts({ contacts, onAdd, onPickPhonebook, onEdit, on
     <View style={styles.section}>
       <View style={styles.header}>
         <View style={styles.heading}>
-          <MaterialSymbol ios="heart.text.square" android="emergency" size={22} color={stitchColors.secondary} />
+          <MaterialSymbol ios="heart.text.square" android="emergency" size={20} color="#C45C26" />
           <Text style={styles.title}>Emergency Contacts</Text>
         </View>
         <View style={styles.headerActions}>
-          <Text style={styles.count}>{contacts.length} saved</Text>
+          <Text style={styles.count}>{contacts.length} Saved</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Choose from phonebook" onPress={onPickPhonebook} style={styles.add}>
-            <MaterialSymbol ios="person.crop.circle.badge.plus" android="person_add" size={14} color={stitchColors.onSecondaryFixedVariant} />
+            <MaterialSymbol ios="book" android="contacts" size={14} color="#C45C26" />
             <Text style={styles.addLabel}>Phonebook</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={onAdd} style={styles.add}>
-            <MaterialSymbol ios="plus" android="add" size={14} color={stitchColors.onSecondaryFixedVariant} />
+            <MaterialSymbol ios="plus" android="add" size={14} color="#C45C26" />
             <Text style={styles.addLabel}>Add</Text>
           </Pressable>
         </View>
@@ -39,10 +39,10 @@ export function EmergencyContacts({ contacts, onAdd, onPickPhonebook, onEdit, on
         {contacts.map((contact) => {
           const phone = contact.phone ?? '';
           return (
-            <View key={contact.id} style={[styles.card, styles.cardPlain]}>
+            <View key={contact.id} style={styles.card}>
               <View style={styles.copy}>
-                <View style={[styles.icon, { backgroundColor: stitchColors.surfaceContainer }]}>
-                  <MaterialSymbol ios="phone.fill" android="call" size={22} color={stitchColors.onSurface} />
+                <View style={styles.icon}>
+                  <MaterialSymbol ios="phone.fill" android="call" size={20} color="#0B4D47" />
                 </View>
                 <Pressable accessibilityRole="button" onPress={() => onEdit(contact)} style={styles.text}>
                   <Text style={styles.name} numberOfLines={1}>
@@ -62,7 +62,7 @@ export function EmergencyContacts({ contacts, onAdd, onPickPhonebook, onEdit, on
                       Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => {});
                     }}
                     style={({ pressed }) => [styles.call, pressed && styles.pressed]}>
-                    <MaterialSymbol ios="phone.fill" android="call" size={18} color={stitchColors.onTertiary} />
+                    <MaterialSymbol ios="phone.fill" android="call" size={18} color="#FFFFFF" />
                   </Pressable>
                 ) : null}
                 {isFamilyMember(contact) ? (
@@ -70,8 +70,8 @@ export function EmergencyContacts({ contacts, onAdd, onPickPhonebook, onEdit, on
                     <Text style={styles.remove}>Remove</Text>
                   </Pressable>
                 ) : (
-                  <Pressable accessibilityLabel="Archive contact" accessibilityRole="button" onPress={() => onRemove(contact)} style={styles.directions}>
-                    <MaterialSymbol ios="archivebox" android="archive" size={28} color={stitchColors.onSurfaceVariant} />
+                  <Pressable accessibilityLabel="Archive contact" accessibilityRole="button" onPress={() => onRemove(contact)} style={styles.archive}>
+                    <MaterialSymbol ios="archivebox" android="archive" size={20} color="#8A8B86" />
                   </Pressable>
                 )}
               </View>
@@ -85,8 +85,7 @@ export function EmergencyContacts({ contacts, onAdd, onPickPhonebook, onEdit, on
 
 const styles = StyleSheet.create({
   section: {
-    gap: 8,
-    paddingTop: 8,
+    gap: 10,
   },
   header: {
     flexDirection: 'row',
@@ -103,68 +102,59 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: stitchFontFamily,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.09,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   count: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
-    color: stitchColors.onSurfaceVariant,
+    color: '#3D4F4B',
   },
   add: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 2,
+    paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 218, 210, 0.4)',
+    backgroundColor: '#FDE8DC',
   },
   addLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
-    color: stitchColors.onSecondaryFixedVariant,
+    color: '#C45C26',
   },
   list: {
-    gap: 8,
+    gap: 10,
   },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  cardPlain: {
-    borderColor: stitchColors.surfaceContainerHighest,
+    borderColor: '#E7E2D8',
   },
   copy: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
     minWidth: 0,
   },
   icon: {
@@ -173,6 +163,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#E5F3F0',
   },
   text: {
     flex: 1,
@@ -182,50 +173,49 @@ const styles = StyleSheet.create({
     fontFamily: stitchFontFamily,
     fontSize: 16,
     lineHeight: 20,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   meta: {
     marginTop: 2,
     fontFamily: stitchFontFamily,
     fontSize: 13,
     lineHeight: 18,
-    color: stitchColors.onSurfaceVariant,
+    color: '#5C534C',
   },
   remove: {
     fontFamily: stitchFontFamily,
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',
-    color: stitchColors.secondary,
+    color: '#C45C26',
   },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 20,
-    marginLeft: 16,
+    gap: 8,
   },
   removeButton: {
     paddingVertical: 8,
     paddingHorizontal: 4,
   },
-  directions: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  archive: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.surfaceContainerLow,
+    backgroundColor: '#F5F3EF',
   },
   call: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.onTertiaryContainer,
+    backgroundColor: '#1F7A6B',
   },
   pressed: {
-    transform: [{ scale: 0.95 }],
+    opacity: 0.92,
   },
 });

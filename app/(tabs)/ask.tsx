@@ -1,10 +1,12 @@
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { useFocusEffect } from 'expo-router';
+import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
 
 import { AnswerCard } from '@/components/ask/AnswerCard';
 import { EmergencyButton } from '@/components/ask/EmergencyButton';
+import { FamilyRecords } from '@/components/ask/FamilyRecords';
 import { QueryCard } from '@/components/ask/QueryCard';
 import { RelatedQuestions } from '@/components/ask/RelatedQuestions';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
@@ -15,7 +17,19 @@ import { askFamily, type AskCitation, type AskResult } from '@/lib/ai/api';
 import { ASK_TOPICS, vaultGroupForTopic, type AskTopicId } from '@/lib/ai/topics';
 import { openVaultGroup } from '@/lib/ai/open-citation';
 import { authErrorMessage } from '@/lib/auth/errors';
+import * as dashboardApi from '@/lib/dashboard/api';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
+
+const TOPIC_LOOK: Record<AskTopicId, { ios: SFSymbol; android: AndroidSymbol; color: string }> = {
+  emergency: { ios: 'light.beacon.max', android: 'emergency', color: '#C45C26' },
+  insurance: { ios: 'checkmark.shield', android: 'verified_user', color: '#C45C26' },
+  will: { ios: 'doc.text', android: 'description', color: '#8A6A2F' },
+  property: { ios: 'house', android: 'home', color: '#1F7A6B' },
+  banking: { ios: 'building.columns', android: 'account_balance', color: '#1F7A6B' },
+  school: { ios: 'graduationcap', android: 'school', color: '#C45C26' },
+  pets: { ios: 'pawprint', android: 'pets', color: '#8A6A2F' },
+  travel: { ios: 'airplane', android: 'flight', color: '#3D5A80' },
+};
 
 export default function AskScreen() {
   useFonts({
@@ -29,6 +43,7 @@ export default function AskScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searched, setSearched] = useState<{ query: string; topic: AskTopicId | null } | null>(null);
+  const [records, setRecords] = useState({ accounts: 0, documents: 0, profiles: 0, attention: 0, ready: false });
 
   useFocusEffect(useCallback(() => {
     if (!searched) return undefined;
@@ -42,6 +57,25 @@ export default function AskScreen() {
       active = false;
     };
   }, [searched]));
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void Promise.all([dashboardApi.home(), dashboardApi.vaultMetrics()])
+      .then(([home, metrics]) => {
+        if (!active) return;
+        setRecords({
+          accounts: metrics.reduce((sum, metric) => sum + metric.assetCount, 0),
+          documents: metrics.reduce((sum, metric) => sum + metric.documentCount, 0),
+          profiles: home.summary.memberCount,
+          attention: metrics.reduce((sum, metric) => sum + metric.attentionCount, 0),
+          ready: true,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []));
 
   async function submit(nextQuery = query, topic = activeTopic) {
     const trimmed = nextQuery.trim();
@@ -72,15 +106,20 @@ export default function AskScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-        <View style={styles.queryGroup}>
-          <View style={styles.inset}>
-            <QueryCard value={query} busy={busy} onChangeText={setQuery} onSubmit={() => void submit()} />
+        <View style={styles.inset}>
+          <QueryCard value={query} busy={busy} onChangeText={setQuery} onSubmit={() => void submit()} />
+        </View>
+        <View style={styles.topicsBlock}>
+          <View style={styles.topicsHeading}>
+            <Text style={styles.sectionTitle}>Browse by Topic</Text>
           </View>
           <View style={styles.topics}>
             {ASK_TOPICS.map((topic) => (
               <TopicChip
                 key={topic.id}
-                emoji={topic.emoji}
+                ios={TOPIC_LOOK[topic.id].ios}
+                android={TOPIC_LOOK[topic.id].android}
+                color={TOPIC_LOOK[topic.id].color}
                 label={topic.label}
                 active={topic.id === activeTopic}
                 onPress={() => {
@@ -91,16 +130,30 @@ export default function AskScreen() {
             ))}
           </View>
         </View>
+        {result ? (
+          <View style={styles.inset}>
+            <AnswerCard
+              answer={result.answer}
+              citations={result.citations}
+              onError={setError}
+              onRemove={(citation) => setResult((current) => withoutCitation(current, citation))}
+            />
+          </View>
+        ) : null}
         <View style={styles.inset}>
-          <AnswerCard
-            answer={result?.answer}
-            citations={result?.citations}
-            onError={setError}
-            onRemove={(citation) => setResult((current) => withoutCitation(current, citation))}
+          <FamilyRecords
+            accounts={result ? countCitations(result.citations, ['ASSET', 'LEGACY', 'READINESS']) : records.accounts}
+            documents={result ? countCitations(result.citations, ['DOCUMENT', 'INSTRUCTION']) : records.documents}
+            profiles={result ? countCitations(result.citations, ['FAMILY_MEMBER', 'EMERGENCY_CONTACT']) : records.profiles}
+            attention={records.attention}
+            ready={result ? true : records.ready}
+            searched={Boolean(result)}
+            onViewVault={() => openVaultGroup(vaultGroupForTopic(activeTopic))}
           />
         </View>
         <View style={styles.inset}>
           <RelatedQuestions
+            key={activeTopic ?? 'all'}
             topicId={activeTopic}
             onSelect={(question) => void submit(question, activeTopic)}
             onViewDocs={() => openVaultGroup(vaultGroupForTopic(activeTopic))}
@@ -111,6 +164,10 @@ export default function AskScreen() {
       {error ? <ScreenNotice message={error} onDismiss={() => setError(null)} bottom={76} /> : null}
     </View>
   );
+}
+
+function countCitations(citations: AskCitation[], entityTypes: AskCitation['entityType'][]): number {
+  return citations.filter((citation) => entityTypes.includes(citation.entityType)).length;
 }
 
 function withoutCitation(result: AskResult | null, citation: AskCitation): AskResult | null {
@@ -138,12 +195,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingTop: 4,
-    paddingBottom: 88,
-    gap: 24,
-  },
-  queryGroup: {
-    gap: 10,
+    paddingTop: 12,
+    paddingBottom: 120,
+    gap: 20,
   },
   inset: {
     paddingHorizontal: 20,
@@ -152,6 +206,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     fontFamily: stitchFontFamily,
     color: stitchColors.secondary,
+  },
+  topicsBlock: {
+    gap: 10,
+  },
+  topicsHeading: {
+    paddingHorizontal: 20,
+  },
+  sectionTitle: {
+    fontFamily: stitchFontFamily,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   topics: {
     flexDirection: 'row',

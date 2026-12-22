@@ -29,7 +29,7 @@ export function ActionRequired({ tasks }: { tasks: UpcomingTask[] }) {
     <PrioritySection
       title="Action Required"
       icon={{ ios: 'exclamationmark.circle', android: 'error' }}
-      aside={tasks.length === 0 ? 'All clear' : `${tasks.length} pending`}
+      aside={tasks.length === 0 ? 'All clear' : `${tasks.length} Pending`}
       onAside={tasks.length > 0 ? () => router.push('/vault') : undefined}
       items={items}
       empty="Nothing needs attention right now."

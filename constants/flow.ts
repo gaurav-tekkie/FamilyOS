@@ -1,0 +1,15 @@
+export const flow = {
+  teal: '#0B4D47',
+  tealSoft: '#E5F3F0',
+  tealCard: '#F3FAF8',
+  mint: '#CDE8E1',
+  cream: '#FBF9F5',
+  card: '#FFFFFF',
+  border: '#E7E2D8',
+  ink: '#1B1C1A',
+  muted: '#45464D',
+  warm: '#C45C26',
+  peach: '#FDE8DC',
+  amberBg: '#FFF6E4',
+  amber: '#B45309',
+} as const;

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { MOBILE_MESSAGE, nationalMobile } from '@/lib/phone/national';
@@ -28,21 +29,25 @@ export function ContactSheet({ visible, editing = false, initial, busy, error, o
 
   return (
     <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+      <View style={styles.header}>
+        <Text style={styles.title}>{editing ? 'Edit emergency contact' : 'Emergency contact'}</Text>
+        <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} hitSlop={8} style={styles.close}>
+          <MaterialSymbol ios="xmark" android="close" size={22} color={stitchColors.onSurfaceVariant} />
+        </Pressable>
+      </View>
       {visible ? (
-        <ContactFields key={draftKey} editing={editing} initial={initial} busy={busy} error={error} onSave={onSave} />
+        <ContactFields key={draftKey} initial={initial} busy={busy} error={error} onSave={onSave} />
       ) : null}
     </FormSheet>
   );
 }
 
 function ContactFields({
-  editing,
   initial,
   busy,
   error,
   onSave,
 }: {
-  editing: boolean;
   initial?: ContactDraft | null;
   busy?: boolean;
   error?: string | null;
@@ -55,7 +60,6 @@ function ContactFields({
 
   return (
     <>
-      <Text style={styles.title}>{editing ? 'Edit emergency contact' : 'Emergency contact'}</Text>
       <TextInput value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={stitchColors.outline} style={styles.input} />
       <TextInput
         value={phone}
@@ -97,11 +101,24 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     backgroundColor: stitchColors.surface,
   },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   title: {
+    flex: 1,
     fontFamily: stitchFontFamily,
     fontSize: 18,
     fontWeight: '700',
     color: stitchColors.onSurface,
+  },
+  close: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     borderRadius: 12,

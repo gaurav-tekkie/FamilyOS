@@ -5,7 +5,8 @@ import { router, useFocusEffect } from 'expo-router';
 import { ActionRequired } from '@/components/home/ActionRequired';
 import { FamilyCollage } from '@/components/home/FamilyCollage';
 import { FamilyEssentials } from '@/components/home/FamilyEssentials';
-import { Notifications } from '@/components/home/Notifications';
+// Notifications now open from the header bell.
+// import { Notifications } from '@/components/home/Notifications';
 import { QuickAddBar } from '@/components/home/QuickAddBar';
 import { QuickAddSheet } from '@/components/home/QuickAddSheet';
 import { ReadinessCard } from '@/components/home/ReadinessCard';
@@ -22,8 +23,8 @@ import type { FamilyMemberRecord } from '@/lib/family/types';
 import { familyPhotoUri, memberPhotoUri, pickPhoto, uploadFamilyPhoto } from '@/lib/family/photos';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
 import { vaultGroupIdForAsset, vaultGroupIdForDocument } from '@/lib/vault/groups';
-import * as notificationApi from '@/lib/notifications/api';
-import type { AppNotification } from '@/lib/notifications/api';
+// import * as notificationApi from '@/lib/notifications/api';
+// import type { AppNotification } from '@/lib/notifications/api';
 
 export default function HomeScreen() {
   useFonts({
@@ -37,7 +38,7 @@ export default function HomeScreen() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [tasks, setTasks] = useState<UpcomingTask[]>([]);
   const [documents, setDocuments] = useState<RecentDocument[]>([]);
-  const [notes, setNotes] = useState<AppNotification[]>([]);
+  // const [notes, setNotes] = useState<AppNotification[]>([]);
   const [members, setMembers] = useState<FamilyMemberRecord[]>([]);
   const [faces, setFaces] = useState<{ id: string; name: string; uri: string | null }[]>([]);
   const [coverUri, setCoverUri] = useState<string | null>(null);
@@ -45,21 +46,21 @@ export default function HomeScreen() {
   const requestId = useRef(0);
   const hasContent = useRef(false);
   const ensuredFamily = useRef(false);
+  const loadRef = useRef<() => Promise<void>>(async () => undefined);
   const { ref: scrollRef, onScroll } = useTabScroll('index');
 
   const load = useCallback(async () => {
     const request = ++requestId.current;
-    if (!hasContent.current) setLoading(true);
-    setError(null);
     try {
-      const [nextHome, nextNotes, people] = await Promise.all([
+      const [nextHome, people] = await Promise.all([
         dashboardApi.home(),
-        notificationApi.listNotifications(),
+        // notificationApi.listNotifications(),
         familyApi.listMembers(true),
       ]);
       if (request !== requestId.current) return;
+      setError(null);
       applyHome(nextHome, setSummary, setTasks, setDocuments);
-      setNotes(nextNotes);
+      // setNotes(nextNotes);
       const sorted = sortMembers(people);
       setMembers(sorted);
       setMissingFamily(false);
@@ -85,7 +86,7 @@ export default function HomeScreen() {
         try {
           await familyApi.createFamily(name ? `${name}'s family` : 'My family');
           if (request !== requestId.current) return;
-          void load();
+          void loadRef.current();
           return;
         } catch (createCause) {
           if (request !== requestId.current) return;
@@ -107,11 +108,10 @@ export default function HomeScreen() {
   }, [user?.fullName]);
 
   useEffect(() => {
-    void load();
+    loadRef.current = load;
   }, [load]);
 
   useFocusEffect(useCallback(() => {
-    if (!hasContent.current) return;
     void load();
   }, [load]));
 
@@ -149,20 +149,28 @@ export default function HomeScreen() {
             familyName={summary.family.familyName}
             memberCount={summary.memberCount}
             coverUri={coverUri}
+            welcomeName={user?.fullName?.trim().split(/\s+/)[0]}
             faces={faces.length ? faces : members.slice(0, 4).map((member) => ({ id: member.id, name: member.fullName, uri: null }))}
             onUpdatePhoto={() => void updateFamilyPhoto()}
             onOpenMember={(memberId) => router.push({ pathname: '/family', params: { member: memberId } })}
+            onOpenFamily={() => router.push('/family')}
           />
         </View>
         <View style={styles.inset}>
-          <ReadinessCard pending={summary.pendingActions} score={summary.overallScore} />
+          <QuickAddBar
+            onAddRecord={() => setQuickAddOpen(true)}
+            onUploadDocument={() => setQuickAddOpen(true)}
+            onAddTask={() => router.push('/readiness')}
+            onInviteMember={() => router.push('/family')}
+          />
         </View>
         <View style={styles.inset}>
-          <QuickAddBar onPress={() => setQuickAddOpen(true)} />
+          <ReadinessCard pending={summary.pendingActions} score={summary.overallScore} onReview={() => router.push('/readiness')} />
         </View>
         <View style={styles.inset}>
           <ActionRequired tasks={tasks} />
         </View>
+        {/* Notifications now open from the header bell.
         <View style={styles.inset}>
           <Notifications
             items={notes}
@@ -197,6 +205,7 @@ export default function HomeScreen() {
             }}
           />
         </View>
+        */}
         <View style={styles.inset}>
           <FamilyEssentials documents={documents} />
         </View>
@@ -250,9 +259,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingTop: 16,
+    paddingTop: 12,
     paddingBottom: 32,
-    gap: 24,
+    gap: 16,
   },
   inset: {
     paddingHorizontal: 20,

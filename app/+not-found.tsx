@@ -1,7 +1,8 @@
 import { Link, Stack } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors } from '@/constants/theme';
+import { flow } from '@/constants/flow';
+import { stitchFontFamily } from '@/constants/stitch';
 
 export default function NotFoundScreen() {
   return (
@@ -23,21 +24,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-    backgroundColor: colors.ivory,
+    backgroundColor: flow.cream,
     gap: 12,
   },
   title: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: colors.ink,
+    fontFamily: stitchFontFamily,
+    fontSize: 20,
+    fontWeight: '700',
+    color: flow.ink,
     textAlign: 'center',
   },
   link: {
     paddingVertical: 8,
   },
   linkText: {
+    fontFamily: stitchFontFamily,
     fontSize: 15,
     fontWeight: '700',
-    color: colors.teal,
+    color: flow.teal,
   },
 });

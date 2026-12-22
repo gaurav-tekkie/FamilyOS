@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { InstructionSheet, type InstructionDraft } from '@/components/legacy/InstructionSheet';
+import { FlowHeader } from '@/components/stitch/FlowHeader';
+import { flow } from '@/constants/flow';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { authErrorMessage } from '@/lib/auth/errors';
 import { useAuth } from '@/lib/auth/session';
@@ -53,8 +54,8 @@ export default function LegacySetupScreen() {
     setHelperIds(setup.helperMemberIds ?? []);
     const prepared = nextCatalog.items.filter((item) => item.recipients.length > 0).map(keyOf);
     const saved = setup.selectedItems.map(keyOf);
-    const keys = new Set([...saved, ...prepared]);
-    const restored = nextCatalog.items.filter((item) => keys.has(keyOf(item))).map(keyOf);
+    const keys = new Set([...saved, ...prepared].map(itemKey));
+    const restored = nextCatalog.items.filter((item) => keys.has(itemKey(item))).map(keyOf);
     if (!started.current) {
       selectedRef.current = restored;
       setSelected(restored);
@@ -234,7 +235,8 @@ export default function LegacySetupScreen() {
   const people = catalog?.people ?? [];
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <View style={styles.screen}>
+      <FlowHeader fallback="/legacy" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.progress}>Step {Math.min(step, 9)} of 9</Text>
         {!ready ? <Text style={styles.body}>Loading your Legacy plan...</Text> : null}
@@ -381,12 +383,16 @@ export default function LegacySetupScreen() {
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </ScrollView>
       {secretOpen ? <InstructionSheet visible heading={editing ? 'Edit instruction' : 'Add a secure instruction'} saveLabel="Save instruction" initial={editing ? { title: editing.instructionTitle, instructionText: editing.instructionText ?? '', category: editing.instructionCategory as InstructionDraft['category'], releaseTrigger: editing.releaseTrigger } : null} triggers={releaseTriggers} onClose={() => { setSecretOpen(false); setEditing(null); }} onSave={(draft) => void saveInstruction(draft).catch((cause) => setError(authErrorMessage(cause, 'Could not save the instruction')))} /> : null}
-    </SafeAreaView>
+    </View>
   );
 }
 
 function keyOf(item: { subjectType: LegacySetupItem['subjectType']; subjectId: string }): LegacySetupItem {
   return { subjectType: item.subjectType, subjectId: item.subjectId };
+}
+
+function itemKey(item: { subjectType: string; subjectId: string }) {
+  return `${item.subjectType}:${item.subjectId}`;
 }
 
 function same(left: LegacySetupItem, right: { subjectType: string; subjectId: string }) {
@@ -448,22 +454,22 @@ function Actions({ busy, primary, onPrimary, secondary, onSecondary, extra, onEx
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: stitchColors.surface },
+  screen: { flex: 1, backgroundColor: flow.cream },
   content: { padding: 20, paddingBottom: 48, gap: 12 },
-  progress: { color: stitchColors.secondary, fontFamily: stitchFontFamily, fontWeight: '600' },
-  title: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 28, lineHeight: 34, fontWeight: '700' },
-  card: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 16, gap: 6 },
-  cardTitle: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '600' },
-  body: { color: stitchColors.onSurfaceVariant, fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22 },
-  notice: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20 },
-  link: { color: stitchColors.secondary, fontFamily: stitchFontFamily, fontWeight: '600' },
+  progress: { color: flow.teal, fontFamily: stitchFontFamily, fontWeight: '700' },
+  title: { color: flow.ink, fontFamily: stitchFontFamily, fontSize: 30, lineHeight: 36, fontWeight: '700' },
+  card: { backgroundColor: flow.card, borderRadius: 16, padding: 16, gap: 6, borderWidth: 1, borderColor: flow.border },
+  cardTitle: { color: flow.ink, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700' },
+  body: { color: flow.muted, fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22 },
+  notice: { color: flow.ink, fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20 },
+  link: { color: flow.teal, fontFamily: stitchFontFamily, fontWeight: '700' },
   row: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 8 },
   rowText: { flex: 1 },
-  check: { color: stitchColors.secondary, fontFamily: stitchFontFamily, width: 72, fontWeight: '600' },
-  input: { borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: 14, padding: 12, color: stitchColors.onSurface, backgroundColor: '#FFFFFF' },
+  check: { color: flow.teal, fontFamily: stitchFontFamily, width: 72, fontWeight: '700' },
+  input: { borderWidth: 1, borderColor: flow.border, borderRadius: 14, padding: 12, color: flow.ink, backgroundColor: flow.card },
   actions: { gap: 8, marginTop: 8 },
-  primary: { backgroundColor: stitchColors.primaryContainer, borderRadius: 16, paddingVertical: 14, alignItems: 'center' },
-  primaryLabel: { color: '#FFFFFF', fontFamily: stitchFontFamily, fontWeight: '600', fontSize: 16 },
+  primary: { backgroundColor: flow.teal, borderRadius: 14, minHeight: 48, paddingVertical: 14, alignItems: 'center', justifyContent: 'center' },
+  primaryLabel: { color: '#FFFFFF', fontFamily: stitchFontFamily, fontWeight: '700', fontSize: 16 },
   secondary: { alignItems: 'center', paddingVertical: 8 },
   error: { color: stitchColors.error, fontFamily: stitchFontFamily },
 });

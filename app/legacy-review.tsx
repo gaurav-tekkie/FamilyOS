@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { InstructionSheet, type InstructionDraft } from '@/components/legacy/InstructionSheet';
+import { FlowHeader, goBackOr } from '@/components/stitch/FlowHeader';
+import { flow } from '@/constants/flow';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { authErrorMessage } from '@/lib/auth/errors';
 import * as confidentialApi from '@/lib/confidential/api';
@@ -127,9 +128,10 @@ export default function LegacyReviewScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <View style={styles.screen}>
+      <FlowHeader fallback="/legacy" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Review My Plan</Text>
+        <Text accessibilityRole="header" style={styles.title}>Review My Plan</Text>
         <Text style={styles.body}>These choices stay private until a verified release. Choosing them does not share them now.</Text>
         {(catalog?.items ?? []).filter((item) => item.recipients.length > 0).map((item) => (
           <Pressable key={`${item.subjectType}:${item.subjectId}`} style={styles.card} onPress={() => router.push({ pathname: '/legacy-recipients', params: { subjectType: item.subjectType, subjectId: item.subjectId } })}>
@@ -232,14 +234,14 @@ export default function LegacyReviewScreen() {
             <Text style={styles.link}>{rule.status === 'PAUSED' ? 'Resume plan checks' : 'Pause plan checks'}</Text>
           </Pressable>
         ) : null}
-        <Pressable style={styles.card} onPress={() => router.back()}>
+        <Pressable style={styles.card} onPress={() => goBackOr('/legacy')}>
           <Text style={styles.link}>Back to your plan</Text>
         </Pressable>
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </ScrollView>
       {guideOpen ? <InstructionSheet visible initial={guideDraft ? { title: guideDraft.title, instructionText: guideDraft.instructionText, category: guideDraft.category } : null} onClose={() => { setGuideOpen(false); setGuideDraft(null); }} onSave={(draft) => void saveGuide(draft).catch((cause) => setError(authErrorMessage(cause, 'Could not save guidance')))} /> : null}
       {secretOpen ? <InstructionSheet visible heading={secretDraft ? 'Edit instruction' : 'Add a secure instruction'} saveLabel="Save instruction" triggers={releaseTriggers} initial={secretDraft ? { title: secretDraft.instructionTitle, instructionText: secretDraft.instructionText ?? '', category: secretDraft.instructionCategory as InstructionDraft['category'], releaseTrigger: secretDraft.releaseTrigger } : null} onClose={() => { setSecretOpen(false); setSecretDraft(null); }} onSave={(draft) => void saveSecret(draft).catch((cause) => setError(authErrorMessage(cause, 'Could not save the instruction')))} /> : null}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -294,16 +296,16 @@ function ShareConfirm({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: stitchColors.surface },
+  screen: { flex: 1, backgroundColor: flow.cream },
   content: { padding: 20, gap: 12, paddingBottom: 40 },
-  title: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 28, fontWeight: '700' },
-  section: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 18, fontWeight: '700', marginTop: 8 },
-  card: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 16, gap: 8 },
+  title: { color: flow.ink, fontFamily: stitchFontFamily, fontSize: 30, lineHeight: 36, fontWeight: '700' },
+  section: { color: flow.ink, fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', marginTop: 8 },
+  card: { backgroundColor: flow.card, borderRadius: 16, padding: 16, gap: 8, borderWidth: 1, borderColor: flow.border },
   actions: { gap: 4, marginTop: 4 },
   action: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
-  cardTitle: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '600' },
-  body: { color: stitchColors.onSurfaceVariant, fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22 },
-  link: { color: stitchColors.secondary, fontFamily: stitchFontFamily, fontWeight: '600' },
-  input: { borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: 14, padding: 12, color: stitchColors.onSurface },
+  cardTitle: { color: flow.ink, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700' },
+  body: { color: flow.muted, fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22 },
+  link: { color: flow.teal, fontFamily: stitchFontFamily, fontWeight: '700' },
+  input: { borderWidth: 1, borderColor: flow.border, borderRadius: 14, padding: 12, color: flow.ink, backgroundColor: flow.card },
   error: { color: stitchColors.error, fontFamily: stitchFontFamily },
 });

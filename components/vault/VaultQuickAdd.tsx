@@ -37,14 +37,14 @@ export function VaultQuickAdd({ onRecord, onFile, onAsset }: VaultQuickAddProps)
         style={({ pressed }) => [styles.bar, pressed && styles.barPressed]}>
         <View style={styles.barCopy}>
           <View style={styles.barIcon}>
-            <MaterialSymbol ios="plus" android="add" size={22} color={stitchColors.secondary} />
+            <MaterialSymbol ios="plus" android="add" size={22} color="#0B4D47" />
           </View>
           <View style={styles.barText}>
-            <Text style={styles.barTitle} numberOfLines={1}>
+            <Text style={styles.barTitle} numberOfLines={2}>
               Need to record something new?
             </Text>
-            <Text style={styles.barDetail} numberOfLines={1}>
-              Add assets, nominees, policies, keys...
+            <Text style={styles.barDetail} numberOfLines={2}>
+              Add a bank account, policy, property, document, or other record.
             </Text>
           </View>
         </View>
@@ -126,19 +126,12 @@ export function VaultQuickAdd({ onRecord, onFile, onAsset }: VaultQuickAddProps)
 const styles = StyleSheet.create({
   bar: {
     borderRadius: 16,
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: 'rgba(239, 238, 234, 0.4)',
-    padding: 12,
+    backgroundColor: '#E5F3F0',
+    padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
   },
   barCopy: {
     flex: 1,
@@ -153,7 +146,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.secondaryFixed,
+    backgroundColor: '#FFFFFF',
   },
   barText: {
     flex: 1,
@@ -161,10 +154,10 @@ const styles = StyleSheet.create({
   },
   barTitle: {
     fontFamily: stitchFontFamily,
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   barDetail: {
     marginTop: 2,
@@ -180,9 +173,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: stitchColors.secondary,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: '#0B4D47',
   },
   barPressed: {
     opacity: 0.9,

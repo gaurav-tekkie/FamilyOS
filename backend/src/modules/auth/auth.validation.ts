@@ -25,8 +25,21 @@ export const registerSchema = z
     ...identifier,
     fullName: z.string().trim().min(1).max(200),
     password: z.string().min(8).max(72),
+    otp: z.string().trim().regex(/^\d{6}$/).optional(),
   })
   .superRefine(requireEmailOrMobile);
+
+export const registerOtpSchema = z
+  .object({
+    ...identifier,
+    fullName: z.string().trim().min(1).max(200),
+    password: z.string().min(8).max(72),
+  })
+  .superRefine(requireEmailOrMobile);
+
+export const deviceLoginSchema = z.object({
+  deviceToken: z.string().min(1),
+});
 
 export const loginSchema = z
   .object({

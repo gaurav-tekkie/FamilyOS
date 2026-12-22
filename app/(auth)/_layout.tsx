@@ -4,7 +4,7 @@ import { useAuth } from '@/lib/auth/session';
 
 export default function AuthLayout() {
   const { status } = useAuth();
-  if (status === 'signedIn') {
+  if (status === 'signedIn' || status === 'locked') {
     return <Redirect href="/(tabs)" />;
   }
 

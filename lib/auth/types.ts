@@ -19,3 +19,14 @@ export type ForgotPasswordResponse = {
   message: string;
   resetToken?: string;
 };
+
+export type RegisterOtpResponse = {
+  message: string;
+  expiresAt: string;
+  otp?: string;
+};
+
+export type DeviceLoginEnableResponse = {
+  deviceToken: string;
+  expiresAt: string;
+};

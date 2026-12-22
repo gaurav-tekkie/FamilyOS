@@ -57,7 +57,7 @@ export function AnswerCard({
             size={18}
             color={stitchColors.onTertiaryContainer}
           />
-          <Text style={styles.headingLabel}>Family records</Text>
+          <Text style={styles.headingLabel}>Search results</Text>
         </View>
         <StatusBadge label={answer ? 'From your vault' : 'Waiting'} dot />
       </View>
@@ -112,8 +112,10 @@ export function AnswerCard({
 const styles = StyleSheet.create({
   card: {
     ...stitchCard,
-    padding: 12,
-    gap: 10,
+    padding: 16,
+    gap: 12,
+    borderRadius: 18,
+    borderColor: '#E7E2D8',
   },
   header: {
     flexDirection: 'row',
@@ -132,22 +134,20 @@ const styles = StyleSheet.create({
   },
   headingLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.55,
+    fontSize: 18,
+    lineHeight: 24,
     fontWeight: '700',
-    color: stitchColors.onSurface,
-    textTransform: 'uppercase',
+    color: '#1B1C1A',
   },
   body: {
     gap: 8,
   },
   intro: {
     fontFamily: stitchFontFamily,
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 15,
+    lineHeight: 22,
     fontWeight: '500',
-    color: stitchColors.onSurface,
+    color: '#1B1C1A',
   },
   record: {
     flexDirection: 'row',

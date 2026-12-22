@@ -3,7 +3,9 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FlowHeader, goBackOr } from '@/components/stitch/FlowHeader';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { flow } from '@/constants/flow';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
 import { canDissolveFamily, dissolveFamily, leaveFamily, leaveImpact, restorationExpiry, transferOwnership, type LeaveImpact } from '@/lib/family/leave';
@@ -100,17 +102,13 @@ export default function LeaveFamilyScreen() {
   const title = step === 'dissolve' ? 'Dissolve family' : step === 'owner' || step === 'transferred' ? 'Transfer ownership' : step === 'menu' ? 'Family management' : 'Leave Family';
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable accessibilityLabel="Back" accessibilityRole="button" onPress={() => router.back()} style={styles.back}>
-          <MaterialSymbol ios="chevron.left" android="chevron_left" size={22} color={stitchColors.onSurface} />
-        </Pressable>
-        <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-      </View>
+    <View style={styles.screen}>
+      <FlowHeader fallback="/family" />
       {loading && !impact ? (
-        <ActivityIndicator color={stitchColors.primaryContainer} style={styles.spinner} />
+        <ActivityIndicator color={flow.teal} style={styles.spinner} />
       ) : (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 24) }]} keyboardShouldPersistTaps="handled">
+          <Text accessibilityRole="header" style={styles.pageTitle}>{title}</Text>
           {step === 'guardian' ? (
             <GuardianBlock reason={impact?.blockedReason} onFamily={() => router.push('/family')} />
           ) : null}
@@ -142,7 +140,7 @@ export default function LeaveFamilyScreen() {
             <View style={styles.card}>
               <Text style={styles.message}>Ownership transferred to {transferredTo}.</Text>
               <Text style={styles.body}>You remain a member of this family. The new owner can manage the household, and you can leave later if you choose.</Text>
-              <Primary label="Done" onPress={() => router.back()} />
+              <Primary label="Done" onPress={() => goBackOr('/family')} />
             </View>
           ) : null}
           {step === 'dissolve' ? (
@@ -221,7 +219,7 @@ function MenuBlock({
           <Text style={styles.choiceLabel}>Leave family</Text>
           <Text style={styles.choiceDetail}>{impact.canLeave ? 'Your account and personal records stay yours.' : 'See what has to happen before you can leave.'}</Text>
         </View>
-        <MaterialSymbol ios="chevron.right" android="chevron_right" size={20} color={stitchColors.onSurfaceVariant} />
+        <MaterialSymbol ios="chevron.right" android="chevron_right" size={20} color={flow.muted} />
       </Pressable>
       {canDissolveFamily(impact) ? <Primary label="Dissolve family" onPress={onDissolve} danger /> : null}
     </View>
@@ -484,32 +482,20 @@ function Primary({ label, onPress, disabled, danger }: { label: string; onPress:
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: stitchColors.surface,
+    backgroundColor: flow.cream,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingBottom: 8,
-  },
-  back: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  title: {
-    flex: 1,
+  pageTitle: {
     fontFamily: stitchFontFamily,
-    fontSize: 22,
-    color: stitchColors.onSurface,
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: '700',
+    color: flow.ink,
   },
   spinner: {
     marginTop: 32,
   },
   content: {
-    padding: 16,
+    padding: 20,
     gap: 12,
   },
   stack: {
@@ -519,24 +505,27 @@ const styles = StyleSheet.create({
     gap: 12,
     padding: 16,
     borderRadius: 16,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    backgroundColor: flow.card,
+    borderWidth: 1,
+    borderColor: flow.border,
   },
   message: {
     fontFamily: stitchFontFamily,
-    fontSize: 18,
-    color: stitchColors.onSurface,
+    fontSize: 20,
+    fontWeight: '700',
+    color: flow.ink,
   },
   body: {
     fontFamily: stitchFontFamily,
     fontSize: 15,
     lineHeight: 22,
-    color: stitchColors.onSurfaceVariant,
+    color: flow.muted,
   },
   plain: {
     fontFamily: stitchFontFamily,
     fontSize: 16,
     lineHeight: 22,
-    color: stitchColors.onSurface,
+    color: flow.ink,
   },
   expiry: {
     gap: 2,
@@ -545,7 +534,7 @@ const styles = StyleSheet.create({
     fontFamily: stitchFontFamily,
     fontSize: 15,
     lineHeight: 22,
-    color: stitchColors.onSurface,
+    color: flow.ink,
   },
   count: {
     flexDirection: 'row',
@@ -553,17 +542,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: stitchColors.surfaceContainerHigh,
+    borderBottomColor: flow.border,
   },
   countValue: {
     fontFamily: stitchFontFamily,
     fontSize: 20,
-    color: stitchColors.onSurface,
+    fontWeight: '700',
+    color: flow.ink,
   },
   section: {
     fontFamily: stitchFontFamily,
     fontSize: 16,
-    color: stitchColors.onSurface,
+    fontWeight: '700',
+    color: flow.ink,
   },
   member: {
     flexDirection: 'row',
@@ -579,35 +570,37 @@ const styles = StyleSheet.create({
   choiceLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 16,
-    color: stitchColors.onSurface,
+    fontWeight: '700',
+    color: flow.ink,
   },
   choiceDetail: {
     fontFamily: stitchFontFamily,
     fontSize: 13,
-    color: stitchColors.onSurfaceVariant,
+    color: flow.muted,
   },
   transfer: {
     fontFamily: stitchFontFamily,
     fontSize: 15,
-    color: stitchColors.secondary,
+    fontWeight: '700',
+    color: flow.teal,
   },
   input: {
     borderWidth: 1,
-    borderColor: stitchColors.outlineVariant,
-    borderRadius: 12,
+    borderColor: flow.border,
+    borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontFamily: stitchFontFamily,
     fontSize: 16,
-    color: stitchColors.onSurface,
-    backgroundColor: stitchColors.surface,
+    color: flow.ink,
+    backgroundColor: flow.card,
   },
   primary: {
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: stitchColors.primaryContainer,
+    borderRadius: 14,
+    backgroundColor: flow.teal,
   },
   danger: {
     backgroundColor: stitchColors.error,
@@ -618,7 +611,8 @@ const styles = StyleSheet.create({
   primaryLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 16,
-    color: stitchColors.onPrimary,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   secondary: {
     alignItems: 'center',
@@ -628,7 +622,8 @@ const styles = StyleSheet.create({
   secondaryLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 15,
-    color: stitchColors.onSurfaceVariant,
+    fontWeight: '700',
+    color: flow.teal,
   },
   error: {
     fontFamily: stitchFontFamily,

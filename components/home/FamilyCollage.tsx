@@ -1,7 +1,9 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
-import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { stitchFontFamily } from '@/constants/stitch';
+
+const TEAL = '#0B4D47';
 
 export type FamilyFace = {
   id: string;
@@ -14,45 +16,36 @@ export function FamilyCollage({
   memberCount,
   coverUri,
   faces = [],
+  welcomeName,
   onUpdatePhoto,
   onOpenMember,
+  onOpenFamily,
 }: {
   familyName: string;
   memberCount: number;
   coverUri?: string | null;
   faces?: FamilyFace[];
+  welcomeName?: string;
   onUpdatePhoto?: () => void;
   onOpenMember?: (memberId: string) => void;
+  onOpenFamily?: () => void;
 }) {
+  const greeting = welcomeName?.trim() ? `Welcome, ${welcomeName.trim()}` : 'Welcome';
+
   return (
-    <View style={styles.card}>
-      <View style={styles.grid}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Update family photo" onPress={onUpdatePhoto ?? (() => undefined)} style={styles.main}>
-          {coverUri ? (
-            <Image key={coverUri} source={{ uri: coverUri }} style={styles.photo} />
-          ) : (
-            <View style={styles.emptyPhoto}>
-              <Text style={styles.addLabel}>Add photo</Text>
-            </View>
-          )}
-          <View style={styles.camera}>
-            <MaterialSymbol ios="camera" android="photo_camera" size={14} color={stitchColors.surfaceContainerLowest} />
-          </View>
-        </Pressable>
-        <View style={styles.side}>
-          {faces.slice(0, 2).map((face) => (
-            <Pressable
-              key={face.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${face.name}`}
-              onPress={() => onOpenMember?.(face.id)}
-              style={styles.sidePhoto}>
-              {face.uri ? <Image source={{ uri: face.uri }} style={styles.photo} /> : <View style={styles.emptyPhoto}><Text style={styles.initial}>{face.name.slice(0, 1).toUpperCase()}</Text></View>}
-            </Pressable>
-          ))}
+    <View style={styles.wrap}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Update family photo" onPress={onUpdatePhoto ?? (() => undefined)} style={styles.hero}>
+        {coverUri ? <Image key={coverUri} source={{ uri: coverUri }} style={styles.photo} /> : <View style={styles.fallback} />}
+        <View style={styles.scrim} />
+        <View style={styles.heroCopy}>
+          <Text style={styles.welcome}>{greeting}</Text>
+          <Text style={styles.tagline}>{"Your family's important information, all in one place."}</Text>
         </View>
-      </View>
-      <View style={styles.footer}>
+        <View style={styles.camera}>
+          <MaterialSymbol ios="camera" android="photo_camera" size={14} color="#FFFFFF" />
+        </View>
+      </Pressable>
+      <View style={styles.familyRow}>
         <View style={styles.family}>
           <View style={styles.avatars}>
             {faces.slice(0, 4).map((face) => (
@@ -67,96 +60,100 @@ export function FamilyCollage({
               </Pressable>
             ))}
           </View>
-          <Text style={styles.familyName}>{familyName}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${familyName}, ${memberCount} members`} onPress={onOpenFamily} style={styles.familyNamePress}>
+            <Text style={styles.familyName} numberOfLines={1}>{familyName}</Text>
+          </Pressable>
         </View>
-        <View style={styles.members}>
-          <MaterialSymbol ios="shield" android="shield" size={14} color={stitchColors.onSecondaryFixedVariant} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open family, ${memberCount} members`} onPress={onOpenFamily} style={styles.members}>
+          <MaterialSymbol ios="person.2.fill" android="group" size={14} color="#C45C26" />
           <Text style={styles.membersLabel}>
             {memberCount} {memberCount === 1 ? 'Member' : 'Members'}
           </Text>
-        </View>
+          <MaterialSymbol ios="chevron.right" android="chevron_right" size={16} color="#C45C26" />
+        </Pressable>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: stitchColors.surfaceContainerLow,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
+  wrap: {
+    gap: 10,
   },
-  grid: {
+  hero: {
     height: 168,
-    flexDirection: 'row',
-    gap: 6,
-    padding: 6,
-  },
-  main: {
-    flex: 7,
-    borderRadius: 8,
+    borderRadius: 20,
     overflow: 'hidden',
-  },
-  side: {
-    flex: 5,
-    gap: 6,
-  },
-  sidePhoto: {
-    flex: 1,
-    borderRadius: 8,
-    overflow: 'hidden',
+    backgroundColor: TEAL,
   },
   photo: {
-    width: '100%',
-    height: '100%',
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
-  emptyPhoto: {
+  fallback: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: TEAL,
+  },
+  scrim: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(11, 77, 71, 0.42)',
+  },
+  heroCopy: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: stitchColors.surfaceContainerHigh,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 18,
+    paddingBottom: 18,
+    gap: 6,
+    maxWidth: '78%',
   },
-  initial: {
+  welcome: {
+    fontFamily: stitchFontFamily,
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  tagline: {
     fontFamily: stitchFontFamily,
     fontSize: 14,
-    fontWeight: '700',
-    color: stitchColors.onSurface,
-  },
-  addLabel: {
-    fontFamily: stitchFontFamily,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '600',
-    color: stitchColors.onSurfaceVariant,
-  },
-  initialAvatar: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    lineHeight: 20,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.92)',
   },
   camera: {
     position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    top: 12,
+    right: 12,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(19, 27, 46, 0.55)',
+    backgroundColor: 'rgba(11, 77, 71, 0.55)',
   },
-  footer: {
-    paddingHorizontal: 16,
+  familyRow: {
+    minHeight: 52,
+    paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    borderWidth: 1,
+    borderColor: '#E7E2D8',
   },
   family: {
     flexDirection: 'row',
@@ -175,34 +172,45 @@ const styles = StyleSheet.create({
     height: 28,
     borderRadius: 14,
     borderWidth: 2,
-    borderColor: stitchColors.surfaceContainerLowest,
-    backgroundColor: stitchColors.surfaceContainerHigh,
+    borderColor: '#FFFFFF',
+    backgroundColor: '#E5F3F0',
     marginLeft: -8,
   },
-  familyName: {
-    flexShrink: 1,
+  initialAvatar: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initial: {
     fontFamily: stitchFontFamily,
     fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: -0.3,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontWeight: '700',
+    color: TEAL,
+  },
+  familyNamePress: {
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  familyName: {
+    fontFamily: stitchFontFamily,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   members: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 2,
+    paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: stitchColors.secondaryFixed,
+    backgroundColor: '#FDE8DC',
   },
   membersLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
-    color: stitchColors.onSecondaryFixedVariant,
+    color: '#C45C26',
   },
 });

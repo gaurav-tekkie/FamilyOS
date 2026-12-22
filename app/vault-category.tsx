@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ArchiveBulkBar, ArchiveCheck } from '@/components/archive/ArchiveBulkBar';
 import { AssetSheet, type AssetDraft } from '@/components/vault/AssetSheet';
 import { DocumentSheet, type DocumentDraft } from '@/components/vault/DocumentSheet';
 import { NomineeSheet } from '@/components/vault/NomineeSheet';
+import { FlowHeader } from '@/components/stitch/FlowHeader';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { VaultToast } from '@/components/vault/VaultToast';
 import { ScreenNotice } from '@/components/ui/ScreenNotice';
+import { flow } from '@/constants/flow';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import * as assetApi from '@/lib/assets/api';
 import type { AssetNominee } from '@/lib/assets/api';
@@ -613,14 +615,11 @@ export default function VaultCategoryScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}>
-          <MaterialSymbol ios="chevron.left" android="arrow_back" size={22} color={stitchColors.onSurface} />
-        </Pressable>
-        <Text style={styles.title}>{title}</Text>
-      </SafeAreaView>
+      <FlowHeader fallback="/vault" />
       <ScrollView contentContainerStyle={styles.content}>
-        {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
+        <Text accessibilityRole="header" style={styles.pageTitle}>{title}</Text>
+        <Text style={styles.pageDetail}>{fullVault ? 'Browse every record and document in one place.' : `Review the records filed in ${title.toLowerCase()}.`}</Text>
+        {loading ? <ActivityIndicator color={flow.teal} /> : null}
         {attentionCount > 0 ? (
           <Text style={styles.notice}>
             {attentionCount === 1 ? '1 record needs attention.' : `${attentionCount} records need attention.`} Use Fix to clear it.
@@ -649,7 +648,7 @@ export default function VaultCategoryScreen() {
             }}
             style={({ pressed }) => [styles.quickAdd, pressed && styles.quickAddPressed]}>
             <View style={styles.quickAddIcon}>
-              <MaterialSymbol ios="plus" android="add" size={20} color={stitchColors.secondary} />
+              <MaterialSymbol ios="plus" android="add" size={20} color={flow.teal} />
             </View>
             <View style={styles.quickAddCopy}>
               <Text style={styles.quickAddTitle}>Need to record something new?</Text>
@@ -731,7 +730,7 @@ export default function VaultCategoryScreen() {
             <Text style={styles.chooserTitle}>Add to {title}</Text>
             {choices.map((choice) => (
               <Pressable key={choice.id} accessibilityRole="button" onPress={() => openChoice(choice)} style={styles.chooserChoice}>
-                <MaterialSymbol ios={choice.ios} android={choice.android} size={18} color={stitchColors.secondary} />
+                <MaterialSymbol ios={choice.ios} android={choice.android} size={18} color={flow.teal} />
                 <Text style={styles.chooserLabel}>{choice.label}</Text>
               </Pressable>
             ))}
@@ -926,62 +925,58 @@ async function openDocument(document: VaultDocument, setError: (message: string 
 
 const styles = StyleSheet.create({
   chooserBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(27, 28, 26, 0.4)' },
-  chooserSheet: { gap: 8, paddingHorizontal: 20, paddingTop: 20, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: stitchColors.surface },
-  chooserTitle: { fontFamily: stitchFontFamily, fontSize: 18, fontWeight: '700', color: stitchColors.onSurface, marginBottom: 4 },
+  chooserSheet: { gap: 8, paddingHorizontal: 20, paddingTop: 20, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: flow.cream },
+  chooserTitle: { fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: flow.ink, marginBottom: 4 },
   chooserChoice: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-  chooserLabel: { fontFamily: stitchFontFamily, fontSize: 16, color: stitchColors.onSurface },
-  screen: { flex: 1, backgroundColor: stitchColors.surface },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingBottom: 12,
-    backgroundColor: stitchColors.surface,
-  },
-  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: stitchColors.onSurface },
-  content: { padding: 20, gap: 10, paddingBottom: 32 },
-  notice: { fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20, color: stitchColors.onSurface },
+  chooserLabel: { fontFamily: stitchFontFamily, fontSize: 16, color: flow.ink },
+  screen: { flex: 1, backgroundColor: flow.cream },
+  pageTitle: { fontFamily: stitchFontFamily, fontSize: 30, lineHeight: 36, fontWeight: '700', color: flow.ink },
+  pageDetail: { fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22, color: flow.muted },
+  content: { padding: 20, gap: 12, paddingBottom: 32 },
+  notice: { fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20, color: flow.ink },
   error: { fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.error },
-  empty: { fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20, color: stitchColors.onSurfaceVariant },
+  empty: { fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22, color: flow.muted },
   quickAdd: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: flow.card,
+    borderWidth: 1,
+    borderColor: flow.border,
   },
   quickAddPressed: { opacity: 0.85 },
   quickAddIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.secondaryFixed,
+    backgroundColor: flow.tealSoft,
   },
   quickAddCopy: { flex: 1, minWidth: 0, gap: 2 },
-  quickAddTitle: { fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '700', color: stitchColors.onSurface },
-  quickAddDetail: { fontFamily: stitchFontFamily, fontSize: 12, color: stitchColors.onSurfaceVariant },
-  quickAddButton: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: stitchColors.secondary },
-  quickAddButtonLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.onSecondary },
+  quickAddTitle: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: flow.ink },
+  quickAddDetail: { fontFamily: stitchFontFamily, fontSize: 13, color: flow.muted },
+  quickAddButton: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: flow.teal },
+  quickAddButtonLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
     padding: 14,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderRadius: 16,
+    backgroundColor: flow.card,
+    borderWidth: 1,
+    borderColor: flow.border,
   },
   flagged: { borderWidth: 1, borderColor: stitchColors.error },
   rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 },
-  link: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.secondary },
-  delete: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.error },
-  fix: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: stitchColors.secondaryFixed },
-  fixLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.onSecondaryFixed },
+  link: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: flow.teal },
+  delete: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.error },
+  fix: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: flow.tealSoft },
+  fixLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: flow.teal },
   copy: { flex: 1, minWidth: 0, gap: 2 },
-  rowTitle: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '600', color: stitchColors.onSurface },
-  rowDetail: { fontFamily: stitchFontFamily, fontSize: 12, color: stitchColors.onSurfaceVariant },
+  rowTitle: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: flow.ink },
+  rowDetail: { fontFamily: stitchFontFamily, fontSize: 13, color: flow.muted },
 });

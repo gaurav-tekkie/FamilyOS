@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { flow } from '@/constants/flow';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 
 type ArchiveBulkBarProps = {
@@ -43,7 +44,7 @@ export function ArchiveCheck({ selected, label, onPress }: { selected: boolean; 
       accessibilityLabel={label}
       onPress={onPress}
       style={[styles.check, selected && styles.checkOn]}>
-      {selected ? <MaterialSymbol ios="checkmark" android="check" size={14} color={stitchColors.onPrimary} /> : null}
+      {selected ? <MaterialSymbol ios="checkmark" android="check" size={14} color="#FFFFFF" /> : null}
     </Pressable>
   );
 }
@@ -61,21 +62,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 16,
   },
-  link: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.secondary },
-  delete: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.error },
+  link: { fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '700', color: flow.teal },
+  delete: { fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '700', color: stitchColors.error },
   disabled: { opacity: 0.4 },
   check: {
     width: 22,
     height: 22,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: stitchColors.outline,
+    borderColor: flow.border,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.surface,
+    backgroundColor: flow.card,
   },
   checkOn: {
-    borderColor: stitchColors.primaryContainer,
-    backgroundColor: stitchColors.primaryContainer,
+    borderColor: flow.teal,
+    backgroundColor: flow.teal,
   },
 });

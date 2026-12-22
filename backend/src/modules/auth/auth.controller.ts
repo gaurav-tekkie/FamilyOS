@@ -1,11 +1,29 @@
 import { createReadStream } from 'node:fs';
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../utils/app-error.js';
-import type { ForgotPasswordInput, LoginInput, RefreshInput, RegisterInput, ResetPasswordInput, UpdateUserInput } from './auth.types.js';
+import type {
+  DeviceLoginInput,
+  ForgotPasswordInput,
+  LoginInput,
+  RefreshInput,
+  RegisterInput,
+  RegisterOtpInput,
+  ResetPasswordInput,
+  UpdateUserInput,
+} from './auth.types.js';
 import type { AuthService } from './auth.service.js';
 
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
+
+  requestRegisterOtp = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.authService.requestRegisterOtp(req.body as RegisterOtpInput);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
 
   register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -46,6 +64,33 @@ export class AuthController {
   resetPassword = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       await this.authService.resetPassword(req.body as ResetPasswordInput);
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  enableDeviceLogin = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.authService.enableDeviceLogin(requireUserId(req));
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deviceLogin = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.authService.deviceLogin(req.body as DeviceLoginInput);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  disableDeviceLogin = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await this.authService.disableDeviceLogin(requireUserId(req));
       res.status(204).send();
     } catch (error) {
       next(error);

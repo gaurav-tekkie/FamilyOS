@@ -1,15 +1,19 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { stitchColors, stitchFontFamily, stitchOutline } from '@/constants/stitch';
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { stitchFontFamily } from '@/constants/stitch';
+import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
 
 type TopicChipProps = {
-  emoji: string;
+  ios: SFSymbol;
+  android: AndroidSymbol;
+  color: string;
   label: string;
   active?: boolean;
   onPress: () => void;
 };
 
-export function TopicChip({ emoji, label, active = false, onPress }: TopicChipProps) {
+export function TopicChip({ ios, android, color, label, active = false, onPress }: TopicChipProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -20,7 +24,7 @@ export function TopicChip({ emoji, label, active = false, onPress }: TopicChipPr
         active ? styles.active : styles.idle,
         pressed && styles.pressed,
       ]}>
-      <Text style={styles.emoji}>{emoji}</Text>
+      <MaterialSymbol ios={ios} android={android} size={16} color={active ? '#FFFFFF' : color} />
       <Text style={[styles.label, active && styles.labelActive]}>{label}</Text>
     </Pressable>
   );
@@ -33,44 +37,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 10,
     borderRadius: 999,
     borderWidth: 1,
   },
   idle: {
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderColor: stitchOutline(0.3),
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 1,
-    elevation: 1,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E7E2D8',
   },
   active: {
-    backgroundColor: stitchColors.primary,
-    borderColor: stitchColors.primary,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 2,
+    backgroundColor: '#0B4D47',
+    borderColor: '#0B4D47',
   },
   pressed: {
-    transform: [{ scale: 0.95 }],
-  },
-  emoji: {
-    fontSize: 14,
-    lineHeight: 18,
+    opacity: 0.92,
   },
   label: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   labelActive: {
-    color: stitchColors.onPrimary,
+    color: '#FFFFFF',
   },
 });

@@ -635,6 +635,8 @@ export default function VaultScreen() {
           total={recordTotal}
           documented={documentedCount}
           attention={attentionCount}
+          documents={documents.length}
+          shared={assets.filter((asset) => asset.familyAccessible).length + documents.filter((document) => document.isSharedWithFamily).length}
           retrieval={retrieval}
           selected={filter}
           onSelect={selectFilter}
@@ -675,7 +677,7 @@ export default function VaultScreen() {
         </View>
         {hasArchived ? (
           <Pressable accessibilityRole="button" onPress={() => router.push('/vault-archive')} style={styles.restore}>
-            <MaterialSymbol ios="arrow.uturn.backward" android="unarchive" size={18} color={stitchColors.secondary} />
+            <MaterialSymbol ios="arrow.uturn.backward" android="unarchive" size={18} color="#0B4D47" />
             <Text style={styles.restoreLabel}>Unarchive records</Text>
           </Pressable>
         ) : null}
@@ -814,9 +816,9 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 20,
-    paddingTop: 16,
+    paddingTop: 12,
     paddingBottom: 32,
-    gap: 16,
+    gap: 18,
   },
   notice: {
     fontFamily: stitchFontFamily,
@@ -830,12 +832,12 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: stitchColors.secondaryFixed,
+    backgroundColor: '#E5F3F0',
   },
   restoreLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 14,
     fontWeight: '700',
-    color: stitchColors.onSecondaryFixed,
+    color: '#0B4D47',
   },
 });

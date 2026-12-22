@@ -1,111 +1,85 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
-import { stitchColors, stitchFontFamily, stitchOutline } from '@/constants/stitch';
+import { stitchFontFamily } from '@/constants/stitch';
+
+const TEAL = '#0B4D47';
 
 type QuickAddBarProps = {
-  onPress: () => void;
+  onAddRecord: () => void;
+  onUploadDocument: () => void;
+  onAddTask: () => void;
+  onInviteMember: () => void;
 };
 
-export function QuickAddBar({ onPress }: QuickAddBarProps) {
+const ACTIONS = [
+  { key: 'record', title: 'Add Record', detail: 'Account, Policy, Property', ios: 'plus.circle' as const, android: 'add_circle' as const, color: '#C45C26' },
+  { key: 'upload', title: 'Upload Document', detail: 'ID, Statement, Agreement', ios: 'icloud.and.arrow.up' as const, android: 'cloud_upload' as const, color: TEAL },
+  { key: 'task', title: 'Add Task', detail: 'Reminder or To-Do', ios: 'checkmark.square' as const, android: 'check_box' as const, color: TEAL },
+  { key: 'invite', title: 'Invite Member', detail: 'Add a family member', ios: 'person.badge.plus' as const, android: 'person_add' as const, color: TEAL },
+];
+
+export function QuickAddBar({ onAddRecord, onUploadDocument, onAddTask, onInviteMember }: QuickAddBarProps) {
+  const handlers = {
+    record: onAddRecord,
+    upload: onUploadDocument,
+    task: onAddTask,
+    invite: onInviteMember,
+  };
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Quick Add"
-      onPress={onPress}
-      style={({ pressed }) => [styles.bar, pressed && styles.pressed]}>
-      <View style={styles.copy}>
-        <View style={styles.icon}>
-          <MaterialSymbol ios="plus" android="add" size={18} color={stitchColors.secondary} />
-        </View>
-        <View style={styles.text}>
-          <Text style={styles.title} numberOfLines={1}>
-            Need to record something new?
-          </Text>
-          <Text style={styles.detail} numberOfLines={1}>
-            Add assets, nominees, policies, or PINs
-          </Text>
-        </View>
-      </View>
-      <View style={styles.button}>
-        <MaterialSymbol ios="plus" android="add" size={16} color={stitchColors.onSecondary} />
-        <Text style={styles.buttonLabel}>Quick Add</Text>
-      </View>
-    </Pressable>
+    <View style={styles.grid}>
+      {ACTIONS.map((action) => (
+        <Pressable
+          key={action.key}
+          accessibilityRole="button"
+          accessibilityLabel={action.title}
+          onPress={handlers[action.key as keyof typeof handlers]}
+          style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
+          <MaterialSymbol ios={action.ios} android={action.android} size={26} color={action.color} />
+          <Text style={styles.title}>{action.title}</Text>
+          <Text style={styles.detail}>{action.detail}</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: {
+  grid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 10,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: stitchOutline(0.3),
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
   },
-  copy: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minWidth: 0,
-  },
-  icon: {
-    width: 32,
-    height: 32,
+  tile: {
+    width: '48%',
+    flexGrow: 1,
+    minHeight: 118,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
     borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E7E2D8',
+    gap: 6,
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255, 218, 210, 0.4)',
   },
-  text: {
-    flex: 1,
-    minWidth: 0,
+  pressed: {
+    opacity: 0.92,
   },
   title: {
     fontFamily: stitchFontFamily,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.24,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
+    color: '#1B1C1A',
+    textAlign: 'center',
   },
   detail: {
     fontFamily: stitchFontFamily,
     fontSize: 12,
     lineHeight: 16,
-    fontWeight: '400',
-    color: stitchColors.onSurfaceVariant,
-  },
-  button: {
-    flexShrink: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: stitchColors.secondary,
-  },
-  pressed: {
-    opacity: 0.9,
-    transform: [{ scale: 0.98 }],
-  },
-  buttonLabel: {
-    fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
-    fontWeight: '600',
-    color: stitchColors.onSecondary,
+    color: '#45464D',
+    textAlign: 'center',
   },
 });

@@ -25,6 +25,18 @@ export async function clearSession(): Promise<void> {
   await Promise.all([remove(ACCESS), remove(REFRESH)]);
 }
 
+export async function readStoredValue(key: string): Promise<string | null> {
+  return read(key);
+}
+
+export async function writeStoredValue(key: string, value: string): Promise<void> {
+  await write(key, value);
+}
+
+export async function removeStoredValue(key: string): Promise<void> {
+  await remove(key);
+}
+
 async function read(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
     return globalThis.localStorage?.getItem(key) ?? null;

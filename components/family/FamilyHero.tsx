@@ -1,7 +1,9 @@
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
-import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { stitchFontFamily } from '@/constants/stitch';
+
+const TEAL = '#0B4D47';
 
 export type FamilyFace = {
   id: string;
@@ -19,50 +21,63 @@ type FamilyHeroProps = {
 };
 
 export function FamilyHero({ familyName, memberCount, executorCount, faces, onRename, onPulse }: FamilyHeroProps) {
+  const { width } = useWindowDimensions();
+  const stacked = width < 420;
   return (
     <View style={styles.card}>
       <View style={styles.top}>
         <View style={styles.place}>
-          <MaterialSymbol ios="house" android="home" size={16} color={stitchColors.onTertiaryContainer} />
+          <MaterialSymbol ios="house" android="home" size={16} color={TEAL} />
           <Text style={styles.placeLabel}>Current family</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={onRename}>
-          <Text style={styles.sync}>Rename</Text>
+        <Pressable accessibilityRole="button" onPress={onRename} style={styles.rename}>
+          <MaterialSymbol ios="pencil" android="edit" size={14} color="#3D4F4B" />
+          <Text style={styles.renameLabel}>Rename</Text>
         </Pressable>
       </View>
-      <Text style={styles.title}>{familyName}</Text>
-      <View style={styles.pills}>
-        <View style={styles.membersPill}>
-          <View style={styles.blueDot} />
-          <Text style={styles.membersLabel}>
-            {memberCount} Active {memberCount === 1 ? 'Member' : 'Members'}
-          </Text>
-        </View>
-        <View style={styles.executorPill}>
-          <MaterialSymbol ios="key" android="key" size={14} color={stitchColors.secondary} />
-          <Text style={styles.executorLabel}>
-            {executorCount} Trusted {executorCount === 1 ? 'Executor' : 'Executors'}
-          </Text>
-        </View>
-      </View>
-      <View style={styles.bottom}>
-        <View style={styles.faces}>
-          {faces.map((face) => (
-            <View key={face.id}>
-              {face.uri ? (
-                <Image accessibilityLabel={face.name} source={{ uri: face.uri }} style={styles.face} />
-              ) : (
-                <View style={[styles.face, styles.initials]}>
-                  <Text style={styles.initialsLabel}>{initials(face.name)}</Text>
-                </View>
-              )}
+      <View style={[styles.body, stacked && styles.bodyStacked]}>
+        <View style={styles.copy}>
+          <Text style={styles.title}>{familyName}</Text>
+          <View style={styles.pills}>
+            <View style={styles.membersPill}>
+              <MaterialSymbol ios="person.2.fill" android="group" size={14} color="#3D5A80" />
+              <Text style={styles.membersLabel}>
+                {memberCount} Active {memberCount === 1 ? 'Member' : 'Members'}
+              </Text>
             </View>
-          ))}
+            <View style={styles.executorPill}>
+              <MaterialSymbol ios="checkmark.shield" android="verified_user" size={14} color="#C45C26" />
+              <Text style={styles.executorLabel}>
+                {executorCount} Trusted {executorCount === 1 ? 'Executor' : 'Executors'}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.faces}>
+            {faces.map((face) => (
+              <View key={face.id}>
+                {face.uri ? (
+                  <Image accessibilityLabel={face.name} source={{ uri: face.uri }} style={styles.face} />
+                ) : (
+                  <View style={[styles.face, styles.initials]}>
+                    <Text style={styles.initialsLabel}>{initials(face.name)}</Text>
+                  </View>
+                )}
+              </View>
+            ))}
+          </View>
         </View>
-        <Pressable accessibilityRole="button" onPress={onPulse} style={({ pressed }) => [styles.pulse, pressed && styles.pressed]}>
-          <MaterialSymbol ios="house" android="emergency_home" size={18} color={stitchColors.onSecondary} />
-          <Text style={styles.pulseLabel}>"I'm Safe" Pulse</Text>
-        </Pressable>
+        <View style={[styles.aside, stacked && styles.asideStacked]}>
+          <View style={styles.art}>
+            <MaterialSymbol ios="house" android="home" size={42} color="#7BC4A8" />
+            <View style={styles.heart}>
+              <MaterialSymbol ios="heart.fill" android="favorite" size={16} color="#E8A15A" />
+            </View>
+          </View>
+          <Pressable accessibilityRole="button" onPress={onPulse} style={({ pressed }) => [styles.pulse, pressed && styles.pressed]}>
+            <MaterialSymbol ios="checkmark.shield" android="health_and_safety" size={16} color="#FFFFFF" />
+            <Text style={styles.pulseLabel}>{`"I'm Safe" Pulse`}</Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -75,18 +90,11 @@ function initials(name: string): string {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: stitchColors.surfaceContainerHighest,
+    borderRadius: 20,
+    backgroundColor: '#E5F3F0',
     padding: 16,
-    gap: 12,
+    gap: 14,
     overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    elevation: 1,
   },
   top: {
     flexDirection: 'row',
@@ -101,31 +109,49 @@ const styles = StyleSheet.create({
   },
   placeLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.55,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.6,
     fontWeight: '700',
-    color: stitchColors.onTertiaryContainer,
+    color: TEAL,
     textTransform: 'uppercase',
   },
-  sync: {
-    fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '500',
-    color: stitchColors.onSurfaceVariant,
-    backgroundColor: stitchColors.surfaceContainerHigh,
+  rename: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 2,
+    paddingVertical: 6,
     borderRadius: 999,
-    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  renameLabel: {
+    fontFamily: stitchFontFamily,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#3D4F4B',
+  },
+  body: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 12,
+  },
+  bodyStacked: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
+  copy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 10,
   },
   title: {
     fontFamily: stitchFontFamily,
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 28,
+    lineHeight: 34,
     fontWeight: '700',
-    color: stitchColors.onSurface,
+    color: '#1B1C1A',
   },
   pills: {
     flexDirection: 'row',
@@ -137,45 +163,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: 'rgba(218, 226, 253, 0.3)',
-  },
-  blueDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#2563EB',
+    backgroundColor: '#FFFFFF',
   },
   membersLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 12,
     lineHeight: 16,
-    fontWeight: '500',
-    color: stitchColors.onPrimaryFixed,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   executorPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 218, 210, 0.4)',
+    backgroundColor: '#FDE8DC',
   },
   executorLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 12,
     lineHeight: 16,
-    fontWeight: '500',
-    color: stitchColors.onSecondaryFixedVariant,
-  },
-  bottom: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingTop: 4,
+    fontWeight: '700',
+    color: '#C45C26',
   },
   faces: {
     flexDirection: 'row',
@@ -183,54 +196,62 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
   },
   face: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     marginLeft: -8,
     borderWidth: 2,
-    borderColor: stitchColors.surfaceContainerLowest,
-    backgroundColor: stitchColors.surfaceContainer,
+    borderColor: '#E5F3F0',
+    backgroundColor: '#FFFFFF',
   },
   initials: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.secondaryFixed,
+    backgroundColor: '#FDE8DC',
   },
   initialsLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
-    color: stitchColors.onSecondaryFixedVariant,
+    color: '#C45C26',
   },
-  offline: {
-    position: 'absolute',
-    right: 0,
-    bottom: 0,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: stitchColors.outline,
-    borderWidth: 1.5,
-    borderColor: stitchColors.surfaceContainerLowest,
-  },
-  pulse: {
+  aside: {
+    alignItems: 'flex-end',
+    gap: 10,
     flexShrink: 0,
+  },
+  asideStacked: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    justifyContent: 'space-between',
+  },
+  art: {
+    width: 72,
+    height: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heart: {
+    position: 'absolute',
+    bottom: 8,
+  },
+  pulse: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: 999,
-    backgroundColor: stitchColors.secondary,
+    backgroundColor: '#C45C26',
   },
   pressed: {
-    transform: [{ scale: 0.95 }],
+    opacity: 0.92,
   },
   pulseLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 16,
-    fontWeight: '600',
-    color: stitchColors.onSecondary,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

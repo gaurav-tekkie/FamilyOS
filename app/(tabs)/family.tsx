@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useFonts } from 'expo-font';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
@@ -68,6 +68,8 @@ export default function FamilyScreen() {
   const pendingArchive = useRef<{ id: string } | null>(null);
   const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { ref: scrollRef, onScroll } = useTabScroll('family');
+  const { width } = useWindowDimensions();
+  const stackManage = width < 700;
 
   const load = useCallback(async () => {
     const id = ++requestId.current;
@@ -293,7 +295,8 @@ export default function FamilyScreen() {
     setFormError(null);
     try {
       const picked = await pickPhonebookContact();
-      if (!picked?.phone) {
+      if (!picked) return;
+      if (!picked.phone) {
         setError('Could not read a phone number from that contact.');
         return;
       }
@@ -480,21 +483,27 @@ export default function FamilyScreen() {
     }
     if (!family || consumedCreate.current === 'executor') return;
     consumedCreate.current = 'executor';
-    setEditing(null);
-    setMemberDraft({ ...emptyMemberForm(), executorId: 'self' });
-    setFormError(null);
-    setAddOpen(true);
-    router.setParams({ create: '' });
+    const timeout = setTimeout(() => {
+      setEditing(null);
+      setMemberDraft({ ...emptyMemberForm(), executorId: 'self' });
+      setFormError(null);
+      setAddOpen(true);
+      router.setParams({ create: '' });
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [createIntent, family]);
 
   useEffect(() => {
     if (!memberIntent || !family) return;
     const record = records.find((item) => item.id === memberIntent && !item.isDeleted);
     if (!record) return;
-    setEditing(record);
-    setFormError(null);
-    setAddOpen(true);
-    router.setParams({ member: '' });
+    const timeout = setTimeout(() => {
+      setEditing(record);
+      setFormError(null);
+      setAddOpen(true);
+      router.setParams({ member: '' });
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [memberIntent, family, records]);
 
   const formInitial = useMemo(() => {
@@ -533,6 +542,22 @@ export default function FamilyScreen() {
     canArchive: member.userId !== user?.id,
   });
   const circleMembers = visibleRecords.map(toCircle);
+  const joinForm = joinOpen ? (
+    <View style={styles.joinForm}>
+      <Text style={styles.transferDetail}>Paste the Invite Link from the Owner or a Full Access member. A recent membership can be restored.</Text>
+      <TextInput
+        value={joinToken}
+        onChangeText={setJoinToken}
+        placeholder="Invite link or code"
+        placeholderTextColor={stitchColors.outline}
+        autoCapitalize="none"
+        style={styles.setupInput}
+      />
+      <Pressable accessibilityRole="button" disabled={busy || !inviteToken(joinToken)} onPress={() => void joinFamily()} style={styles.setupButton}>
+        <Text style={styles.setupButtonLabel}>{busy ? 'Joining...' : 'Continue'}</Text>
+      </Pressable>
+    </View>
+  ) : null;
 
   return (
     <View style={styles.screen}>
@@ -589,49 +614,47 @@ export default function FamilyScreen() {
                 </Pressable>
               </View>
             ) : null}
-            <Pressable accessibilityRole="button" onPress={() => setJoinOpen((open) => !open)} style={styles.transfer}>
-              <MaterialSymbol ios="person.badge.plus" android="group_add" size={20} color={stitchColors.secondary} />
-              <View style={styles.addText}>
-                <Text style={styles.transferLabel}>Join with an invite</Text>
-                <Text style={styles.transferDetail}>Paste the Invite Link from the Owner or a Full Access member. A recent membership can be restored.</Text>
-              </View>
-            </Pressable>
-            {joinOpen ? (
-              <View style={styles.rename}>
-                <TextInput
-                  value={joinToken}
-                  onChangeText={setJoinToken}
-                  placeholder="Invite link or code"
-                  placeholderTextColor={stitchColors.outline}
-                  autoCapitalize="none"
-                  style={styles.setupInput}
-                />
-                <Pressable accessibilityRole="button" disabled={busy || !inviteToken(joinToken)} onPress={() => void joinFamily()} style={styles.setupButton}>
-                  <Text style={styles.setupButtonLabel}>{busy ? 'Joining...' : 'Continue'}</Text>
+            <View style={styles.manage}>
+              <Text style={styles.manageTitle}>Manage Your Family</Text>
+              <Text style={styles.manageDetail}>Keep your family circle, access, and responsibilities up to date.</Text>
+              <View style={[styles.manageCards, stackManage && styles.manageCardsStacked]}>
+                <Pressable accessibilityRole="button" onPress={() => setJoinOpen((open) => !open)} style={[styles.manageCard, styles.manageJoin, stackManage && styles.manageCardStacked]}>
+                  <View style={styles.manageTop}>
+                    <View style={[styles.manageIcon, styles.manageIconJoin]}>
+                      <MaterialSymbol ios="link" android="link" size={18} color="#0B4D47" />
+                    </View>
+                    <MaterialSymbol ios="chevron.right" android="chevron_right" size={18} color="#8A8B86" />
+                  </View>
+                  <Text style={styles.manageCardTitle}>Join with an invite</Text>
+                  <Text style={styles.manageCardDetail}>Paste an invite link to join the family.</Text>
+                </Pressable>
+                {stackManage ? joinForm : null}
+                {isOwner ? (
+                  <Pressable accessibilityRole="button" onPress={() => router.push('/leave-family?intent=transfer')} style={[styles.manageCard, styles.manageTransfer, stackManage && styles.manageCardStacked]}>
+                    <View style={styles.manageTop}>
+                      <View style={[styles.manageIcon, styles.manageIconTransfer]}>
+                        <MaterialSymbol ios="arrow.left.arrow.right" android="swap_horiz" size={18} color="#C45C26" />
+                      </View>
+                      <MaterialSymbol ios="chevron.right" android="chevron_right" size={18} color="#8A8B86" />
+                    </View>
+                    <Text style={styles.manageCardTitle}>Transfer Ownership</Text>
+                    <Text style={styles.manageCardDetail}>Choose an adult member to own this family.</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable accessibilityRole="button" onPress={() => { setEditing(null); setFormError(null); setAddOpen(true); }} style={[styles.manageCard, styles.manageAdd, stackManage && styles.manageCardStacked]}>
+                  <View style={styles.manageTop}>
+                    <View style={[styles.manageIcon, styles.manageIconAdd]}>
+                      <MaterialSymbol ios="person.badge.plus" android="person_add" size={18} color="#0B4D47" />
+                    </View>
+                    <MaterialSymbol ios="chevron.right" android="chevron_right" size={18} color="#8A8B86" />
+                  </View>
+                  <Text style={styles.manageCardTitle}>Add Family Member</Text>
+                  <Text style={styles.manageCardDetail}>Expand your family circle and permissions.</Text>
                 </Pressable>
               </View>
-            ) : null}
-            {isOwner ? (
-              <Pressable accessibilityRole="button" onPress={() => router.push('/leave-family?intent=transfer')} style={styles.transfer}>
-                <MaterialSymbol ios="key" android="key" size={20} color={stitchColors.secondary} />
-                <View style={styles.addText}>
-                  <Text style={styles.transferLabel}>Transfer ownership</Text>
-                  <Text style={styles.transferDetail}>Choose an adult member to own this family. You stay a member.</Text>
-                </View>
-              </Pressable>
-            ) : null}
-            <View style={styles.addBar}>
-              <Pressable accessibilityRole="button" onPress={() => { setEditing(null); setFormError(null); setAddOpen(true); }} style={styles.addCopy}>
-                <View style={styles.addIcon}>
-                  <MaterialSymbol ios="person.crop.circle.badge.plus" android="person_add" size={20} color={stitchColors.secondary} />
-                </View>
-                <View style={styles.addText}>
-                  <Text style={styles.addTitle}>Add Family Member</Text>
-                  <Text style={styles.addDetail}>Expand your family circle and permissions</Text>
-                </View>
-              </Pressable>
+              {stackManage ? null : joinForm}
               <Pressable accessibilityRole="button" onPress={() => setInviteOpen(true)} style={styles.invite}>
-                <MaterialSymbol ios="link" android="link" size={16} color={stitchColors.onSurfaceVariant} />
+                <MaterialSymbol ios="link" android="link" size={16} color="#0B4D47" />
                 <Text style={styles.inviteLabel}>Invite Link</Text>
               </Pressable>
             </View>
@@ -736,7 +759,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: stitchColors.surface },
   header: { backgroundColor: stitchColors.surface, zIndex: 2 },
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 16 },
+  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 32, gap: 18 },
   error: { fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.error },
   setup: {
     gap: 10,
@@ -768,48 +791,49 @@ const styles = StyleSheet.create({
   },
   setupButtonLabel: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.onPrimary },
   rename: { gap: 8 },
-  transfer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: stitchColors.surfaceContainerHighest,
-  },
-  transferLabel: { fontFamily: stitchFontFamily, fontSize: 16, color: stitchColors.onSurface },
-  transferDetail: { fontFamily: stitchFontFamily, fontSize: 13, color: stitchColors.onSurfaceVariant },
-  addBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  joinForm: { width: '100%', gap: 8 },
+  transferDetail: { fontFamily: stitchFontFamily, fontSize: 13, lineHeight: 18, color: stitchColors.onSurfaceVariant },
+  manage: { gap: 8 },
+  manageTitle: { fontFamily: stitchFontFamily, fontSize: 20, lineHeight: 26, fontWeight: '700', color: '#1B1C1A' },
+  manageDetail: { fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20, color: '#5C534C' },
+  manageCards: { flexDirection: 'row', gap: 10 },
+  manageCardsStacked: { flexDirection: 'column' },
+  manageCard: {
+    flex: 1,
+    minWidth: 0,
     gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    padding: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: stitchColors.surfaceContainerHighest,
   },
-  invite: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: stitchColors.surfaceContainer,
-  },
-  inviteLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '600', color: stitchColors.onSurfaceVariant },
-  addCopy: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  addIcon: {
+  manageCardStacked: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', width: '100%' },
+  manageJoin: { backgroundColor: '#E5F3F0', borderColor: '#D5EBE4' },
+  manageTransfer: { backgroundColor: '#FFF6F1', borderColor: '#F3D2C2' },
+  manageAdd: { backgroundColor: '#F4FBF8', borderColor: '#D5EBE4' },
+  manageTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  manageIcon: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.secondaryFixed,
   },
-  addText: { flex: 1 },
+  manageIconJoin: { backgroundColor: '#FFFFFF' },
+  manageIconTransfer: { backgroundColor: '#FFFFFF' },
+  manageIconAdd: { backgroundColor: '#FFFFFF' },
+  manageCardTitle: { fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 20, fontWeight: '700', color: '#1B1C1A' },
+  manageCardDetail: { fontFamily: stitchFontFamily, fontSize: 12, lineHeight: 16, color: '#5C534C' },
+  invite: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#E5F3F0',
+  },
+  inviteLabel: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: '#0B4D47' },
   restore: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -817,13 +841,9 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: stitchColors.surfaceContainerHighest,
+    backgroundColor: '#E5F3F0',
   },
-  restoreLabel: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.secondary },
-  addTitle: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.onSurface },
-  addDetail: { fontFamily: stitchFontFamily, fontSize: 12, color: stitchColors.onSurfaceVariant },
+  restoreLabel: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: '#0B4D47' },
   toast: {
     position: 'absolute',
     left: 20,

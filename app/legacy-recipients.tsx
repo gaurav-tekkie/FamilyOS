@@ -1,9 +1,8 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { FlowHeader, goBackOr } from '@/components/stitch/FlowHeader';
+import { flow } from '@/constants/flow';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { authErrorMessage } from '@/lib/auth/errors';
 import { saveRecipients, recipientCatalog, type RecipientCatalog } from '@/lib/legacy/api';
@@ -53,7 +52,7 @@ export default function LegacyRecipientsScreen() {
     setError(null);
     try {
       await saveRecipients({ subjectType, subjectId, memberIds: chosen, password });
-      router.back();
+      goBackOr('/legacy-review');
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not save recipients'));
     } finally {
@@ -63,17 +62,12 @@ export default function LegacyRecipientsScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => router.back()} style={styles.back}>
-          <MaterialSymbol ios="chevron.left" android="arrow_back" size={22} color={stitchColors.onSurface} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Choose Recipients</Text>
-      </SafeAreaView>
+      <FlowHeader fallback="/legacy-review" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.heading}>{item?.title ?? 'Choose Recipients'}</Text>
+        <Text accessibilityRole="header" style={styles.heading}>{item?.title ?? 'Choose Recipients'}</Text>
         <Text style={styles.support}>These people can access this item only after your Legacy plan is verified.</Text>
         <Text style={styles.support}>Choosing recipients does not share this item now.</Text>
-        {!catalog ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
+        {!catalog ? <ActivityIndicator color={flow.teal} /> : null}
         {catalog?.people.map((person) => {
           const on = chosen.includes(person.memberId);
           return (
@@ -100,14 +94,14 @@ export default function LegacyRecipientsScreen() {
           value={password}
           onChangeText={setPassword}
           placeholder="Password"
-          placeholderTextColor={stitchColors.onSurfaceVariant}
+          placeholderTextColor={flow.muted}
           style={styles.input}
         />
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <Pressable accessibilityRole="button" accessibilityLabel="Save recipients" disabled={busy} onPress={() => void save()} style={styles.save}>
           <Text style={styles.saveLabel}>{busy ? 'Saving...' : 'Save recipients'}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => router.back()}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => goBackOr('/legacy-review')}>
           <Text style={styles.cancel}>Cancel</Text>
         </Pressable>
       </ScrollView>
@@ -116,25 +110,22 @@ export default function LegacyRecipientsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: stitchColors.surface },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
-  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { fontFamily: stitchFontFamily, fontSize: 18, fontWeight: '700', color: stitchColors.onSurface },
+  screen: { flex: 1, backgroundColor: flow.cream },
   content: { padding: 20, gap: 12, paddingBottom: 40 },
-  heading: { fontFamily: stitchFontFamily, fontSize: 22, fontWeight: '700', color: stitchColors.onSurface },
-  support: { fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20, color: stitchColors.onSurfaceVariant },
-  person: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  heading: { fontFamily: stitchFontFamily, fontSize: 30, lineHeight: 36, fontWeight: '700', color: flow.ink },
+  support: { fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22, color: flow.muted },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: flow.card, borderWidth: 1, borderColor: flow.border },
   unavailable: { opacity: 0.55 },
   personCopy: { flex: 1, gap: 2 },
-  name: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: stitchColors.onSurface },
-  relationship: { fontFamily: stitchFontFamily, fontSize: 13, color: stitchColors.onSurfaceVariant },
-  box: { width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, borderColor: stitchColors.outline, alignItems: 'center', justifyContent: 'center' },
-  boxOn: { backgroundColor: stitchColors.primaryContainer, borderColor: stitchColors.primaryContainer },
-  check: { color: stitchColors.onPrimary, fontWeight: '700' },
-  label: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '600', color: stitchColors.onSurfaceVariant },
-  input: { borderRadius: 12, backgroundColor: stitchColors.surfaceContainerLow, paddingHorizontal: 14, paddingVertical: 12, fontFamily: stitchFontFamily, fontSize: 16, color: stitchColors.onSurface },
+  name: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: flow.ink },
+  relationship: { fontFamily: stitchFontFamily, fontSize: 13, color: flow.muted },
+  box: { width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, borderColor: flow.border, alignItems: 'center', justifyContent: 'center', backgroundColor: flow.card },
+  boxOn: { backgroundColor: flow.teal, borderColor: flow.teal },
+  check: { color: '#FFFFFF', fontWeight: '700' },
+  label: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: flow.muted },
+  input: { borderRadius: 14, borderWidth: 1, borderColor: flow.border, backgroundColor: flow.card, paddingHorizontal: 14, paddingVertical: 12, fontFamily: stitchFontFamily, fontSize: 16, color: flow.ink },
   error: { fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.error },
-  save: { borderRadius: 999, backgroundColor: stitchColors.primaryContainer, alignItems: 'center', paddingVertical: 14 },
-  saveLabel: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: stitchColors.onPrimary },
-  cancel: { textAlign: 'center', fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.secondary },
+  save: { borderRadius: 14, backgroundColor: flow.teal, alignItems: 'center', minHeight: 48, justifyContent: 'center', paddingVertical: 14 },
+  saveLabel: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
+  cancel: { textAlign: 'center', fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: flow.teal },
 });

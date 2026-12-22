@@ -44,6 +44,12 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Family OS uses Face ID so you can sign in without typing your password."
+        }
+      ],
       "expo-sharing",
       [
         "expo-image-picker",

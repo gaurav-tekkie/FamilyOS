@@ -7,6 +7,13 @@ import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { stitchColors, stitchFontFamily, stitchOutline } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
 import * as authApi from '@/lib/auth/api';
+import {
+  biometricAvailable,
+  biometricLabel,
+  biometricLoginEnabled,
+  disableBiometricLogin,
+  enableBiometricLogin,
+} from '@/lib/auth/biometric';
 import { useAuth } from '@/lib/auth/session';
 import { useProfilePhoto } from '@/lib/auth/use-profile-photo';
 import { pickPhoto, uploadProfilePhoto } from '@/lib/family/photos';
@@ -36,6 +43,9 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
   const [photo, setPhoto] = useState<PickedFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [biometricReady, setBiometricReady] = useState(false);
+  const [biometricOn, setBiometricOn] = useState(false);
+  const [biometricName, setBiometricName] = useState('biometrics');
   const savedPhoto = useProfilePhoto(user);
   const name = user?.fullName?.trim() || 'Your account';
   const contact = user?.email || user?.mobile || 'Signed in on this device';
@@ -51,6 +61,12 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
     setPhoto(null);
     setBusy(false);
     setError(null);
+    void (async () => {
+      const [ready, enabled, label] = await Promise.all([biometricAvailable(), biometricLoginEnabled(), biometricLabel()]);
+      setBiometricReady(ready);
+      setBiometricOn(enabled);
+      setBiometricName(label);
+    })();
   }, [visible, user?.email, user?.fullName]);
 
   function confirmSignOut() {
@@ -78,6 +94,24 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
       if (picked) setPhoto(picked);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not choose a photo.');
+    }
+  }
+
+  async function toggleBiometric() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (biometricOn) {
+        await disableBiometricLogin();
+        setBiometricOn(false);
+      } else {
+        await enableBiometricLogin();
+        setBiometricOn(true);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : `Could not update ${biometricName}.`);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -224,6 +258,17 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                   <Text style={styles.choiceDetail}>Change your name, email, or phone</Text>
                 </View>
               </Pressable>
+              {biometricReady ? (
+                <Pressable accessibilityRole="button" disabled={busy} onPress={() => void toggleBiometric()} style={styles.choice}>
+                  <MaterialSymbol ios="faceid" android="fingerprint" size={20} color={stitchColors.secondary} />
+                  <View style={styles.choiceText}>
+                    <Text style={styles.choiceLabel}>{biometricOn ? `Turn off ${biometricName}` : `Enable ${biometricName}`}</Text>
+                    <Text style={styles.choiceDetail}>
+                      {biometricOn ? 'Sign in with your password next time' : 'Sign in on this device without typing your password'}
+                    </Text>
+                  </View>
+                </Pressable>
+              ) : null}
               <Pressable accessibilityRole="button" onPress={openFamily} style={styles.choice}>
                 <MaterialSymbol ios="person.2.fill" android="family_restroom" size={20} color={stitchColors.secondary} />
                 <View style={styles.choiceText}>

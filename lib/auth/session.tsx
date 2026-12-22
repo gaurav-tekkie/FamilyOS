@@ -2,16 +2,18 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 import { ApiError, refreshAccessToken } from '@/lib/api/client';
 import * as authApi from '@/lib/auth/api';
+import { biometricLoginEnabled } from '@/lib/auth/biometric';
 import { clearSession, readSession, writeSession } from '@/lib/auth/storage';
 import type { AuthResponse, AuthUser } from '@/lib/auth/types';
 
-type AuthStatus = 'loading' | 'signedIn' | 'signedOut';
+type AuthStatus = 'loading' | 'locked' | 'signedIn' | 'signedOut';
 
 type AuthContextValue = {
   status: AuthStatus;
   user: AuthUser | null;
   signIn: (response: AuthResponse) => Promise<void>;
   signOut: () => Promise<void>;
+  unlock: () => Promise<void>;
   replaceUser: (user: AuthUser) => void;
 };
 
@@ -30,15 +32,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (active) setStatus('signedOut');
           return;
         }
-        const accessToken = await refreshAccessToken();
-        if (!accessToken) {
-          if (active) setStatus('signedOut');
+        if (await biometricLoginEnabled()) {
+          if (active) setStatus('locked');
           return;
         }
-        const me = await authApi.currentUser();
-        if (!active) return;
-        setUser(me);
-        setStatus('signedIn');
+        await restoreSession(active, setUser, setStatus);
       } catch (cause) {
         if (cause instanceof ApiError && cause.status < 500) {
           await clearSession();
@@ -70,6 +68,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
         setStatus('signedOut');
       },
+      async unlock() {
+        await restoreSession(true, setUser, setStatus);
+      },
       replaceUser(next) {
         setUser(next);
       },
@@ -78,6 +79,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+async function restoreSession(
+  active: boolean,
+  setUser: (user: AuthUser | null) => void,
+  setStatus: (status: AuthStatus) => void,
+): Promise<void> {
+  const accessToken = await refreshAccessToken();
+  if (!accessToken) {
+    if (active) setStatus('signedOut');
+    return;
+  }
+  const me = await authApi.currentUser();
+  if (!active) return;
+  setUser(me);
+  setStatus('signedIn');
 }
 
 export function useAuth(): AuthContextValue {

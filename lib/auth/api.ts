@@ -1,17 +1,34 @@
 import { api } from '@/lib/api/client';
-import type { AuthResponse, AuthUser, ForgotPasswordResponse } from '@/lib/auth/types';
+import type { AuthResponse, AuthUser, DeviceLoginEnableResponse, ForgotPasswordResponse, RegisterOtpResponse } from '@/lib/auth/types';
 
 export type Identifier = {
   email?: string;
   mobile?: string;
 };
 
-export function register(input: Identifier & { fullName: string; password: string }): Promise<AuthResponse> {
+export function register(input: Identifier & { fullName: string; password: string; otp?: string }): Promise<AuthResponse> {
   return api<AuthResponse>('/auth/register', { method: 'POST', body: input, auth: false });
+}
+
+// Registration OTP client calls are ready. Leave them unused until the register-screen OTP block is uncommented.
+export function requestRegisterOtp(input: Identifier & { fullName: string; password: string }): Promise<RegisterOtpResponse> {
+  return api<RegisterOtpResponse>('/auth/register/otp', { method: 'POST', body: input, auth: false });
 }
 
 export function login(input: Identifier & { password: string }): Promise<AuthResponse> {
   return api<AuthResponse>('/auth/login', { method: 'POST', body: input, auth: false });
+}
+
+export function enableDeviceLogin(): Promise<DeviceLoginEnableResponse> {
+  return api<DeviceLoginEnableResponse>('/auth/device-login/enable', { method: 'POST' });
+}
+
+export function deviceLogin(deviceToken: string): Promise<AuthResponse> {
+  return api<AuthResponse>('/auth/device-login', { method: 'POST', body: { deviceToken }, auth: false });
+}
+
+export function disableDeviceLogin(): Promise<void> {
+  return api<void>('/auth/device-login/disable', { method: 'POST', retry: false });
 }
 
 export function logout(): Promise<void> {

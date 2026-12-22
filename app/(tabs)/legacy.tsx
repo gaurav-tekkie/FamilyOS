@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
 import { ScreenNotice } from '@/components/ui/ScreenNotice';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
@@ -11,14 +11,22 @@ import { authErrorMessage } from '@/lib/auth/errors';
 import * as legacyApi from '@/lib/legacy/api';
 import type { LegacyPlanSetup, LegacyVerification, RecipientCatalog } from '@/lib/legacy/api';
 
+const TEAL = '#0B4D47';
+const TEAL_SOFT = '#E5F3F0';
+const TEAL_CARD = '#F3FAF8';
+const AMBER_BG = '#FFF6E4';
+const AMBER = '#B45309';
+const INFO_BG = '#EAF3FB';
+const INFO = '#1D4E89';
+
 export default function LegacyScreen() {
-  const insets = useSafeAreaInsets();
   const { ref: scrollRef, onScroll } = useTabScroll('legacy');
   const [setup, setSetup] = useState<LegacyPlanSetup | null>(null);
   const [verification, setVerification] = useState<LegacyVerification | null>(null);
   const [catalog, setCatalog] = useState<RecipientCatalog | null>(null);
   const [learnOpen, setLearnOpen] = useState(false);
   const [password, setPassword] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -60,7 +68,9 @@ export default function LegacyScreen() {
   const prepared = catalog?.items.filter((item) => item.recipients.length > 0).length ?? 0;
   const recipients = new Set(catalog?.items.flatMap((item) => item.recipients.map((recipient) => recipient.memberId)) ?? []).size;
   const helpers = verification?.eligibleHelperCount ?? 0;
+  const remaining = setup?.completeness.remainingCount ?? 0;
   const status = planStatus(verification, setup, prepared);
+  const releaseActive = verification?.automaticReleaseActive === true;
 
   async function checkIn() {
     if (verification?.needsPassword && password.trim() === '') {
@@ -87,6 +97,7 @@ export default function LegacyScreen() {
       await legacyApi.deleteLegacyPlan(deletePassword);
       setDeletePassword('');
       setDeleteOpen(false);
+      setSettingsOpen(false);
       await load();
       setNotice('Legacy plan deleted. Your records and instructions are still saved.');
     } catch (cause) {
@@ -114,25 +125,25 @@ export default function LegacyScreen() {
   }
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <View style={styles.screen}>
       <StitchHeader title="Legacy" />
       <ScrollView
         ref={scrollRef}
         onScroll={onScroll}
         scrollEventThrottle={16}
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} tintColor={stitchColors.secondary} />}>
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} tintColor={TEAL} />}>
         {loading ? <Text style={styles.body}>Loading your Legacy plan...</Text> : null}
         {!loading && !canManage ? (
-          <View style={styles.card}>
-            <Text style={styles.title}>Legacy</Text>
+          <View style={styles.welcomeCard}>
+            <Text style={styles.pageTitle}>Legacy</Text>
             <Text style={styles.body}>An adult household member with their own account can prepare a personal Legacy plan. If a check-in needs you, it will appear below.</Text>
           </View>
         ) : null}
         {!loading && canManage && !showDashboard ? (
-          <View style={styles.card}>
+          <View style={styles.welcomeCard}>
             <Text style={styles.kicker}>Welcome to Legacy</Text>
-            <Text style={styles.title}>Keep What Matters Within Reach</Text>
+            <Text style={styles.pageTitle}>Keep What Matters Within Reach</Text>
             <Text style={styles.body}>Keep your important information and instructions ready for the people you trust.</Text>
             <Text style={styles.body}>Choose what they can access and when. Your private information stays protected until your release plan is verified.</Text>
             <Benefit title="Keep things organized" detail="Bring your important accounts, documents, and instructions together." />
@@ -144,81 +155,181 @@ export default function LegacyScreen() {
             <Pressable accessibilityRole="button" style={styles.primary} onPress={() => router.push('/legacy-setup')}>
               <Text style={styles.primaryLabel}>{setup && setup.currentStep > 1 ? 'Continue My Legacy Plan' : 'Create My Legacy Plan'}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => setLearnOpen((open) => !open)}>
+            <Pressable accessibilityRole="button" style={styles.secondarySolo} onPress={() => setLearnOpen((open) => !open)}>
               <Text style={styles.secondaryLabel}>Learn How It Works</Text>
             </Pressable>
           </View>
         ) : null}
         {!loading && showDashboard ? (
           <>
-            <Text style={styles.title}>Your Legacy Plan</Text>
-            <Text style={styles.body}>Your important information is organized for the people you trust.</Text>
-            <View style={styles.card}>
-              <Text style={styles.kicker}>Plan Status: {status.label}</Text>
-              <Text style={styles.body}>{status.detail}</Text>
-              <Text style={styles.meta}>Last check-in {verification?.lastOwnerCheckInAt ? new Date(verification.lastOwnerCheckInAt).toLocaleDateString() : 'not recorded yet'}</Text>
-              <Text style={styles.meta}>{prepared} item{prepared === 1 ? '' : 's'} prepared</Text>
-              <Text style={styles.meta}>{helpers} of 2 trusted helpers ready</Text>
-              <Text style={styles.notice}>{verification?.automaticReleaseActive ? 'Automatic release is active.' : 'Automated release is not active.'}</Text>
-              {verification?.needsCheckIn ? (
-                <TextInput
-                  accessibilityLabel="Password to confirm you are OK"
-                  secureTextEntry
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Password"
-                  placeholderTextColor={stitchColors.onSurfaceVariant}
-                  style={styles.input}
-                />
-              ) : null}
-              <Pressable accessibilityRole="button" style={styles.primary} onPress={() => void checkIn()}>
-                <Text style={styles.primaryLabel}>{"I'm OK - Check In"}</Text>
-              </Pressable>
+            <View style={styles.hero}>
+              <View style={styles.heroCopy}>
+                <Text style={styles.pageTitle}>Legacy</Text>
+                <Text style={styles.heroLead}>Keep what matters within reach.</Text>
+                <Text style={styles.heroDetail}>Prepare your important information, choose who can access it, and make sure your family has clear guidance when they need it most.</Text>
+              </View>
+              <View style={styles.heroArt} accessibilityElementsHidden>
+                <View style={styles.heroLeaf}>
+                  <MaterialSymbol ios="leaf.fill" android="eco" size={22} color="#3D8B74" />
+                </View>
+                <View style={styles.heroShield}>
+                  <MaterialSymbol ios="checkmark.shield.fill" android="verified_user" size={28} color="#E8B84A" />
+                </View>
+                <View style={styles.heroPeople}>
+                  <MaterialSymbol ios="person.3.fill" android="family_restroom" size={26} color={TEAL} />
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.statusCard}>
+              <View style={styles.statusTop}>
+                <View style={styles.statusCheck}>
+                  <MaterialSymbol ios="checkmark" android="check" size={18} color="#FFFFFF" />
+                </View>
+                <View style={styles.statusCopy}>
+                  <Text style={styles.statusTitle}>{status.headline}</Text>
+                  <Text style={styles.statusDetail}>{status.detail}</Text>
+                </View>
+                <View style={styles.statusBadge}>
+                  <Text style={styles.statusBadgeLabel}>{status.label}</Text>
+                </View>
+              </View>
+              <View style={styles.statRow}>
+                <Stat iconIos="calendar" iconAndroid="calendar_month" label="Last check-in" value={formatCheckIn(verification?.lastOwnerCheckInAt ?? null)} />
+                <Stat iconIos="person.2.fill" iconAndroid="group" label="Trusted helpers" value={`${helpers} of 2 selected`} />
+                <Stat iconIos="lock.fill" iconAndroid="lock" label="Automated release" value={releaseActive ? 'Active' : 'Not active'} />
+              </View>
+            </View>
+
+            {verification?.needsCheckIn ? (
+              <TextInput
+                accessibilityLabel="Password to confirm you are OK"
+                secureTextEntry
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Password"
+                placeholderTextColor={stitchColors.onSurfaceVariant}
+                style={styles.input}
+              />
+            ) : null}
+
+            <Pressable accessibilityRole="button" style={styles.primary} onPress={() => void checkIn()}>
+              <MaterialSymbol ios="checkmark" android="check" size={18} color="#FFFFFF" />
+              <Text style={styles.primaryLabel}>{"I'm OK - Check In"}</Text>
+            </Pressable>
+            <View style={styles.actionRow}>
               <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push('/legacy-review')}>
+                <MaterialSymbol ios="eye" android="visibility" size={18} color={TEAL} />
                 <Text style={styles.secondaryLabel}>Review My Plan</Text>
               </Pressable>
               <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push('/legacy-setup')}>
+                <MaterialSymbol ios="pencil" android="edit" size={18} color={TEAL} />
                 <Text style={styles.secondaryLabel}>Update My Plan</Text>
               </Pressable>
-              {!deleteOpen ? (
-                <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => { setDeleteOpen(true); setNotice(null); }}>
-                  <Text style={styles.dangerLabel}>Delete My Plan</Text>
-                </Pressable>
-              ) : null}
-              {deleteOpen ? (
-                <View style={styles.deleteBox}>
-                  <Text style={styles.body}>Delete this saved plan? Your records and instructions stay. People named on the plan lose the access it gave them. Copies they already downloaded stay with them.</Text>
-                  <TextInput
-                    accessibilityLabel="Password to delete this Legacy plan"
-                    secureTextEntry
-                    value={deletePassword}
-                    onChangeText={setDeletePassword}
-                    placeholder="Password"
-                    placeholderTextColor={stitchColors.onSurfaceVariant}
-                    style={styles.input}
-                  />
-                  <Pressable accessibilityRole="button" disabled={deleting} style={styles.danger} onPress={() => void removePlan()}>
-                    <Text style={styles.dangerButtonLabel}>{deleting ? 'Deleting…' : 'Confirm delete'}</Text>
+            </View>
+
+            <NavRow
+              iconIos="doc.text.fill"
+              iconAndroid="description"
+              tint="#D7EBE7"
+              iconColor={TEAL}
+              title="My Information"
+              detail={`${prepared} item${prepared === 1 ? '' : 's'} prepared (accounts, insurance, instructions)`}
+              onPress={() => router.push('/legacy-review')}
+            />
+            <NavRow
+              iconIos="person.2.fill"
+              iconAndroid="group"
+              tint="#E7E4F6"
+              iconColor="#5B4B8A"
+              title="People I've Chosen"
+              detail={recipients === 1 ? '1 recipient selected to receive my information' : `${recipients} recipients selected to receive my information`}
+              onPress={() => router.push('/legacy-setup?step=4')}
+            />
+            <NavRow
+              iconIos="checkmark.shield.fill"
+              iconAndroid="verified_user"
+              tint="#F8E6C8"
+              iconColor="#B45309"
+              title="Trusted Helpers"
+              detail={`${helpers} of 2 required helpers selected`}
+              onPress={() => router.push('/legacy-setup?step=5')}
+            />
+
+            {remaining > 0 ? (
+              <View style={styles.warnCard}>
+                <View style={styles.warnHead}>
+                  <MaterialSymbol ios="exclamationmark.triangle.fill" android="warning" size={20} color={AMBER} />
+                  <Text style={styles.warnTitle}>{`${remaining} item${remaining === 1 ? '' : 's'} haven't been prepared for Legacy access.`}</Text>
+                </View>
+                <Text style={styles.warnDetail}>You can review them whenever you like. Nothing is added unless you choose it.</Text>
+                <View style={styles.actionRow}>
+                  <Pressable accessibilityRole="button" style={styles.warnPrimary} onPress={() => router.push('/legacy-setup?step=8')}>
+                    <Text style={styles.primaryLabel}>Review Items</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" disabled={deleting} style={styles.secondary} onPress={() => { setDeleteOpen(false); setDeletePassword(''); }}>
-                    <Text style={styles.secondaryLabel}>Cancel</Text>
+                  <Pressable accessibilityRole="button" style={styles.warnSecondary} onPress={() => router.push('/legacy-setup?step=8')}>
+                    <Text style={styles.secondaryLabel}>Keep Private</Text>
                   </Pressable>
                 </View>
-              ) : null}
+              </View>
+            ) : null}
+
+            <View style={styles.infoCard}>
+              <MaterialSymbol ios="info.circle.fill" android="info" size={20} color={INFO} />
+              <View style={styles.infoCopy}>
+                <Text style={styles.infoTitle}>{releaseActive ? 'Automatic release is active.' : 'Automated release is not active.'}</Text>
+                <Text style={styles.infoDetail}>
+                  {releaseActive
+                    ? 'A verified release can share only the items you named, and only after every release check is satisfied.'
+                    : 'Your plan is ready. Information will be shared only after a verified release (completed checks, helper approvals, and final confirmation).'}
+                </Text>
+              </View>
             </View>
-            <Summary title="My Information" detail={`${prepared} items prepared`} action="View Items" onPress={() => router.push('/legacy-review')} />
-            <Summary title={"People I've Chosen"} detail={`${recipients} recipient${recipients === 1 ? '' : 's'} selected`} action="Manage Recipients" onPress={() => router.push('/legacy-setup?step=4')} />
-            <Summary title="Trusted Helpers" detail={`${helpers} of 2 required helpers`} action="Manage Helpers" onPress={() => router.push('/legacy-setup?step=5')} />
-            {(setup?.completeness.remainingCount ?? 0) > 0 ? (
-              <Pressable accessibilityRole="button" style={styles.card} onPress={() => router.push('/legacy-setup?step=8')}>
-                <Text style={styles.cardTitle}>{setup?.completeness.remainingCount} items are not in your plan</Text>
-                <Text style={styles.body}>You can review them whenever you like. Nothing is added unless you choose it.</Text>
-              </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              style={styles.settingsToggle}
+              onPress={() => {
+                setSettingsOpen((open) => !open);
+                setDeleteOpen(false);
+                setDeletePassword('');
+              }}>
+              <MaterialSymbol ios="gearshape" android="settings" size={18} color={stitchColors.onSurfaceVariant} />
+              <Text style={styles.settingsLabel}>Plan settings</Text>
+            </Pressable>
+            {settingsOpen ? (
+              <View style={styles.settingsCard}>
+                {!deleteOpen ? (
+                  <Pressable accessibilityRole="button" onPress={() => { setDeleteOpen(true); setNotice(null); }}>
+                    <Text style={styles.dangerLabel}>Delete My Plan</Text>
+                    <Text style={styles.settingsHint}>Remove this saved plan. Your records stay.</Text>
+                  </Pressable>
+                ) : (
+                  <View style={styles.deleteBox}>
+                    <Text style={styles.body}>Delete this saved plan? Your records and instructions stay. People named on the plan lose the access it gave them. Copies they already downloaded stay with them.</Text>
+                    <TextInput
+                      accessibilityLabel="Password to delete this Legacy plan"
+                      secureTextEntry
+                      value={deletePassword}
+                      onChangeText={setDeletePassword}
+                      placeholder="Password"
+                      placeholderTextColor={stitchColors.onSurfaceVariant}
+                      style={styles.input}
+                    />
+                    <Pressable accessibilityRole="button" disabled={deleting} style={styles.danger} onPress={() => void removePlan()}>
+                      <Text style={styles.dangerButtonLabel}>{deleting ? 'Deleting…' : 'Confirm delete'}</Text>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" disabled={deleting} style={styles.secondarySolo} onPress={() => { setDeleteOpen(false); setDeletePassword(''); }}>
+                      <Text style={styles.secondaryLabel}>Cancel</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
             ) : null}
           </>
         ) : null}
         {verification?.requestId || verification?.disputeRequestId ? (
-          <View style={styles.card}>
+          <View style={styles.welcomeCard}>
             <Text style={styles.cardTitle}>A Legacy check-in needs your response</Text>
             <Text style={styles.body}>Nothing is shared from this message.</Text>
             <TextInput
@@ -235,7 +346,7 @@ export default function LegacyScreen() {
                 <Text style={styles.primaryLabel}>Confirm</Text>
               </Pressable>
             ) : null}
-            <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => void respond('DISPUTE')}>
+            <Pressable accessibilityRole="button" style={styles.secondarySolo} onPress={() => void respond('DISPUTE')}>
               <Text style={styles.secondaryLabel}>This does not seem right</Text>
             </Pressable>
           </View>
@@ -248,16 +359,35 @@ export default function LegacyScreen() {
 
 function planStatus(verification: LegacyVerification | null, setup: LegacyPlanSetup | null, prepared: number) {
   const state = verification?.state;
-  if (state === 'ON_HOLD') return { label: 'On Hold', detail: 'This check is paused. Nothing new has been shared.' };
+  if (state === 'ON_HOLD') {
+    return { label: 'On Hold', headline: 'Your plan is on hold', detail: 'This check is paused. Nothing new has been shared.' };
+  }
   if (state === 'GRACE_PERIOD' || state === 'AWAITING_HELPER_APPROVAL' || state === 'FINAL_NOTICE') {
-    return { label: 'Verification in Progress', detail: 'A check is underway. Your private information stays protected until every release check is satisfied.' };
+    return { label: 'In Progress', headline: 'Verification is in progress', detail: 'A check is underway. Your private information stays protected until every release check is satisfied.' };
   }
-  if (state === 'RELEASED') return { label: 'Released', detail: 'Only the items you named are available to the people you chose.' };
-  if (!setup?.confirmedAt && !setup?.hasExistingPlan) return { label: 'Needs Setup', detail: 'Your plan has not been saved yet.' };
+  if (state === 'RELEASED') {
+    return { label: 'Released', headline: 'Your plan has been released', detail: 'Only the items you named are available to the people you chose.' };
+  }
+  if (!setup?.confirmedAt && !setup?.hasExistingPlan) {
+    return { label: 'Needs Setup', headline: 'Your plan is not saved yet', detail: 'Create your Legacy plan to organize information for the people you trust.' };
+  }
   if ((verification?.eligibleHelperCount ?? 0) >= 2 && (verification?.requiredApprovals ?? 0) >= 2 && prepared > 0) {
-    return { label: 'Ready for Verification', detail: 'Your helpers and settings are in place. This does not mean automatic release is active.' };
+    return {
+      label: 'Ready',
+      headline: 'Your Legacy Plan is Ready',
+      detail: `${prepared} important item${prepared === 1 ? ' is' : 's are'} organized for the people you trust.`,
+    };
   }
-  return { label: 'Prepared', detail: 'Your plan is saved. Some safeguards may still be incomplete, and nothing has been shared.' };
+  return {
+    label: 'Prepared',
+    headline: 'Your Legacy Plan is Prepared',
+    detail: `${prepared} important item${prepared === 1 ? ' is' : 's are'} organized for the people you trust.`,
+  };
+}
+
+function formatCheckIn(value: string | null): string {
+  if (!value) return 'Not yet';
+  return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function Benefit({ title, detail }: { title: string; detail: string }) {
@@ -269,38 +399,114 @@ function Benefit({ title, detail }: { title: string; detail: string }) {
   );
 }
 
-function Summary({ title, detail, action, onPress }: { title: string; detail: string; action: string; onPress: () => void }) {
+function Stat({
+  iconIos,
+  iconAndroid,
+  label,
+  value,
+}: {
+  iconIos: 'calendar' | 'person.2.fill' | 'lock.fill';
+  iconAndroid: 'calendar_month' | 'group' | 'lock';
+  label: string;
+  value: string;
+}) {
   return (
-    <Pressable accessibilityRole="button" style={styles.summary} onPress={onPress}>
-      <View>
-        <Text style={styles.cardTitle}>{title}</Text>
-        <Text style={styles.body}>{detail}</Text>
+    <View style={styles.stat}>
+      <MaterialSymbol ios={iconIos} android={iconAndroid} size={18} color={TEAL} />
+      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statValue}>{value}</Text>
+    </View>
+  );
+}
+
+function NavRow({
+  iconIos,
+  iconAndroid,
+  tint,
+  iconColor,
+  title,
+  detail,
+  onPress,
+}: {
+  iconIos: 'doc.text.fill' | 'person.2.fill' | 'checkmark.shield.fill';
+  iconAndroid: 'description' | 'group' | 'verified_user';
+  tint: string;
+  iconColor: string;
+  title: string;
+  detail: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable accessibilityRole="button" style={styles.navRow} onPress={onPress}>
+      <View style={[styles.navIcon, { backgroundColor: tint }]}>
+        <MaterialSymbol ios={iconIos} android={iconAndroid} size={20} color={iconColor} />
       </View>
-      <Text style={styles.link}>{action}</Text>
+      <View style={styles.navCopy}>
+        <Text style={styles.navTitle}>{title}</Text>
+        <Text style={styles.navDetail}>{detail}</Text>
+      </View>
+      <MaterialSymbol ios="chevron.right" android="chevron_right" size={20} color={stitchColors.outline} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: stitchColors.surface },
-  content: { padding: 20, paddingBottom: 48, gap: 14 },
-  card: { backgroundColor: stitchColors.surfaceContainerLowest, borderRadius: 24, padding: 20, gap: 10 },
-  summary: { backgroundColor: stitchColors.surfaceContainerLowest, borderRadius: 20, padding: 18, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  benefit: { gap: 2, paddingTop: 4 },
-  kicker: { color: stitchColors.secondary, fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '600' },
-  title: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 28, lineHeight: 34, fontWeight: '700' },
-  cardTitle: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '600' },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 48, gap: 12 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  heroCopy: { flex: 1, minWidth: 0, gap: 4 },
+  heroLead: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  heroDetail: { color: stitchColors.onSurfaceVariant, fontFamily: stitchFontFamily, fontSize: 13, lineHeight: 18 },
+  heroArt: { width: 92, height: 84, justifyContent: 'center' },
+  heroLeaf: { position: 'absolute', right: 0, top: 8 },
+  heroShield: { position: 'absolute', right: 28, top: 0 },
+  heroPeople: { position: 'absolute', right: 18, bottom: 4 },
+  welcomeCard: { backgroundColor: TEAL_CARD, borderRadius: 20, padding: 18, gap: 10, borderWidth: 1, borderColor: '#D5E8E4' },
+  statusCard: { backgroundColor: TEAL_SOFT, borderRadius: 20, padding: 16, gap: 14 },
+  statusTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  statusCheck: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#1F8A70', alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  statusCopy: { flex: 1, minWidth: 0, gap: 4 },
+  statusTitle: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 20, lineHeight: 26, fontWeight: '700' },
+  statusDetail: { color: '#1F3D38', fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 21, fontWeight: '500' },
+  statusBadge: { backgroundColor: '#CDE8E1', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  statusBadgeLabel: { color: TEAL, fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700' },
+  statRow: { flexDirection: 'row', gap: 8 },
+  stat: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 14, paddingVertical: 10, paddingHorizontal: 8, gap: 4, alignItems: 'center' },
+  statLabel: { color: '#3D4F4B', fontFamily: stitchFontFamily, fontSize: 12, lineHeight: 16, fontWeight: '600', textAlign: 'center' },
+  statValue: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 18, fontWeight: '700', textAlign: 'center' },
+  pageTitle: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 32, lineHeight: 38, fontWeight: '700' },
+  cardTitle: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 17, fontWeight: '700' },
   body: { color: stitchColors.onSurfaceVariant, fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22 },
-  meta: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 15 },
-  notice: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '500' },
-  link: { color: stitchColors.secondary, fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '600' },
-  primary: { backgroundColor: stitchColors.primaryContainer, borderRadius: 16, paddingVertical: 14, alignItems: 'center', marginTop: 6 },
-  primaryLabel: { color: stitchColors.onPrimary, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '600' },
-  secondary: { borderRadius: 16, paddingVertical: 12, alignItems: 'center' },
-  secondaryLabel: { color: stitchColors.secondary, fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '600' },
-  dangerLabel: { color: stitchColors.error, fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '600' },
-  deleteBox: { gap: 8, marginTop: 4 },
-  danger: { backgroundColor: stitchColors.error, borderRadius: 16, paddingVertical: 14, alignItems: 'center' },
-  dangerButtonLabel: { color: '#FFFFFF', fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '600' },
-  input: { borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, color: stitchColors.onSurface },
+  kicker: { color: TEAL, fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700' },
+  benefit: { gap: 2, paddingTop: 4 },
+  primary: { backgroundColor: TEAL, borderRadius: 14, minHeight: 48, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
+  primaryLabel: { color: '#FFFFFF', fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700' },
+  actionRow: { flexDirection: 'row', gap: 10 },
+  secondary: { flex: 1, borderRadius: 14, minHeight: 46, paddingVertical: 10, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6, borderWidth: 1.5, borderColor: TEAL, backgroundColor: '#FFFFFF' },
+  secondarySolo: { borderRadius: 14, minHeight: 46, paddingVertical: 10, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6, borderWidth: 1.5, borderColor: TEAL, backgroundColor: '#FFFFFF' },
+  secondaryLabel: { color: TEAL, fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '700' },
+  navRow: { backgroundColor: '#FFFFFF', borderRadius: 16, paddingVertical: 14, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: '#E7E2D8' },
+  navIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  navCopy: { flex: 1, minWidth: 0, gap: 2 },
+  navTitle: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700' },
+  navDetail: { color: stitchColors.onSurfaceVariant, fontFamily: stitchFontFamily, fontSize: 13, lineHeight: 18 },
+  warnCard: { backgroundColor: AMBER_BG, borderRadius: 16, padding: 14, gap: 10, borderWidth: 1, borderColor: '#F0D7A8' },
+  warnHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  warnTitle: { flex: 1, color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 21, fontWeight: '700' },
+  warnDetail: { color: '#5C4A32', fontFamily: stitchFontFamily, fontSize: 14, lineHeight: 20 },
+  warnPrimary: { flex: 1, backgroundColor: TEAL, borderRadius: 12, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  warnSecondary: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 12, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: TEAL },
+  infoCard: { backgroundColor: INFO_BG, borderRadius: 16, padding: 14, flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  infoCopy: { flex: 1, minWidth: 0, gap: 4 },
+  infoTitle: { color: INFO, fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700' },
+  infoDetail: { color: '#2C4A6E', fontFamily: stitchFontFamily, fontSize: 13, lineHeight: 19 },
+  settingsToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8 },
+  settingsLabel: { color: stitchColors.onSurfaceVariant, fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '600' },
+  settingsCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, gap: 8, borderWidth: 1, borderColor: '#E7E2D8' },
+  settingsHint: { color: stitchColors.onSurfaceVariant, fontFamily: stitchFontFamily, fontSize: 13, marginTop: 2 },
+  dangerLabel: { color: stitchColors.error, fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700' },
+  deleteBox: { gap: 8 },
+  danger: { backgroundColor: stitchColors.error, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  dangerButtonLabel: { color: '#FFFFFF', fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700' },
+  input: { borderWidth: 1, borderColor: stitchColors.outlineVariant, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, color: stitchColors.onSurface, backgroundColor: '#FFFFFF' },
 });

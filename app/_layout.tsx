@@ -2,8 +2,8 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
+import { BiometricLock } from '@/components/auth/BiometricLock';
 import { DocumentViewer } from '@/components/documents/DocumentViewer';
-import { colors } from '@/constants/theme';
 import { stitchColors } from '@/constants/stitch';
 import { AuthProvider, useAuth } from '@/lib/auth/session';
 
@@ -27,13 +27,16 @@ function RootNavigator() {
       </View>
     );
   }
+  if (status === 'locked') {
+    return <BiometricLock />;
+  }
 
   return (
     <>
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: colors.ivory },
+          contentStyle: { backgroundColor: stitchColors.surface },
         }}>
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(tabs)" />

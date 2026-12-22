@@ -7,17 +7,24 @@ import { assertPhoto, readPhoto, writePhoto, type StoredPhoto } from '../familie
 import type {
   AuthResponse,
   AuthUser,
+  DeviceLoginEnableResult,
+  DeviceLoginInput,
   ForgotPasswordInput,
   ForgotPasswordResult,
   LoginInput,
   RefreshInput,
   RegisterInput,
+  RegisterOtpInput,
+  RegisterOtpResult,
   ResetPasswordInput,
   UpdateUserInput,
 } from './auth.types.js';
+import type { DeviceLoginRepository } from './device-login.repository.js';
 import type { JwtService } from './jwt.service.js';
 import type { PasswordResetRepository } from './password-reset.repository.js';
 import type { RefreshTokenRepository } from './refresh-token.repository.js';
+import { deliverRegisterOtp, registerOtpEnabled } from './register-otp.delivery.js';
+import type { RegisterOtpRepository } from './register-otp.repository.js';
 import { familyService } from '../families/index.js';
 import type { UserRepository } from './user.repository.js';
 
@@ -31,30 +38,56 @@ export class AuthService {
     private readonly refreshTokens: RefreshTokenRepository,
     private readonly passwordResets: PasswordResetRepository,
     private readonly jwt: JwtService,
+    private readonly registerOtps: RegisterOtpRepository,
+    private readonly deviceLogins: DeviceLoginRepository,
   ) {}
+
+  async requestRegisterOtp(input: RegisterOtpInput): Promise<RegisterOtpResult> {
+    if (!registerOtpEnabled()) {
+      throw new AppError(404, 'Not Found', 'Registration OTP is not enabled');
+    }
+    const email = normalizeEmail(input.email);
+    const mobile = normalizeMobile(input.mobile);
+    assertIdentifier(email, mobile);
+    await this.assertAvailable(email, mobile);
+    const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    const issued = await this.registerOtps.issue({
+      email,
+      mobile,
+      fullName: input.fullName.trim(),
+      passwordHash,
+    });
+    await deliverRegisterOtp({ email, mobile }, issued.code);
+    const result: RegisterOtpResult = {
+      message: 'Enter the 6-digit code sent to your email or mobile.',
+      expiresAt: issued.expiresAt.toISOString(),
+    };
+    // Returning the code outside production lets registration be tested before a messaging plan exists.
+    if (process.env.NODE_ENV !== 'production') {
+      result.otp = issued.code;
+    }
+    return result;
+  }
 
   async register(input: RegisterInput): Promise<AuthResponse> {
     const email = normalizeEmail(input.email);
     const mobile = normalizeMobile(input.mobile);
     assertIdentifier(email, mobile);
 
-    const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
-    await this.users.releaseDeletedContact(email, mobile);
-    try {
-      const user = await this.users.create({
-        email,
-        mobile,
-        fullName: input.fullName.trim(),
-        passwordHash,
-      });
-      await familyService.prepareHousehold(user.id);
-      return await this.tokensFor(user);
-    } catch (error) {
-      if (isUniqueViolation(error)) {
-        throw new AppError(409, 'Conflict', 'Email or mobile is already registered');
+    // Registration OTP stays off until REGISTER_OTP_ENABLED=true and the register-screen OTP block is uncommented.
+    if (registerOtpEnabled()) {
+      if (!input.otp) {
+        throw new AppError(400, 'Bad Request', 'Enter the 6-digit registration code');
       }
-      throw error;
+      const pending = await this.registerOtps.consume({ email, mobile }, input.otp);
+      if (!pending) {
+        throw new AppError(400, 'Bad Request', 'Registration code is invalid or expired');
+      }
+      return this.createRegisteredUser(pending.email, pending.mobile, pending.fullName, pending.passwordHash);
     }
+
+    const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    return this.createRegisteredUser(email, mobile, input.fullName.trim(), passwordHash);
   }
 
   async login(input: LoginInput): Promise<AuthResponse> {
@@ -120,11 +153,35 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
     await this.users.setPassword(userId, passwordHash);
     await this.refreshTokens.revokeAllForUser(userId);
+    await this.deviceLogins.revokeAllForUser(userId);
   }
 
   async logout(userId: string, accessTokenId: string): Promise<void> {
     await this.refreshTokens.revokeAllForUser(userId);
     this.jwt.revokeAccessToken(accessTokenId);
+  }
+
+  async enableDeviceLogin(userId: string): Promise<DeviceLoginEnableResult> {
+    const user = await this.users.findActiveById(userId);
+    if (!user) {
+      throw new AppError(401, 'Unauthorized', 'Invalid token');
+    }
+    const issued = await this.deviceLogins.issue(user.id);
+    return { deviceToken: issued.token, expiresAt: issued.expiresAt.toISOString() };
+  }
+
+  async deviceLogin(input: DeviceLoginInput): Promise<AuthResponse> {
+    const userId = await this.deviceLogins.consume(input.deviceToken);
+    const user = userId ? await this.users.findActiveById(userId) : null;
+    if (!user) {
+      throw new AppError(401, 'Unauthorized', 'Biometric sign-in is no longer valid. Sign in with your password.');
+    }
+    await familyService.prepareHousehold(user.id);
+    return this.tokensFor(user);
+  }
+
+  async disableDeviceLogin(userId: string): Promise<void> {
+    await this.deviceLogins.revokeAllForUser(userId);
   }
 
   async currentUser(userId: string): Promise<AuthUser> {
@@ -189,7 +246,39 @@ export class AuthService {
       throw new AppError(401, 'Unauthorized', 'Invalid token');
     }
     await this.users.update(userId, { isDeleted: true, email: null, mobile: null });
+    await this.deviceLogins.revokeAllForUser(userId);
     await this.logout(userId, accessTokenId);
+  }
+
+  private async createRegisteredUser(
+    email: string | null,
+    mobile: string | null,
+    fullName: string,
+    passwordHash: string,
+  ): Promise<AuthResponse> {
+    await this.users.releaseDeletedContact(email, mobile);
+    try {
+      const user = await this.users.create({
+        email,
+        mobile,
+        fullName,
+        passwordHash,
+      });
+      await familyService.prepareHousehold(user.id);
+      return await this.tokensFor(user);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new AppError(409, 'Conflict', 'Email or mobile is already registered');
+      }
+      throw error;
+    }
+  }
+
+  private async assertAvailable(email: string | null, mobile: string | null): Promise<void> {
+    const existing = email ? await this.users.findActiveByEmail(email) : await this.users.findActiveByMobile(mobile as string);
+    if (existing) {
+      throw new AppError(409, 'Conflict', 'Email or mobile is already registered');
+    }
   }
 
   private async tokensFor(user: User): Promise<AuthResponse> {

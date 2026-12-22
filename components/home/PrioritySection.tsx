@@ -30,7 +30,7 @@ export function PrioritySection({ title, icon, aside, onAside, items, empty }: P
     <View style={styles.section}>
       <View style={styles.header}>
         <View style={styles.heading}>
-          <MaterialSymbol ios={icon.ios} android={icon.android} size={18} color={stitchColors.secondary} />
+          <MaterialSymbol ios={icon.ios} android={icon.android} size={18} color="#C45C26" />
           <Text style={styles.headingLabel}>{title}</Text>
         </View>
         {aside ? (
@@ -103,19 +103,17 @@ const styles = StyleSheet.create({
   },
   headingLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.09,
-    fontWeight: '600',
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
     color: stitchColors.onSurface,
   },
   aside: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
-    fontWeight: '500',
-    color: stitchColors.onSurfaceVariant,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#C45C26',
   },
   pressedAside: {
     opacity: 0.7,
@@ -134,11 +132,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: stitchOutline(0.3),
+    borderColor: '#E7E2D8',
   },
   wideCopy: {
     flex: 1,
@@ -214,16 +212,15 @@ const styles = StyleSheet.create({
     flex: 1,
     flexShrink: 1,
     fontFamily: stitchFontFamily,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.24,
-    fontWeight: '600',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
     color: stitchColors.onSurface,
   },
   detail: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: '400',
     color: stitchColors.onSurfaceVariant,
   },

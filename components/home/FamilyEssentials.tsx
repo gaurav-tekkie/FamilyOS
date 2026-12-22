@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
-import { stitchColors, stitchFontFamily, stitchOutline } from '@/constants/stitch';
+import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 
 import type { RecentDocument } from '@/lib/dashboard/types';
 import { needsAttention } from '@/lib/documents/present';
@@ -57,8 +57,14 @@ export function FamilyEssentials({ documents }: { documents: RecentDocument[] })
             router.push('/vault');
           }}
           style={({ pressed }) => [styles.vault, pressed && styles.vaultPressed]}>
-          <Text style={styles.vaultLabel}>View Vault</Text>
-          <MaterialSymbol ios="arrow.right" android="arrow_forward" size={16} color={stitchColors.secondary} />
+          <View style={styles.vaultIcon}>
+            <MaterialSymbol ios="folder" android="folder" size={20} color="#0B4D47" />
+          </View>
+          <View style={styles.vaultCopy}>
+            <Text style={styles.vaultLabel}>Go to Vault</Text>
+            <Text style={styles.vaultDetail}>View and manage all your documents and accounts</Text>
+          </View>
+          <MaterialSymbol ios="chevron.right" android="chevron_right" size={18} color="#0B4D47" />
         </Pressable>
       </View>
     </View>
@@ -171,27 +177,41 @@ const styles = StyleSheet.create({
   },
   vault: {
     marginTop: 4,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    backgroundColor: stitchColors.surfaceContainer,
-    borderWidth: 1,
-    borderColor: stitchOutline(0.3),
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: '#E5F3F0',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    gap: 12,
   },
   vaultPressed: {
-    backgroundColor: stitchColors.surfaceContainerHigh,
-    transform: [{ scale: 0.98 }],
+    opacity: 0.92,
+  },
+  vaultIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  vaultCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   vaultLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.24,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+    color: '#1B1C1A',
+  },
+  vaultDetail: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#3D4F4B',
   },
 });

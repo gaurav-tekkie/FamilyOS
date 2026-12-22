@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
@@ -29,10 +29,6 @@ const DEFAULT_ORDER = CHIPS.map((chip) => chip.id);
 export function AssetClassChips({ activeId, counts, onChange }: AssetClassChipsProps) {
   const [order, setOrder] = useState<AssetChipId[]>(DEFAULT_ORDER);
   const [reordering, setReordering] = useState(false);
-  const scroller = useRef<ScrollViewInstance>(null);
-  const viewport = useRef(0);
-  const scrollX = useRef(0);
-  const frames = useRef<Partial<Record<AssetChipId, { x: number; width: number }>>>({});
   const chips = order.map((id) => CHIPS.find((chip) => chip.id === id)).filter((chip): chip is (typeof CHIPS)[number] => Boolean(chip));
 
   useEffect(() => {
@@ -40,33 +36,6 @@ export function AssetClassChips({ activeId, counts, onChange }: AssetClassChipsP
       if (saved) setOrder(saved);
     });
   }, []);
-
-  function revealNeighbor(id: AssetChipId) {
-    onChange(id);
-    const index = chips.findIndex((chip) => chip.id === id);
-    const width = viewport.current;
-    const current = frames.current[id];
-    if (index < 0 || width <= 0 || !current) return;
-
-    const next = chips[index + 1] ? frames.current[chips[index + 1].id] : undefined;
-    const previous = chips[index - 1] ? frames.current[chips[index - 1].id] : undefined;
-    const shown = (frame: { x: number; width: number }) => {
-      const left = Math.max(frame.x, scrollX.current);
-      const right = Math.min(frame.x + frame.width, scrollX.current + width);
-      return Math.max(0, right - left);
-    };
-    const nextShort = next != null && shown(next) < next.width / 2;
-    const previousShort = previous != null && shown(previous) < previous.width / 2;
-    const towardNext = current.x + current.width - scrollX.current >= width - (current.x - scrollX.current);
-
-    if (nextShort && (!previousShort || towardNext) && next) {
-      scroller.current?.scrollTo({ x: Math.max(0, next.x - width + next.width / 2), animated: true });
-      return;
-    }
-    if (previousShort && previous) {
-      scroller.current?.scrollTo({ x: Math.max(0, previous.x + previous.width / 2), animated: true });
-    }
-  }
 
   function move(id: AssetChipId, direction: -1 | 1) {
     setOrder((current) => {
@@ -84,7 +53,7 @@ export function AssetClassChips({ activeId, counts, onChange }: AssetClassChipsP
   return (
     <View style={styles.wrap}>
       <View style={styles.header}>
-        <Text style={styles.kicker}>Asset Classes</Text>
+        <Text style={styles.kicker}>Browse by Category</Text>
         <Pressable accessibilityRole="button" onPress={() => setReordering((current) => !current)} style={({ pressed }) => pressed && styles.reorderPressed}>
           <Text style={styles.reorder}>{reordering ? 'Done' : 'Reorder'}</Text>
         </Pressable>
@@ -102,19 +71,7 @@ export function AssetClassChips({ activeId, counts, onChange }: AssetClassChipsP
           ))}
         </View>
       ) : (
-        <ScrollView
-          ref={scroller}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.scroller}
-          contentContainerStyle={styles.row}
-          scrollEventThrottle={16}
-          onLayout={(event) => {
-            viewport.current = event.nativeEvent.layout.width;
-          }}
-          onScroll={(event) => {
-            scrollX.current = event.nativeEvent.contentOffset.x;
-          }}>
+        <View style={styles.row}>
           {chips.map((chip) => {
             const active = chip.id === activeId;
             return (
@@ -122,21 +79,15 @@ export function AssetClassChips({ activeId, counts, onChange }: AssetClassChipsP
                 key={chip.id}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                onLayout={(event) => {
-                  frames.current[chip.id] = {
-                    x: event.nativeEvent.layout.x,
-                    width: event.nativeEvent.layout.width,
-                  };
-                }}
-                onPress={() => revealNeighbor(chip.id)}
-                style={[styles.chip, active ? styles.chipActive : chip.tone === 'fixed' ? styles.chipFixed : styles.chipIdle]}>
-                <Text style={[styles.chipLabel, active ? styles.chipLabelActive : chip.tone === 'fixed' ? styles.chipLabelFixed : styles.chipLabelIdle]}>
+                onPress={() => onChange(chip.id)}
+                style={[styles.chip, active ? styles.chipActive : styles.chipIdle]}>
+                <Text style={[styles.chipLabel, active ? styles.chipLabelActive : styles.chipLabelIdle]}>
                   {chip.label} ({counts[chip.id]})
                 </Text>
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       )}
     </View>
   );
@@ -201,20 +152,17 @@ const styles = StyleSheet.create({
   },
   kicker: {
     fontFamily: stitchFontFamily,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.6,
-    fontWeight: '600',
-    color: stitchColors.onSurfaceVariant,
-    textTransform: 'uppercase',
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   reorder: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
-    fontWeight: '600',
-    color: stitchColors.secondary,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#C45C26',
   },
   reorderPressed: {
     opacity: 0.7,
@@ -257,43 +205,37 @@ const styles = StyleSheet.create({
   moveDisabled: {
     opacity: 0.4,
   },
-  scroller: {
-    flexGrow: 0,
-  },
   row: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
     paddingVertical: 4,
   },
   chip: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 999,
+    borderWidth: 1,
   },
   chipActive: {
-    backgroundColor: stitchColors.primary,
+    backgroundColor: '#0B4D47',
+    borderColor: '#0B4D47',
   },
   chipIdle: {
-    backgroundColor: stitchColors.surfaceContainer,
-  },
-  chipFixed: {
-    backgroundColor: stitchColors.secondaryFixed,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E7E2D8',
   },
   chipLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16,
-    letterSpacing: 0.24,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   chipLabelActive: {
-    color: stitchColors.onPrimary,
+    color: '#FFFFFF',
   },
   chipLabelIdle: {
-    color: stitchColors.onSurface,
-  },
-  chipLabelFixed: {
-    color: stitchColors.onSecondaryFixed,
+    color: '#1B1C1A',
   },
 });

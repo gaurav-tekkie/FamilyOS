@@ -1,11 +1,11 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 
 import { ArchiveBulkBar, ArchiveCheck } from '@/components/archive/ArchiveBulkBar';
-import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { FlowHeader } from '@/components/stitch/FlowHeader';
 import { ScreenNotice } from '@/components/ui/ScreenNotice';
+import { flow } from '@/constants/flow';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
 import { showAlert } from '@/lib/ui/alert';
@@ -216,14 +216,11 @@ export default function RestoreArchiveScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}>
-          <MaterialSymbol ios="chevron.left" android="arrow_back" size={22} color={stitchColors.onSurface} />
-        </Pressable>
-        <Text style={styles.title}>Restore from archive</Text>
-      </SafeAreaView>
+      <FlowHeader fallback="/family" />
       <ScrollView contentContainerStyle={styles.content}>
-        {loading ? <ActivityIndicator color={stitchColors.primaryContainer} /> : null}
+        <Text accessibilityRole="header" style={styles.pageTitle}>Restore from archive</Text>
+        <Text style={styles.pageDetail}>Bring archived family members and emergency contacts back, or remove them permanently.</Text>
+        {loading ? <ActivityIndicator color={flow.teal} /> : null}
         {empty ? <Text style={styles.empty}>Nothing is archived.</Text> : null}
         <ArchiveBulkBar
           total={keys.length}
@@ -276,33 +273,27 @@ export default function RestoreArchiveScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: stitchColors.surface },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingBottom: 12,
-    backgroundColor: stitchColors.surface,
-  },
-  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: stitchColors.onSurface },
+  screen: { flex: 1, backgroundColor: flow.cream },
+  pageTitle: { fontFamily: stitchFontFamily, fontSize: 30, lineHeight: 36, fontWeight: '700', color: flow.ink },
+  pageDetail: { fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22, color: flow.muted },
   content: { paddingHorizontal: 20, paddingBottom: 32, gap: 12 },
   error: { fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.error },
-  empty: { fontFamily: stitchFontFamily, fontSize: 15, color: stitchColors.onSurfaceVariant },
-  section: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.onSurfaceVariant },
+  empty: { fontFamily: stitchFontFamily, fontSize: 15, color: flow.muted },
+  section: { fontFamily: stitchFontFamily, fontSize: 18, fontWeight: '700', color: flow.ink },
   card: {
-    gap: 4,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    gap: 6,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: flow.card,
+    borderWidth: 1,
+    borderColor: flow.border,
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  name: { flex: 1, fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '600', color: stitchColors.onSurface },
-  role: { fontFamily: stitchFontFamily, fontSize: 12, color: stitchColors.onSurfaceVariant },
+  name: { flex: 1, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: flow.ink },
+  role: { fontFamily: stitchFontFamily, fontSize: 13, color: flow.muted },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 },
-  link: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.secondary },
-  delete: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.error },
+  link: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: flow.teal },
+  delete: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.error },
 });
 
 function memberKey(id: string): string {

@@ -1,7 +1,7 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
-import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { stitchFontFamily } from '@/constants/stitch';
 
 export type FamilyMember = {
   id: string;
@@ -23,20 +23,15 @@ export function FamilyCircle({ members, onArchive, onEdit }: FamilyCircleProps) 
     <View style={styles.section}>
       <View style={styles.header}>
         <View style={styles.heading}>
-          <MaterialSymbol
-            ios="figure.2.and.child.holdinghands"
-            android="diversity_1"
-            size={22}
-            color={stitchColors.secondary}
-          />
+          <MaterialSymbol ios="person.2.fill" android="group" size={20} color="#C45C26" />
           <Text style={styles.title}>Family Circle</Text>
         </View>
         <Text style={styles.count}>{members.length} {members.length === 1 ? 'Member' : 'Members'}</Text>
       </View>
       <View style={styles.list}>
-        {members.map((member) => (
-          <View key={member.id} style={styles.card}>
-            <View style={styles.copy}>
+        {members.map((member, index) => (
+          <View key={member.id} style={[styles.row, index < members.length - 1 && styles.rowBorder]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${member.name}`} onPress={() => onEdit(member)} style={styles.copy}>
               <View>
                 {member.uri ? (
                   <Image accessibilityLabel={member.name} source={{ uri: member.uri }} style={styles.avatar} />
@@ -51,7 +46,7 @@ export function FamilyCircle({ members, onArchive, onEdit }: FamilyCircleProps) 
                 <Text style={styles.name}>{member.name}</Text>
                 {member.role ? <Text style={styles.role}>{member.role}</Text> : null}
               </View>
-            </View>
+            </Pressable>
             <View style={styles.actions}>
               {member.canArchive ? (
                 <Pressable
@@ -59,11 +54,11 @@ export function FamilyCircle({ members, onArchive, onEdit }: FamilyCircleProps) 
                   accessibilityRole="button"
                   onPress={() => onArchive(member)}
                   style={styles.archive}>
-                  <MaterialSymbol ios="archivebox" android="archive" size={28} color={stitchColors.outline} />
+                  <MaterialSymbol ios="archivebox" android="archive" size={20} color="#8A8B86" />
                 </Pressable>
               ) : null}
               <Pressable accessibilityLabel={`Edit ${member.name}`} accessibilityRole="button" onPress={() => onEdit(member)} style={styles.edit}>
-                <MaterialSymbol ios="chevron.right" android="chevron_right" size={20} color={stitchColors.onSurfaceVariant} />
+                <MaterialSymbol ios="chevron.right" android="chevron_right" size={20} color="#8A8B86" />
               </Pressable>
             </View>
           </View>
@@ -75,8 +70,7 @@ export function FamilyCircle({ members, onArchive, onEdit }: FamilyCircleProps) 
 
 const styles = StyleSheet.create({
   section: {
-    gap: 8,
-    paddingTop: 4,
+    gap: 10,
   },
   header: {
     flexDirection: 'row',
@@ -90,64 +84,65 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: stitchFontFamily,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.09,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   count: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
-    color: stitchColors.onSurfaceVariant,
+    color: '#3D4F4B',
+    backgroundColor: '#EFECE6',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
   list: {
-    gap: 8,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E7E2D8',
+    overflow: 'hidden',
   },
-  card: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: stitchColors.surfaceContainerHighest,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  rowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#EFECE6',
   },
   copy: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
     minWidth: 0,
   },
   avatar: {
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: stitchColors.surfaceContainer,
-    borderWidth: 2,
-    borderColor: stitchColors.surfaceContainerLowest,
+    backgroundColor: '#E5F3F0',
   },
   initials: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.secondaryFixed,
+    backgroundColor: '#FDE8DC',
   },
   initialsLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 16,
     fontWeight: '700',
-    color: stitchColors.onSecondaryFixedVariant,
+    color: '#C45C26',
   },
   status: {
     position: 'absolute',
@@ -157,13 +152,13 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: stitchColors.surfaceContainerLowest,
+    borderColor: '#FFFFFF',
   },
   online: {
-    backgroundColor: stitchColors.onTertiaryContainer,
+    backgroundColor: '#1F7A6B',
   },
   offline: {
-    backgroundColor: stitchColors.outline,
+    backgroundColor: '#8A8B86',
   },
   nameRow: {
     flex: 1,
@@ -172,40 +167,36 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   name: {
-    alignSelf: 'stretch',
     fontFamily: stitchFontFamily,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.09,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '700',
+    color: '#1B1C1A',
   },
   role: {
     maxWidth: '100%',
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
-    fontWeight: '700',
-    color: stitchColors.onSurfaceVariant,
-    backgroundColor: stitchColors.surfaceContainerHigh,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: '#5C534C',
+    backgroundColor: '#F5F3EF',
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: 999,
     overflow: 'hidden',
   },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 20,
-    marginLeft: 16,
+    gap: 4,
   },
   archive: {
-    padding: 10,
+    padding: 8,
     borderRadius: 8,
   },
   edit: {
-    padding: 10,
+    padding: 8,
     borderRadius: 8,
   },
 });

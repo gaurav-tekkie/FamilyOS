@@ -3,9 +3,11 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { FlowHeader } from '@/components/stitch/FlowHeader';
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { ScreenNotice } from '@/components/ui/ScreenNotice';
-import { stitchCard, stitchColors, stitchFontFamily, stitchOutline } from '@/constants/stitch';
+import { flow } from '@/constants/flow';
+import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { emergencyBrief, type EmergencyBrief, type EmergencyPerson, type EmergencyPolicy } from '@/lib/ai/api';
 import { openDocument, openVaultGroup } from '@/lib/ai/open-citation';
 import { authErrorMessage } from '@/lib/auth/errors';
@@ -186,21 +188,15 @@ export default function EmergencyScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView edges={['top']} style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}>
-          <MaterialSymbol ios="chevron.left" android="arrow_back" size={22} color={stitchColors.onSurface} />
-        </Pressable>
-        <View style={styles.headerCopy}>
-          <Text style={styles.kicker}>Family OS</Text>
-          <Text accessibilityRole="header" style={styles.headerTitle}>Emergency Mode</Text>
-        </View>
-      </SafeAreaView>
+      <FlowHeader fallback="/ask" />
       {loading && !brief ? (
         <View style={styles.loading}>
-          <ActivityIndicator color={stitchColors.primaryContainer} />
+          <ActivityIndicator color={flow.teal} />
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <Text accessibilityRole="header" style={styles.pageTitle}>Emergency Mode</Text>
+          <Text style={styles.pageDetail}>Keep the contacts, medical details, and quick actions your family may need in a hurry.</Text>
           {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
           <Section title="Emergency Contacts">
@@ -421,7 +417,7 @@ function People({
             </View>
             {dialable(person.phone) ? (
               <Pressable accessibilityRole="link" accessibilityLabel={`Call ${person.name}`} onPress={() => dial(person.phone)} style={styles.call}>
-                <MaterialSymbol ios="phone.fill" android="call" size={14} color={stitchColors.onTertiary} />
+                <MaterialSymbol ios="phone.fill" android="call" size={14} color="#FFFFFF" />
                 <Text style={styles.callLabel}>Call</Text>
               </Pressable>
             ) : null}
@@ -595,72 +591,62 @@ function Link({ label, onPress }: { label: string; onPress: () => void }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: stitchColors.surface },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingBottom: 8,
-    backgroundColor: stitchColors.surface,
-  },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  headerCopy: { flex: 1 },
-  kicker: { fontFamily: stitchFontFamily, fontSize: 11, fontWeight: '700', color: stitchColors.secondary, letterSpacing: 0.4 },
-  headerTitle: { fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: stitchColors.onSurface },
+  screen: { flex: 1, backgroundColor: flow.cream },
+  pageTitle: { fontFamily: stitchFontFamily, fontSize: 30, lineHeight: 36, fontWeight: '700', color: flow.ink },
+  pageDetail: { fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22, color: flow.muted },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { padding: 20, gap: 16, paddingBottom: 40 },
   error: { fontFamily: stitchFontFamily, color: stitchColors.error },
-  notice: { fontFamily: stitchFontFamily, color: stitchColors.onSurface },
-  section: { ...stitchCard, padding: 14, gap: 10 },
-  sectionTitle: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: stitchColors.onSurface },
-  subheading: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase', color: stitchColors.onSurfaceVariant },
+  notice: { fontFamily: stitchFontFamily, color: flow.ink },
+  section: { backgroundColor: flow.card, borderRadius: 20, borderWidth: 1, borderColor: flow.border, padding: 16, gap: 12 },
+  sectionTitle: { fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: flow.ink },
+  subheading: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase', color: flow.muted },
   block: { gap: 8 },
-  blockTitle: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.onSurface },
+  blockTitle: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: flow.ink },
   personBlock: { gap: 6 },
   person: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   field: { gap: 4 },
   input: {
     flex: 1,
-    minHeight: 40,
-    borderRadius: 10,
+    minHeight: 44,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: stitchOutline(0.4),
-    backgroundColor: stitchColors.surfaceContainerLowest,
-    paddingHorizontal: 10,
+    borderColor: flow.border,
+    backgroundColor: flow.cream,
+    paddingHorizontal: 12,
     fontFamily: stitchFontFamily,
     fontSize: 15,
-    color: stitchColors.onSurface,
+    color: flow.ink,
   },
-  save: { alignSelf: 'flex-start', borderRadius: 999, backgroundColor: stitchColors.primaryContainer, paddingHorizontal: 14, paddingVertical: 8 },
-  ambulanceButton: { borderRadius: 10, padding: 10, gap: 2 },
-  saveLabel: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.onPrimary },
+  save: { alignSelf: 'flex-start', borderRadius: 14, backgroundColor: flow.teal, paddingHorizontal: 16, paddingVertical: 10 },
+  ambulanceButton: { borderRadius: 14, padding: 12, gap: 2 },
+  saveLabel: { fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
   personCopy: { flex: 1, minWidth: 0 },
-  personName: { flex: 1, fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.onSurface },
-  personMeta: { fontFamily: stitchFontFamily, fontSize: 13, color: stitchColors.onSurfaceVariant },
+  personName: { flex: 1, fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: flow.ink },
+  personMeta: { fontFamily: stitchFontFamily, fontSize: 13, color: flow.muted },
   fact: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   factCopy: { flex: 1, gap: 2 },
-  factLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '600', color: stitchColors.onSurfaceVariant },
-  value: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '600', color: stitchColors.onSurface },
-  missing: { color: stitchColors.onSurfaceVariant, fontWeight: '500' },
-  empty: { fontFamily: stitchFontFamily, fontSize: 14, color: stitchColors.onSurfaceVariant },
-  hint: { fontFamily: stitchFontFamily, fontSize: 12, lineHeight: 16, color: stitchColors.onSurfaceVariant },
-  link: { fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700', color: stitchColors.secondary },
-  call: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: stitchColors.onTertiaryContainer },
-  callLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: stitchColors.onTertiary },
-  view: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: stitchColors.surfaceContainer, borderWidth: 1, borderColor: stitchOutline(0.3) },
-  viewLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '600', color: stitchColors.onSurface },
+  factLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '600', color: flow.muted },
+  value: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '600', color: flow.ink },
+  missing: { color: flow.muted, fontWeight: '500' },
+  empty: { fontFamily: stitchFontFamily, fontSize: 14, color: flow.muted },
+  hint: { fontFamily: stitchFontFamily, fontSize: 12, lineHeight: 16, color: flow.muted },
+  link: { fontFamily: stitchFontFamily, fontSize: 14, fontWeight: '700', color: flow.teal },
+  call: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: flow.teal },
+  callLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  view: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: flow.tealSoft, borderWidth: 1, borderColor: flow.border },
+  viewLabel: { fontFamily: stitchFontFamily, fontSize: 12, fontWeight: '700', color: flow.teal },
   actions: { gap: 8 },
-  action: { padding: 12, borderRadius: 12, backgroundColor: stitchColors.surfaceContainerLow, gap: 8 },
+  action: { padding: 14, borderRadius: 16, backgroundColor: flow.tealSoft, gap: 8 },
   actionPressed: { opacity: 0.9 },
   actionDisabled: { opacity: 0.55 },
   actionReady: { backgroundColor: stitchColors.error },
-  actionLabel: { fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700', color: stitchColors.onSurface },
-  actionDetail: { fontFamily: stitchFontFamily, fontSize: 12, color: stitchColors.onSurfaceVariant },
+  actionLabel: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: flow.ink },
+  actionDetail: { fontFamily: stitchFontFamily, fontSize: 13, color: flow.muted },
   actionReadyLabel: { color: stitchColors.onError },
   actionReadyDetail: { color: stitchColors.errorContainer },
-  lostButton: { borderRadius: 12, backgroundColor: stitchColors.error, paddingVertical: 12, alignItems: 'center' },
+  lostButton: { borderRadius: 14, backgroundColor: stitchColors.error, paddingVertical: 14, alignItems: 'center' },
   lostButtonLabel: { fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700', color: stitchColors.onError },
   lostOverlay: { ...StyleSheet.absoluteFill, backgroundColor: stitchColors.error, padding: 20, justifyContent: 'center' },
   lostCard: { gap: 12 },

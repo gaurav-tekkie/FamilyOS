@@ -1,7 +1,9 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
-import { stitchColors, stitchFontFamily } from '@/constants/stitch';
+import { stitchFontFamily } from '@/constants/stitch';
+
+const TEAL = '#0B4D47';
 
 export type ReadinessFilter = 'all' | 'documented' | 'attention';
 
@@ -9,170 +11,140 @@ type VaultSummaryProps = {
   total: number;
   documented: number;
   attention: number;
+  documents: number;
+  shared: number;
   retrieval: string;
   selected: ReadinessFilter | null;
   onSelect: (filter: ReadinessFilter) => void;
   onRetrieval: () => void;
 };
 
-export function VaultSummary({ total, documented, attention, retrieval, selected, onSelect, onRetrieval }: VaultSummaryProps) {
+export function VaultSummary({
+  total,
+  documented,
+  attention,
+  documents,
+  shared,
+  retrieval,
+  selected,
+  onSelect,
+  onRetrieval,
+}: VaultSummaryProps) {
   return (
-    <View style={styles.card}>
-      <View style={styles.glowWarm} />
-      <View style={styles.glowGreen} />
-      <View style={styles.content}>
-        <View style={styles.top}>
-          <View style={styles.badge}>
-            <MaterialSymbol ios="lock.shield" android="encrypted" size={15} color={stitchColors.tertiaryFixed} />
-            <Text style={styles.badgeLabel}>Family Readiness</Text>
+    <View style={styles.wrap}>
+      <View style={styles.card}>
+        <View style={styles.intro}>
+          <View style={styles.shield}>
+            <MaterialSymbol ios="lock.shield" android="encrypted" size={20} color="#D7F3EC" />
           </View>
-          <Text style={styles.protected}>
-            {total === 0 ? '0% Protected' : `${Math.round((documented / total) * 100)}% Protected`}
-          </Text>
+          <View style={styles.copy}>
+            <Text style={styles.title}>Your Family Vault</Text>
+            <Text style={styles.subtitle}>All important documents, accounts, and records in one secure place.</Text>
+          </View>
         </View>
         <View style={styles.metrics}>
           <Pressable
             accessibilityRole="tab"
-            accessibilityState={{ selected: selected === 'all' }}
+            accessibilityState={{ selected: selected === 'all' || selected == null }}
             onPress={() => onSelect('all')}
-            style={[styles.metric, selected === 'all' && styles.metricAll]}>
+            style={[styles.metric, (selected === 'all' || selected == null) && styles.metricSelected]}>
+            <MaterialSymbol ios="doc.text" android="description" size={16} color="#D7F3EC" />
             <Text style={styles.value}>{total}</Text>
-            <View style={styles.metricLabelRow}>
-              <Text style={styles.metricLabel}>Records</Text>
-              <MaterialSymbol ios="arrow.down" android="arrow_downward" size={13} color="rgba(234, 232, 228, 0.7)" />
-            </View>
+            <Text style={styles.metricLabel}>Records</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: selected === 'documented' }}
-            onPress={() => onSelect('documented')}
-            style={[styles.metric, styles.metricSplit, selected === 'documented' && styles.metricDocumented]}>
-            <View style={styles.valueRow}>
-              <Text style={[styles.value, styles.valueGreen]}>{documented}</Text>
-              <MaterialSymbol
-                ios="checkmark.circle.fill"
-                android="check_circle"
-                size={18}
-                color={stitchColors.tertiaryFixed}
-              />
-            </View>
-            <View style={styles.metricLabelRow}>
-              <Text style={styles.metricLabel}>Fully Documented</Text>
-              <MaterialSymbol ios="arrow.down" android="arrow_downward" size={13} color={stitchColors.tertiaryFixed} />
-            </View>
-          </Pressable>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: selected === 'attention', disabled: attention === 0 }}
-            disabled={attention === 0}
-            onPress={() => onSelect('attention')}
-            style={[styles.metric, styles.metricSplit, selected === 'attention' && styles.metricAttention]}>
-            <View style={styles.valueRow}>
-              <Text style={[styles.value, styles.valueWarm]}>{attention}</Text>
-              <MaterialSymbol
-                ios="exclamationmark.triangle"
-                android="warning"
-                size={18}
-                color={stitchColors.secondaryFixed}
-              />
-            </View>
-            <View style={styles.metricLabelRow}>
-              <Text style={[styles.metricLabel, styles.metricLabelWarm]}>Needs Attention</Text>
-              {attention > 0 ? (
-                <MaterialSymbol ios="arrow.down" android="arrow_downward" size={13} color={stitchColors.secondaryFixed} />
-              ) : null}
-            </View>
-          </Pressable>
-        </View>
-        <Pressable accessibilityRole="button" onPress={onRetrieval} style={({ pressed }) => [styles.handover, pressed && styles.handoverPressed]}>
-          <View style={styles.handoverCopy}>
-            <View style={styles.handoverIcon}>
-              <MaterialSymbol
-                ios="person.crop.circle.badge.checkmark"
-                android="shield_person"
-                size={18}
-                color={stitchColors.secondaryFixed}
-              />
-            </View>
-            <Text style={styles.handoverText} numberOfLines={2}>
-              {retrieval}
-            </Text>
+          <View style={styles.metric}>
+            <MaterialSymbol ios="folder" android="folder" size={16} color="#D7F3EC" />
+            <Text style={styles.value}>{documents}</Text>
+            <Text style={styles.metricLabel}>Documents</Text>
           </View>
-          <MaterialSymbol ios="chevron.right" android="chevron_right" size={18} color={stitchColors.secondaryFixed} />
+          <View style={styles.metric}>
+            <MaterialSymbol ios="person.2.fill" android="group" size={16} color="#D7F3EC" />
+            <Text style={styles.value}>{shared}</Text>
+            <Text style={styles.metricLabel}>Shared with family</Text>
+          </View>
+        </View>
+      </View>
+      <View style={styles.filters}>
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: selected === 'all' || selected == null }}
+          onPress={() => onSelect('all')}
+          style={[styles.filter, (selected === 'all' || selected == null) && styles.filterSelected]}>
+          <Text style={[styles.filterLabel, (selected === 'all' || selected == null) && styles.filterLabelSelected]}>All records</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: selected === 'documented' }}
+          onPress={() => onSelect('documented')}
+          style={[styles.filter, selected === 'documented' && styles.filterSelected]}>
+          <Text style={[styles.filterLabel, selected === 'documented' && styles.filterLabelSelected]}>
+            {documented} Fully documented
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: selected === 'attention', disabled: attention === 0 }}
+          disabled={attention === 0}
+          onPress={() => onSelect('attention')}
+          style={[styles.filter, selected === 'attention' && styles.filterAttention, attention === 0 && styles.filterDisabled]}>
+          <Text style={[styles.filterLabel, selected === 'attention' && styles.filterLabelAttention]}>
+            {attention} Needs attention
+          </Text>
         </Pressable>
       </View>
+      <Pressable accessibilityRole="button" onPress={onRetrieval} style={({ pressed }) => [styles.handover, pressed && styles.pressed]}>
+        <View style={styles.handoverIcon}>
+          <MaterialSymbol ios="person.crop.circle.badge.checkmark" android="shield_person" size={18} color={TEAL} />
+        </View>
+        <Text style={styles.handoverText} numberOfLines={2}>{retrieval}</Text>
+        <MaterialSymbol ios="chevron.right" android="chevron_right" size={18} color={TEAL} />
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrap: {
+    gap: 10,
+  },
   card: {
-    borderRadius: 12,
-    backgroundColor: stitchColors.primary,
-    overflow: 'hidden',
-    padding: 16,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 6,
-  },
-  glowWarm: {
-    position: 'absolute',
-    width: 192,
-    height: 192,
-    borderRadius: 96,
-    backgroundColor: 'rgba(253, 131, 103, 0.25)',
-    top: -48,
-    right: -48,
-  },
-  glowGreen: {
-    position: 'absolute',
-    width: 192,
-    height: 192,
-    borderRadius: 96,
-    backgroundColor: 'rgba(0, 150, 104, 0.2)',
-    bottom: -48,
-    left: -48,
-  },
-  content: {
+    borderRadius: 20,
+    backgroundColor: TEAL,
+    padding: 18,
     gap: 16,
-  },
-  top: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  badgeLabel: {
-    fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.4,
-    fontWeight: '700',
-    color: stitchColors.tertiaryFixed,
-    textTransform: 'uppercase',
-  },
-  protected: {
-    fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '600',
-    color: stitchColors.tertiaryFixed,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
     overflow: 'hidden',
+  },
+  intro: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  shield: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  copy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  title: {
+    fontFamily: stitchFontFamily,
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  subtitle: {
+    fontFamily: stitchFontFamily,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.86)',
   },
   metrics: {
     flexDirection: 'row',
@@ -181,82 +153,79 @@ const styles = StyleSheet.create({
   metric: {
     flex: 1,
     minWidth: 0,
-    padding: 8,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  metricSplit: {
-    borderLeftColor: 'rgba(255, 255, 255, 0.15)',
-    paddingLeft: 10,
-  },
-  metricAll: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderColor: stitchColors.surface,
-  },
-  metricDocumented: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderColor: stitchColors.tertiaryFixed,
-  },
-  metricAttention: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderColor: stitchColors.secondaryFixed,
+  metricSelected: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
   },
   value: {
     fontFamily: stitchFontFamily,
-    fontSize: 28,
-    lineHeight: 32,
+    fontSize: 24,
+    lineHeight: 28,
     fontWeight: '700',
-    color: stitchColors.onPrimary,
-  },
-  valueGreen: {
-    color: stitchColors.tertiaryFixed,
-  },
-  valueWarm: {
-    color: stitchColors.secondaryFixed,
-  },
-  valueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metricLabelRow: {
-    marginTop: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 2,
+    color: '#FFFFFF',
   },
   metricLabel: {
-    flex: 1,
+    fontFamily: stitchFontFamily,
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.86)',
+    textAlign: 'center',
+  },
+  filters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filter: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E7E2D8',
+  },
+  filterSelected: {
+    backgroundColor: TEAL,
+    borderColor: TEAL,
+  },
+  filterAttention: {
+    backgroundColor: '#FDE8DC',
+    borderColor: '#FDE8DC',
+  },
+  filterDisabled: {
+    opacity: 0.55,
+  },
+  filterLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 12,
-    lineHeight: 14,
+    lineHeight: 16,
     fontWeight: '700',
-    color: stitchColors.surfaceContainerHigh,
-    opacity: 0.9,
+    color: '#1B1C1A',
   },
-  metricLabelWarm: {
-    color: stitchColors.secondaryFixed,
+  filterLabelSelected: {
+    color: '#FFFFFF',
   },
-  handoverPressed: {
-    opacity: 0.85,
+  filterLabelAttention: {
+    color: '#C45C26',
   },
   handover: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    padding: 8,
-    borderRadius: 8,
-    backgroundColor: 'rgba(245, 243, 239, 0.1)',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: '#E5F3F0',
   },
-  handoverCopy: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
+  pressed: {
+    opacity: 0.92,
   },
   handoverIcon: {
     width: 32,
@@ -264,13 +233,14 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(253, 131, 103, 0.2)',
+    backgroundColor: '#FFFFFF',
   },
   handoverText: {
     flex: 1,
     fontFamily: stitchFontFamily,
     fontSize: 13,
     lineHeight: 18,
-    color: stitchColors.onPrimary,
+    fontWeight: '600',
+    color: '#1B1C1A',
   },
 });
