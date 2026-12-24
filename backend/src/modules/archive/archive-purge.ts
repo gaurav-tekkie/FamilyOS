@@ -1,13 +1,12 @@
 import { unlink } from 'node:fs/promises';
-import path from 'node:path';
 
 import { prisma } from '../../config/prisma.js';
 import { assetRepository } from '../assets/assets.repository.js';
 import { documentRepository } from '../documents/documents.repository.js';
+import { trustedDocumentFilePath, type StoredDocumentRef } from '../documents/trusted-storage.js';
 import { memberRepository } from '../family-members/member.repository.js';
 
 const ARCHIVE_DAYS = 15;
-const uploadRoot = path.resolve(process.cwd(), 'data', 'uploads');
 
 export function archiveCutoff(now = new Date()): Date {
   return new Date(now.getTime() - ARCHIVE_DAYS * 24 * 60 * 60 * 1000);
@@ -22,7 +21,7 @@ export async function purgeExpiredArchives(now = new Date()): Promise<void> {
     select: { id: true },
   });
   for (const asset of assets) {
-    const storedFiles = await documentRepository.storageUrlsForAsset(asset.id);
+    const storedFiles = await documentRepository.listByAsset(asset.id);
     try {
       await assetRepository.destroy(asset.id);
       await removeStoredFiles(storedFiles);
@@ -33,11 +32,11 @@ export async function purgeExpiredArchives(now = new Date()): Promise<void> {
 
   const documents = await prisma.document.findMany({
     where: expired,
-    select: { id: true, storageUrl: true, assetId: true },
+    select: { id: true, familyId: true, originFamilyId: true, storageUrl: true, assetId: true },
   });
   for (const document of documents) {
     try {
-      await removeStoredFiles([document.storageUrl]);
+      await removeStoredFiles([document]);
       await documentRepository.destroy(document.id);
     } catch (error) {
       console.error(`Archive purge skipped a document: ${error instanceof Error ? error.message : 'unknown error'}`);
@@ -73,12 +72,10 @@ export async function purgeExpiredArchives(now = new Date()): Promise<void> {
   }
 }
 
-async function removeStoredFiles(storageUrls: string[]): Promise<void> {
-  await Promise.all(storageUrls.map(async (storageUrl) => {
-    if (!storageUrl.startsWith('local:')) return;
-    const full = path.resolve(uploadRoot, storageUrl.slice('local:'.length));
-    const fromRoot = path.relative(uploadRoot, full);
-    if (fromRoot.startsWith('..') || path.isAbsolute(fromRoot)) return;
+async function removeStoredFiles(documents: StoredDocumentRef[]): Promise<void> {
+  await Promise.all(documents.map(async (document) => {
+    const full = trustedDocumentFilePath(document);
+    if (!full) return;
     await unlink(full).catch(() => undefined);
   }));
 }

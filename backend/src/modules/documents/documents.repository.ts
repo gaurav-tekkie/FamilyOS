@@ -80,10 +80,10 @@ export class DocumentRepository {
     return this.db.document.delete({ where: { id } });
   }
 
-  listByAsset(assetId: string): Promise<Pick<Document, 'id' | 'isDeleted' | 'storageUrl'>[]> {
+  listByAsset(assetId: string): Promise<Pick<Document, 'id' | 'familyId' | 'originFamilyId' | 'isDeleted' | 'storageUrl'>[]> {
     return this.db.document.findMany({
       where: { assetId },
-      select: { id: true, isDeleted: true, storageUrl: true },
+      select: { id: true, familyId: true, originFamilyId: true, isDeleted: true, storageUrl: true },
     });
   }
 

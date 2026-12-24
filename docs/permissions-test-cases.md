@@ -113,11 +113,11 @@ Parul owns Medical Report. It is private. Rohan is also in the household.
 
 **User action**
 
-Parul shares the report with Gaurav only. Gaurav updates the title and uploads a corrected PDF. Gaurav tries to make the report private, remove Parul, and delete it. Parul then makes the report private again.
+Parul shares the report with Gaurav only. Because no editor list is sent, Gaurav is a named editor. Gaurav updates the title and uploads a corrected PDF. Gaurav tries to make the report private, remove Parul, and delete it. Parul then makes the report private again. In a separate share, Parul names Rohan as a viewer only.
 
 **Expected result**
 
-Gaurav can see the report, update the title, and upload the PDF. Rohan cannot see it. The owner remains Parul. Gaurav cannot make it private, remove Parul, or delete it. After Parul makes it private, Gaurav no longer sees it. Parul still does.
+Gaurav can see the report, update the title, and upload the PDF. Rohan cannot see it. The owner remains Parul. Gaurav cannot make it private, remove Parul, or delete it. After Parul makes it private, Gaurav no longer sees it. Parul still does. A named viewer can open the report and cannot update it or replace the file.
 
 ## 7. Household document
 
@@ -131,11 +131,11 @@ Gaurav creates Term Insurance and marks it visible to the whole household. Parul
 
 **User action**
 
-Parul opens the policy, updates a renewal date, and uploads the policy PDF. She tries to make it private, remove Gaurav, and delete it. Rohan opens the Vault. Gaurav adds a family instruction titled "Where the policies are kept."
+Parul opens the policy, updates a renewal date, and uploads the policy PDF. She tries to make it private, remove Gaurav, and delete it. Rohan opens the Vault and tries to replace the policy PDF. Gaurav adds a family instruction titled "Where the policies are kept."
 
 **Expected result**
 
-Parul and Rohan can both see the policy. Parul's upload and renewal update succeed. The owner remains Gaurav. Parul cannot make the policy private, remove Gaurav, or delete it. The family instruction is visible to Gaurav, Parul, and Rohan. Gaurav and Parul can edit or delete it. Rohan cannot.
+Parul and Rohan can both see the policy. Parul's upload and renewal update succeed because she has Full Access. Rohan can open the policy and cannot replace the file. The owner remains Gaurav. Parul cannot make the policy private, remove Gaurav, or delete it. The family instruction is visible to Gaurav, Parul, and Rohan. Gaurav and Parul can edit or delete it. Rohan cannot.
 
 ## 8. Legacy document
 

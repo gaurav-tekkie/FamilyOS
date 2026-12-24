@@ -295,8 +295,15 @@ describe('co-admin vault access', () => {
       body: JSON.stringify({ assetType: 'INSURANCE', assetName: 'Home Insurance', visibility: 'HOUSEHOLD' }),
     });
     assert.equal(home.visibility, 'HOUSEHOLD');
+    const parulProfile = (await ok<Member[]>(owner, '/api/v1/families/members')).find((person) => person.userId === parul.user.id);
+    assert.ok(parulProfile);
+    await ok(owner, `/api/v1/families/members/${parulProfile.id}`, { method: 'PATCH', body: JSON.stringify({ accessLevel: 4 }) });
     assert.equal((await ok<{ id: string }[]>(parul, '/api/v1/financial-assets')).some((asset) => asset.id === home.id), true);
     assert.equal((await ok<{ id: string }[]>(sibling, '/api/v1/financial-assets')).some((asset) => asset.id === home.id), true);
+    assert.equal((await call(sibling, `/api/v1/financial-assets/${home.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ assetName: 'Sibling rename' }),
+    })).status, 403);
     const maintained = await ok<{ id: string; assetName: string; createdByUserId: string | null }>(parul, `/api/v1/financial-assets/${home.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ assetName: 'Home Insurance Policy' }),

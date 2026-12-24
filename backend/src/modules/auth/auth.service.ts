@@ -3,7 +3,7 @@ import type { User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { AppError } from '../../utils/app-error.js';
 import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
-import { assertPhoto, readPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
+import { assertPhoto, readUserPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
 import type {
   AuthResponse,
   AuthUser,
@@ -240,7 +240,7 @@ export class AuthService {
     if (!existing) {
       throw new AppError(401, 'Unauthorized', 'Invalid token');
     }
-    const photo = existing.photoUrl ? await readPhoto(existing.photoUrl) : null;
+    const photo = await readUserPhoto(userId, existing.photoUrl);
     if (!photo) {
       throw new AppError(404, 'Not Found', 'Profile photo not found');
     }

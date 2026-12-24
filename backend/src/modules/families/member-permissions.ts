@@ -7,9 +7,23 @@ export type MembershipActor = {
   accessLevel: number;
 };
 
-/** Full Access is access level 4. An ADMIN membership is Full Access as well. */
+/** Full Access is access level 4. An ADMIN membership is Full Access as well. VIEWER stays read-only. */
 export function isFullAccess(actor: MembershipActor): boolean {
-  return actor.role !== 'OWNER' && (actor.accessLevel === FULL_ACCESS || actor.role === 'ADMIN');
+  if (actor.role === 'OWNER' || actor.role === 'VIEWER') return false;
+  return actor.accessLevel === FULL_ACCESS || actor.role === 'ADMIN';
+}
+
+export function isViewer(actor: { role: FamilyRole }): boolean {
+  return actor.role === 'VIEWER';
+}
+
+export function canWriteVaultRecords(actor: { role: FamilyRole }): boolean {
+  return actor.role !== 'VIEWER';
+}
+
+export function canGrantMembershipRole(actorRole: FamilyRole, role: FamilyRole): boolean {
+  if (role === 'OWNER' || role === 'ADMIN') return actorRole === 'OWNER';
+  return true;
 }
 
 export function isStandardMember(actor: MembershipActor): boolean {

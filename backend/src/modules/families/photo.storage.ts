@@ -65,6 +65,40 @@ export async function readPhoto(storageUrl: string): Promise<StoredPhoto | null>
   return { path: filePath, mimeType: mimeByExtension[extension] ?? 'application/octet-stream' };
 }
 
+export async function readMemberPhoto(memberId: string, storageUrl: string | null | undefined): Promise<StoredPhoto | null> {
+  if (!storageUrl || !isTrustedMemberPhoto(memberId, storageUrl)) return null;
+  return readPhoto(storageUrl);
+}
+
+export async function readUserPhoto(userId: string, storageUrl: string | null | undefined): Promise<StoredPhoto | null> {
+  if (!storageUrl || !isTrustedUserPhoto(userId, storageUrl)) return null;
+  return readPhoto(storageUrl);
+}
+
+export function isTrustedMemberPhoto(memberId: string, storageUrl: string): boolean {
+  const relative = localRelative(storageUrl);
+  if (!relative) return false;
+  const match = /^members\/[0-9a-f-]{36}\/([0-9a-f-]{36})\/photo\.(jpg|jpeg|png|webp)$/i.exec(relative);
+  return Boolean(match && match[1]?.toLowerCase() === memberId.toLowerCase());
+}
+
+export function isTrustedUserPhoto(userId: string, storageUrl: string): boolean {
+  const relative = localRelative(storageUrl);
+  if (!relative) return false;
+  const match = /^users\/([0-9a-f-]{36})\/photo\.(jpg|jpeg|png|webp)$/i.exec(relative);
+  return Boolean(match && match[1]?.toLowerCase() === userId.toLowerCase());
+}
+
+export function assertClientPhotoUrl(photoUrl: string | null | undefined): void {
+  if (photoUrl === undefined || photoUrl === null || photoUrl.trim() === '') return;
+  throw new AppError(400, 'Bad Request', 'Upload a photo instead of supplying a storage path');
+}
+
+function localRelative(storageUrl: string): string | null {
+  if (!storageUrl.startsWith('local:')) return null;
+  return storageUrl.slice('local:'.length).replace(/\\/g, '/');
+}
+
 export async function readFolderPhoto(folder: string): Promise<StoredPhoto | null> {
   const destinationFolder = resolveInside(folder);
   const names = await readdir(destinationFolder).catch(() => []);

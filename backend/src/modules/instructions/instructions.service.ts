@@ -126,6 +126,9 @@ export class InstructionService {
 
   async createConfidential(familyId: string, actorId: string, input: ConfidentialWrite): Promise<ConfidentialResponse> {
     const membership = await this.families.authorizeMember(familyId, actorId);
+    if (membership.role === 'VIEWER') {
+      throw new AppError(403, 'Forbidden', 'Viewers can read household records and cannot change them');
+    }
     if (!canCreateOwnDocument(Boolean(membership))) {
       throw new AppError(403, 'Forbidden', 'Join the household before adding a record');
     }
@@ -274,7 +277,8 @@ export class InstructionService {
 
   async audit(familyId: string, instructionId: string, actorId: string): Promise<AuditResponse[]> {
     await this.families.authorizeMember(familyId, actorId);
-    await this.requireConfidential(familyId, instructionId, actorId);
+    const instruction = await this.requireConfidential(familyId, instructionId, actorId);
+    if (!await canReadNote(instruction, actorId)) throw new AppError(404, 'Not Found', 'Instruction not found');
     return (await this.instructions.listAudit(instructionId)).map(toAudit);
   }
 
@@ -297,7 +301,10 @@ export class InstructionService {
   }
 
   private async assertInstructionEdit(familyId: string, actorId: string, createdBy: string): Promise<void> {
-    await this.families.authorizeMember(familyId, actorId);
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    if (membership.role === 'VIEWER') {
+      throw new AppError(403, 'Forbidden', 'Viewers can read household records and cannot change them');
+    }
     if (canEditDocument({
       actorId,
       createdByUserId: createdBy,
@@ -310,7 +317,10 @@ export class InstructionService {
   }
 
   private async assertInstructionDelete(familyId: string, actorId: string, createdBy: string): Promise<void> {
-    await this.families.authorizeMember(familyId, actorId);
+    const membership = await this.families.authorizeMember(familyId, actorId);
+    if (membership.role === 'VIEWER') {
+      throw new AppError(403, 'Forbidden', 'Viewers can read household records and cannot change them');
+    }
     if (canDeleteDocument(actorId, createdBy)) return;
     throw new AppError(403, 'Forbidden', 'Only the person who created this record can delete it');
   }

@@ -8,6 +8,10 @@ export type VaultRecordAccess = {
   createdByUserId: string | null | undefined;
   visibility: RecordVisibility;
   sharedWithActor: boolean;
+  /** Named share with write permission. Viewing a named share is not enough. */
+  sharedEditor?: boolean;
+  /** Household Full Access or household Owner/Admin. HOUSEHOLD visibility is not enough. */
+  householdEditor?: boolean;
   legacyReleased: boolean;
   actorIsExecutor: boolean;
   legacyGrant?: boolean;
@@ -20,6 +24,7 @@ export function canCreateOwnDocument(isActiveHouseholdMember: boolean): boolean 
 
 /** Household-wide vault organization. This does not grant visibility or personal creation. */
 export function canManageHouseholdVault(actor: { role: FamilyRole; accessLevel: number }): boolean {
+  if (actor.role === 'VIEWER') return false;
   return actor.accessLevel === FULL_ACCESS || actor.role === 'OWNER' || actor.role === 'ADMIN';
 }
 
@@ -48,7 +53,10 @@ export function canViewDocument(input: VaultRecordAccess): boolean {
 
 /** Upload, replace a file, and update details. Does not include visibility or deletion. */
 export function canEditDocument(input: VaultRecordAccess): boolean {
-  return isOwner(input.actorId, input.createdByUserId) || sharedWithActor(input);
+  if (isOwner(input.actorId, input.createdByUserId)) return true;
+  if (input.visibility === 'SHARED' && input.sharedWithActor && input.sharedEditor === true) return true;
+  if (input.visibility === 'HOUSEHOLD' && input.householdEditor === true) return true;
+  return false;
 }
 
 /** Share, unshare, and every other visibility change. */

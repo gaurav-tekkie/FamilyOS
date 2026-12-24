@@ -9,10 +9,11 @@ Only the following fields may be used directly in permission helpers:
 - visibility
 - role
 - access_level
+- can_edit
 
 All other fields are metadata, compatibility fields, or future-design fields.
 
-A permission helper must not evaluate `can_edit`, `access_scope`, `confidentiality_level`, `is_shared_with_family`, or `family_accessible` unless the corresponding blueprint is updated first.
+A permission helper must not evaluate `access_scope`, `confidentiality_level`, `is_shared_with_family`, or `family_accessible` unless the corresponding blueprint is updated first.
 
 ## Source of Truth
 
@@ -22,7 +23,7 @@ These fields are the permission decision.
 
 On `documents` and `financial_assets`. Values are `PRIVATE`, `SHARED`, `HOUSEHOLD`, and `LEGACY`.
 
-`canViewDocument()` and `canEditDocument()` read this column. `PRIVATE` is the owner only. `SHARED` is the owner and the people named on a share row. `HOUSEHOLD` is every active member, for both viewing and updating. `LEGACY` is the owner until a verified release grant exists for a named recipient, and that recipient can view only. See `docs/legacy-release-blueprint.md`.
+`canViewDocument()` and `canEditDocument()` read this column. `PRIVATE` is the owner only. `SHARED` is visible to the owner and the people named on a share row. `HOUSEHOLD` is visible to every active member. Updating a `HOUSEHOLD` record also requires household Full Access. `LEGACY` is the owner until a verified release grant exists for a named recipient, and that recipient can view only. See `docs/legacy-release-blueprint.md`.
 
 **access_level**
 
@@ -36,10 +37,10 @@ On `family_memberships`. `OWNER` is the household Owner. `ADMIN` is also Full Ac
 
 `OWNER` can transfer ownership and delete the household. A membership role does not decide which documents a person can see.
 
-The helpers also identify who the record belongs to and who was named on a share. Those facts are not extra permission columns, and they do not override visibility, role, or access_level:
+The helpers also identify who the record belongs to and who was named on a share. Those facts are not extra permission columns, and they do not override visibility, role, access_level, or can_edit:
 
 - `created_by_user_id` is the document owner. It does not change when someone else uploads a file or edits details. Older rows with no creator fall back to `uploaded_by`.
-- A row in `document_shares` or `asset_shares` means that person was explicitly shared the record. The row is the share. The `can_edit` column on that row is not.
+- A row in `document_shares` or `asset_shares` means that person was explicitly shared the record. The row grants viewing. `can_edit` on that row decides whether the named person may also maintain the record.
 - A Legacy document is visible to a named recipient only after a verified release grant. `family_members.is_executor` selects trusted helpers. It does not grant viewing. See `docs/legacy-release-blueprint.md`.
 - `family_members.is_guardian` and `date_of_birth` decide whether the only guardian of a dependent may leave.
 - `family_instructions.created_by` records who wrote a household instruction. `canManageHouseholdProfile()` does not read it.
@@ -58,17 +59,21 @@ On `financial_assets`. Same switch, same mapping, for an account or policy.
 
 When both a boolean and `visibility` are present, `visibility` wins. Do not add a check that allows access because one of these booleans is true while `visibility` says something else. Write the boolean from `visibility` so they do not drift.
 
-## Future Permission Fields
-
-These columns are saved and returned. The permission helpers do not read them. Do not wire them into `canViewDocument()`, `canEditDocument()`, or the membership helpers unless the blueprints are changed first.
+## Permission Fields Added After the First Blueprint
 
 **can_edit**
 
 On `document_shares` and `asset_shares`.
 
-It is left from a design where a named share could be view-only. Today, being named on the share is enough to view and update the record. The flag is stored, sent back on the share list, and copied into an editor set that no permission check uses.
+`canViewDocument()` ignores this flag. A named person can see the record because the share row exists. `canEditDocument()` reads `can_edit`. True means that named person is an editor and may update the record and replace its file. False means that named person is a viewer.
 
-Do not make `can_edit = false` hide a record or block an upload. That would split the blueprint in two and block a spouse from filing a shared policy.
+If a share is saved without `sharedEditorIds`, every named person is stored with `can_edit = true`. That keeps the current share screen working. An explicit empty editor list stores `can_edit = false`.
+
+`can_edit = false` must not hide a record. It only blocks editing and file replacement.
+
+## Future Permission Fields
+
+These columns are saved and returned. The permission helpers do not read them. Do not wire them into `canViewDocument()`, `canEditDocument()`, or the membership helpers unless the blueprints are changed first.
 
 **access_scope**
 

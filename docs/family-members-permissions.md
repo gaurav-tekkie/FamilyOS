@@ -15,6 +15,7 @@ Exactly one Owner exists at a time.
 | Owner | The household creator, or the person who later received ownership | `FamilyMembership.role` is `OWNER` |
 | Full Access | A trusted manager, such as a spouse, adult child, or caregiver | Member `accessLevel` is `4`. An existing `ADMIN` membership is also Full Access |
 | Standard Member | A regular participant | Any other active member |
+| Viewer | A read-only participant | `FamilyMembership.role` is `VIEWER` |
 
 ### Owner
 
@@ -28,9 +29,17 @@ Cannot delete the household, transfer ownership, or remove the Owner.
 
 ### Standard Member
 
-Can maintain their own profile, upload documents they own, share those documents, and use household features.
+Can maintain their own profile, upload documents they own, share those documents, view household documents, and use household features. Seeing a household document does not let them edit it or replace its file.
 
 Cannot manage the household, edit emergency contacts, remove members, or transfer ownership.
+
+### Viewer
+
+Can read household records that visibility already allows, including household documents and the family tree.
+
+Cannot create, edit, upload, replace, share, archive, or delete Vault records. A Viewer is not Full Access, even if `accessLevel` is 4.
+
+Only the Owner can invite someone as `ADMIN` or change a membership to `ADMIN`. Full Access can still invite a Standard Member or a Viewer.
 
 `canManageVault()` remains the check for organizing the household Vault. It does not decide document visibility. Document visibility stays in `docs/vault-permissions.md`.
 

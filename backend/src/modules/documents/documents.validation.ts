@@ -14,7 +14,7 @@ export const documentParamsSchema = familyDocumentParamsSchema.extend({ document
 export const createDocumentSchema = z.object({
   fileName: z.string().trim().min(1).max(500),
   originalFileName: z.string().trim().min(1).max(500).optional(),
-  storageUrl: z.string().trim().min(1),
+  storageUrl: z.string().trim().min(1).optional(),
   mimeType: z.string().trim().max(100).nullable().optional(),
   fileSizeBytes: z.number().int().min(0).nullable().optional(),
   assetId: uuid.nullable().optional(),

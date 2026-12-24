@@ -14,11 +14,12 @@ import { activeLegacyGrants } from '../legacy/legacy-access.js';
 import { recordOwnerCheckIn } from '../legacy/legacy-release.service.js';
 import { recordActivity } from '../notifications/activity.js';
 import { canManageVault } from '../vault/permissions.js';
-import { canInviteMembers, canManageHouseholdProfile, canReceiveOwnership, canRemoveMembers, type MembershipActor } from './member-permissions.js';
+import { canGrantMembershipRole, canInviteMembers, canManageHouseholdProfile, canReceiveOwnership, canRemoveMembers, canWriteVaultRecords, type MembershipActor } from './member-permissions.js';
 import type { FamilyRepository } from './family.repository.js';
 
 export type VaultScope = {
   canManageVault: boolean;
+  canWriteRecords: boolean;
   householdOwner: boolean;
   memberIds: Set<string>;
   legacyReleased: boolean;
@@ -81,6 +82,7 @@ export class FamilyService {
     const accessLevel = mine.reduce((highest, member) => Math.max(highest, member.accessLevel), 0);
     return {
       canManageVault: canManageVault({ role: row.role, accessLevel }),
+      canWriteRecords: canWriteVaultRecords(row),
       householdOwner: row.role === 'OWNER',
       memberIds: new Set(mine.map((member) => member.id)),
       legacyReleased,
@@ -327,9 +329,9 @@ export class FamilyService {
   }
 
   private assertCanGrant(actorRole: FamilyRole, role: FamilyRole): void {
-    if (role === 'OWNER' && actorRole !== 'OWNER') {
-      throw new AppError(403, 'Forbidden', 'Only an owner can assign the owner role');
-    }
+    if (canGrantMembershipRole(actorRole, role)) return;
+    if (role === 'OWNER') throw new AppError(403, 'Forbidden', 'Only an owner can assign the owner role');
+    throw new AppError(403, 'Forbidden', 'Only the family owner can assign the admin role');
   }
 
   private assertCanChange(actorRole: FamilyRole, targetRole: FamilyRole): void {

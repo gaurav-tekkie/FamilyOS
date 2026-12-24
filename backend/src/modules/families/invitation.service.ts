@@ -47,6 +47,9 @@ export class InvitationService {
     if (role === 'OWNER' && membership.role !== 'OWNER') {
       throw new AppError(403, 'Forbidden', 'Only the family owner can invite another owner');
     }
+    if (role === 'ADMIN' && membership.role !== 'OWNER') {
+      throw new AppError(403, 'Forbidden', 'Only the family owner can invite an admin');
+    }
     const row = await this.invitations.create(familyId, actorId, role);
     return toInvitation(row);
   }

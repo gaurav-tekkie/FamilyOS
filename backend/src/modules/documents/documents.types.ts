@@ -27,7 +27,7 @@ export type DocumentResponse = {
 export type DocumentCreate = {
   fileName: string;
   originalFileName?: string;
-  storageUrl: string;
+  storageUrl?: string;
   mimeType?: string | null;
   fileSizeBytes?: number | null;
   assetId?: string | null;

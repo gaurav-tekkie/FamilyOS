@@ -2,7 +2,7 @@ import type { FamilyMember, FamilyRole } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
 import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
-import { assertPhoto, readPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
+import { assertClientPhotoUrl, assertPhoto, readMemberPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
 import type { UserRepository } from '../auth/user.repository.js';
 import type { FamilyRepository } from '../families/family.repository.js';
 import type { FamilyService } from '../families/family.service.js';
@@ -29,6 +29,7 @@ export class MemberService {
 
   async create(familyId: string, actorId: string, input: CreateMemberInput): Promise<FamilyMemberResponse> {
     await this.families.authorizeManager(familyId, actorId);
+    assertClientPhotoUrl(input.photoUrl);
     await this.assertLinkedUser(familyId, input.userId);
     await this.assertOwnerIsNotHelper(familyId, input.userId ?? null, input.relationship, input.isExecutor === true || input.accessLevel === 2);
     const mobile = mobileValue(input.mobile);
@@ -52,7 +53,7 @@ export class MemberService {
       email: normalizeEmail(input.email),
       relationship: input.relationship,
       dateOfBirth: parseDate(input.dateOfBirth),
-      photoUrl: clean(input.photoUrl),
+      photoUrl: null,
       isPrimaryFinancialManager: input.isPrimaryFinancialManager ?? false,
       isExecutor: input.isExecutor ?? false,
       isGuardian: input.isGuardian ?? false,
@@ -104,7 +105,10 @@ export class MemberService {
     if (input.relationship !== undefined && member.relationship === 'SELF') data.relationship = 'SELF';
     else if (input.relationship !== undefined) data.relationship = input.relationship;
     if (input.dateOfBirth !== undefined) data.dateOfBirth = parseDate(input.dateOfBirth);
-    if (input.photoUrl !== undefined) data.photoUrl = clean(input.photoUrl);
+    if (input.photoUrl !== undefined) {
+      assertClientPhotoUrl(input.photoUrl);
+      data.photoUrl = null;
+    }
     if (input.isPrimaryFinancialManager !== undefined) data.isPrimaryFinancialManager = input.isPrimaryFinancialManager;
     if (input.isExecutor !== undefined) data.isExecutor = input.isExecutor;
     if (input.accessLevel !== undefined && input.accessLevel >= 4) data.isExecutor = false;
@@ -162,7 +166,7 @@ export class MemberService {
   async openPhoto(familyId: string, memberId: string, actorId: string): Promise<StoredPhoto> {
     await this.families.authorizeMember(familyId, actorId);
     const member = await this.members.findById(familyId, memberId);
-    const photo = member?.photoUrl ? await readPhoto(member.photoUrl) : null;
+    const photo = member ? await readMemberPhoto(member.id, member.photoUrl) : null;
     if (!photo) throw new AppError(404, 'Not Found', 'Member photo not found');
     return photo;
   }

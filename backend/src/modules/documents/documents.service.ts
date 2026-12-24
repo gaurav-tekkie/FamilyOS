@@ -14,8 +14,8 @@ import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import type { DocumentCreate, DocumentResponse, DocumentUpdate } from './documents.types.js';
 import type { DocumentRepository } from './documents.repository.js';
+import { documentUploadRelativePath, resolveInsideUploadRoot, trustedDocumentFilePath, writableCreateStorageUrl } from './trusted-storage.js';
 
-const uploadRoot = path.resolve(process.cwd(), 'data', 'uploads');
 const PENDING_STORAGE = 'pending';
 
 export class DocumentService {
@@ -42,12 +42,13 @@ export class DocumentService {
 
   async create(familyId: string, actorId: string, input: DocumentCreate): Promise<DocumentResponse> {
     const scope = await this.scope(familyId, actorId);
+    this.assertCanWriteRecords(scope);
     if (!canCreateOwnDocument(true)) {
       throw new AppError(403, 'Forbidden', 'Join the household before adding a record');
     }
     await this.assertAsset(familyId, input.assetId);
     const parent = input.assetId ? await assetRepository.findInFamily(familyId, input.assetId) : null;
-    if (parent && !canEditDocument(recordAccess(scope, actorId, parent, scope.assetShares))) {
+    if (parent && !canEditDocument(recordAccess(scope, actorId, parent, scope.assetShares, scope.legacyAssetIds, scope.assetEditors))) {
       throw new AppError(403, 'Forbidden', 'You can update records you created or that were shared with you');
     }
     const ownerMemberId = input.ownerMemberId ?? (parent ? null : [...scope.memberIds][0] ?? null);
@@ -64,7 +65,7 @@ export class DocumentService {
       documentType: input.documentType ?? null,
       fileName: input.fileName.trim(),
       originalFileName: (input.originalFileName ?? input.fileName).trim(),
-      storageUrl: input.storageUrl.trim(),
+      storageUrl: writableCreateStorageUrl(input.storageUrl),
       mimeType: input.mimeType ?? null,
       fileSizeBytes: input.fileSizeBytes ?? null,
       expiryDate: parseDate(input.expiryDate),
@@ -73,7 +74,7 @@ export class DocumentService {
       isDeleted: false,
     });
     await familyRepository.stampOrigin('documents', created.id);
-    if (visibility === 'SHARED') await this.applyShares(familyId, created.id, input.sharedWithUserIds ?? [], input.sharedEditorIds ?? []);
+    if (visibility === 'SHARED') await this.applyShares(familyId, created.id, input.sharedWithUserIds ?? [], input.sharedEditorIds);
     await notifyDocumentAdded(familyId, actorId, created.fileName, created.id, Boolean(created.isSharedWithFamily));
     const [presented] = await this.present([created]);
     return presented;
@@ -94,19 +95,20 @@ export class DocumentService {
     file: { buffer: Buffer; originalname: string; mimetype: string; size: number },
   ): Promise<DocumentResponse> {
     const scope = await this.scope(familyId, actorId);
+    this.assertCanWriteRecords(scope);
     const current = await this.requireDocument(familyId, documentId, actorId);
     if (!canReadDocument(scope, actorId, current, await this.parentOf(current))) {
       throw new AppError(404, 'Not Found', 'Document not found');
     }
     if (!canMaintainDocument(scope, actorId, current) && !(await this.canAttachFile(scope, actorId, current))) {
-      throw new AppError(403, 'Forbidden', 'You can update records you created or that were shared with you');
+      throw new AppError(403, 'Forbidden', 'You can update records you created or that you can edit');
     }
     const safeName = sanitizeFileName(file.originalname || current.fileName);
-    const relative = path.posix.join(familyId, documentId, safeName);
-    const destination = resolveInsideRoot(relative);
+    const relative = documentUploadRelativePath(current.familyId, current.id, safeName);
+    const destination = resolveInsideUploadRoot(relative);
     await mkdir(path.dirname(destination), { recursive: true });
     await writeFile(destination, file.buffer);
-    await removeStoredFile(current.storageUrl, destination);
+    await removeStoredFile(current, destination);
     const uploaded = await this.documents.update(current.id, {
       storageUrl: `local:${relative}`,
       originalFileName: safeName,
@@ -126,7 +128,7 @@ export class DocumentService {
     if (/^https?:\/\//i.test(document.storageUrl)) {
       return { kind: 'redirect', url: document.storageUrl };
     }
-    const filePath = storedFilePath(document.storageUrl);
+    const filePath = trustedDocumentFilePath(document);
     if (!filePath || !(await fileExists(filePath))) {
       throw new AppError(404, 'Not Found', 'Document file has not been uploaded');
     }
@@ -150,6 +152,7 @@ export class DocumentService {
 
   async update(familyId: string, documentId: string, actorId: string, input: DocumentUpdate): Promise<DocumentResponse> {
     const scope = await this.scope(familyId, actorId);
+    this.assertCanWriteRecords(scope);
     const current = await this.requireDocument(familyId, documentId, actorId);
     await this.assertCanEdit(scope, actorId, current);
     const nextVisibility = input.visibility !== undefined || input.isSharedWithFamily !== undefined
@@ -188,7 +191,7 @@ export class DocumentService {
     });
     if (nextVisibility && nextVisibility !== 'SHARED') await this.documents.replaceShares(updated.id, []);
     if (nextVisibility === 'SHARED' || (current.visibility === 'SHARED' && sharesChanged && !sharingChanged)) {
-      await this.applyShares(familyId, updated.id, input.sharedWithUserIds ?? [], input.sharedEditorIds ?? []);
+      await this.applyShares(familyId, updated.id, input.sharedWithUserIds ?? [], input.sharedEditorIds);
     }
     if (sharingChanged) {
       await notifyShareChange(familyId, actorId, updated.fileName, updated.id, updated.visibility, current.visibility, input.sharedWithUserIds ?? []);
@@ -210,6 +213,7 @@ export class DocumentService {
 
   async remove(familyId: string, documentId: string, actorId: string): Promise<void> {
     const scope = await this.scope(familyId, actorId);
+    this.assertCanWriteRecords(scope);
     const document = await this.requireDocument(familyId, documentId, actorId);
     await this.assertReadable(scope, actorId, document);
     this.assertCanDelete(actorId, document);
@@ -229,6 +233,7 @@ export class DocumentService {
 
   async restore(familyId: string, documentId: string, actorId: string): Promise<DocumentResponse> {
     const scope = await this.scope(familyId, actorId);
+    this.assertCanWriteRecords(scope);
     const document = await this.documents.findAny(familyId, documentId) ?? await this.documents.findOwned(documentId, actorId);
     if (!document?.isDeleted) throw new AppError(404, 'Not Found', 'Archived document not found');
     this.assertCanDelete(actorId, document);
@@ -254,11 +259,12 @@ export class DocumentService {
 
   async purge(familyId: string, documentId: string, actorId: string): Promise<void> {
     const scope = await this.scope(familyId, actorId);
+    this.assertCanWriteRecords(scope);
     const document = await this.documents.findAny(familyId, documentId) ?? await this.documents.findOwned(documentId, actorId);
     if (!document) throw new AppError(404, 'Not Found', 'Document not found');
     if (!document.isDeleted) throw new AppError(400, 'Bad Request', 'Archive the document before deleting it');
     this.assertCanDelete(actorId, document);
-    const stored = storedFilePath(document.storageUrl);
+    const stored = trustedDocumentFilePath(document);
     if (stored) await unlink(stored).catch(() => undefined);
     try {
       await this.documents.destroy(document.id);
@@ -318,13 +324,13 @@ export class DocumentService {
     ));
   }
 
-  private async applyShares(familyId: string, documentId: string, userIds: string[], editorIds: string[]): Promise<void> {
+  private async applyShares(familyId: string, documentId: string, userIds: string[], editorIds: string[] | undefined): Promise<void> {
     const members = await familyRepository.listMemberships(familyId);
     const allowed = new Set(members.map((member) => member.userId));
     const unique = [...new Set(userIds)];
     if (unique.length === 0) throw new AppError(400, 'Bad Request', 'Choose who can see this document');
     if (unique.some((userId) => !allowed.has(userId))) throw new AppError(400, 'Bad Request', 'Share only with people in this household');
-    const editors = new Set(editorIds);
+    const editors = new Set(editorIds ?? unique);
     await this.documents.replaceShares(documentId, unique.map((userId) => ({ userId, canEdit: editors.has(userId) })));
   }
 
@@ -336,13 +342,13 @@ export class DocumentService {
   private async canAttachFile(scope: VaultScope, actorId: string, document: Document): Promise<boolean> {
     if (!document.assetId) return false;
     const asset = await assetRepository.findInFamily(document.familyId, document.assetId);
-    return Boolean(asset && canEditDocument(recordAccess(scope, actorId, asset, scope.assetShares)));
+    return Boolean(asset && canEditDocument(recordAccess(scope, actorId, asset, scope.assetShares, scope.legacyAssetIds, scope.assetEditors)));
   }
 
   private async assertCanEdit(scope: VaultScope, actorId: string, document: Document): Promise<void> {
     await this.assertReadable(scope, actorId, document);
     if (canMaintainDocument(scope, actorId, document)) return;
-    throw new AppError(403, 'Forbidden', 'You can update records you created or that were shared with you');
+    throw new AppError(403, 'Forbidden', 'You can update records you created or that you can edit');
   }
 
   private assertCanManageAccess(actorId: string, document: Pick<Document, 'createdByUserId' | 'uploadedById'>): void {
@@ -353,6 +359,11 @@ export class DocumentService {
   private assertCanDelete(actorId: string, document: Pick<Document, 'createdByUserId' | 'uploadedById'>): void {
     if (canDeleteDocument(actorId, creatorId(document))) return;
     throw new AppError(403, 'Forbidden', 'Only the person who created this record can delete it');
+  }
+
+  private assertCanWriteRecords(scope: VaultScope): void {
+    if (scope.canWriteRecords) return;
+    throw new AppError(403, 'Forbidden', 'Viewers can read household records and cannot change them');
   }
 
   private async assertReadable(scope: VaultScope, actorId: string, document: Document): Promise<void> {
@@ -380,7 +391,7 @@ function creatorId(document: { createdByUserId?: string | null; uploadedById: st
 }
 
 function canMaintainDocument(scope: VaultScope, actorId: string, document: Pick<Document, 'id' | 'createdByUserId' | 'uploadedById' | 'visibility'>): boolean {
-  return canEditDocument(recordAccess(scope, actorId, { ...document, createdByUserId: creatorId(document) }, scope.documentShares));
+  return canEditDocument(recordAccess(scope, actorId, { ...document, createdByUserId: creatorId(document) }, scope.documentShares, scope.legacyDocumentIds, scope.documentEditors));
 }
 
 function canReadAsset(scope: VaultScope, actorId: string, asset: { id: string; createdByUserId: string | null; visibility: RecordVisibility }): boolean {
@@ -393,12 +404,15 @@ function recordAccess(
   record: { id: string; createdByUserId: string | null; visibility: RecordVisibility },
   shares: Set<string>,
   grants: Set<string> = scope.legacyDocumentIds,
+  editors: Set<string> = new Set(),
 ) {
   return {
     actorId,
     createdByUserId: record.createdByUserId,
     visibility: storedVisibility(record.visibility),
     sharedWithActor: shares.has(record.id),
+    sharedEditor: editors.has(record.id),
+    householdEditor: scope.canManageVault && scope.canWriteRecords,
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
     legacyGrant: grants.has(record.id),
@@ -493,15 +507,6 @@ function sanitizeFileName(name: string): string {
   return base && base !== '.' && base !== '..' ? base.slice(0, 180) : 'upload';
 }
 
-function resolveInsideRoot(relative: string): string {
-  const full = path.resolve(uploadRoot, relative);
-  const fromRoot = path.relative(uploadRoot, full);
-  if (fromRoot.startsWith('..') || path.isAbsolute(fromRoot)) {
-    throw new AppError(400, 'Bad Request', 'Invalid upload path');
-  }
-  return full;
-}
-
 async function fileExists(filePath: string): Promise<boolean> {
   try {
     await access(filePath);
@@ -511,13 +516,8 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-function storedFilePath(storageUrl: string): string | null {
-  if (!storageUrl.startsWith('local:')) return null;
-  return resolveInsideRoot(storageUrl.slice('local:'.length));
-}
-
-async function removeStoredFile(storageUrl: string, nextPath: string): Promise<void> {
-  const previous = storedFilePath(storageUrl);
+async function removeStoredFile(document: Document, nextPath: string): Promise<void> {
+  const previous = trustedDocumentFilePath(document);
   if (!previous || previous === nextPath) return;
   await unlink(previous).catch(() => undefined);
 }
