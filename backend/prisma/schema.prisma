@@ -214,6 +214,7 @@ model User {
   photoUrl     String? @map("photo_url")
   passwordHash String? @map("password_hash") @db.VarChar(255)
   isDeleted Boolean @default(false) @map("is_deleted")
+  sessionEpoch Int @default(0) @map("session_epoch")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
 
@@ -231,6 +232,8 @@ model User {
   refreshTokens                 RefreshToken[]
   passwordResetTokens           PasswordResetToken[]
   deviceLoginTokens             DeviceLoginToken[]
+  deviceLoginEnrollments        DeviceLoginEnrollment[]
+  revokedAccessTokens           RevokedAccessToken[]
   familyInvitations             FamilyInvitation[]
   membershipRestorations        MembershipRestoration[]
   legacyHelperRequests          LegacyVerificationRequest[]
@@ -989,17 +992,46 @@ model RegisterOtp {
   @@map("register_otps")
 }
 
-model DeviceLoginToken {
-  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  userId    String    @map("user_id") @db.Uuid
-  tokenHash String    @map("token_hash")
-  expiresAt DateTime  @map("expires_at") @db.Timestamp(6)
-  revokedAt DateTime? @map("revoked_at") @db.Timestamp(6)
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+model RevokedAccessToken {
+  tokenId   String   @id @map("token_id")
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamp(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([expiresAt], map: "idx_revoked_access_tokens_expires_at")
+  @@map("revoked_access_tokens")
+}
+
+model DeviceLoginEnrollment {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  secretHash String    @map("secret_hash")
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamp(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+
+  user   User               @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tokens DeviceLoginToken[]
+
+  @@index([userId], map: "idx_device_login_enrollments_user_id")
+  @@index([secretHash], map: "idx_device_login_enrollments_secret_hash")
+  @@map("device_login_enrollments")
+}
+
+model DeviceLoginToken {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  enrollmentId String?   @map("enrollment_id") @db.Uuid
+  tokenHash    String    @map("token_hash")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamp(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamp(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+
+  user       User                    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  enrollment DeviceLoginEnrollment?  @relation(fields: [enrollmentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
   @@index([userId], map: "idx_device_login_tokens_user_id")
   @@index([tokenHash], map: "idx_device_login_tokens_token_hash")
+  @@index([enrollmentId], map: "idx_device_login_tokens_enrollment_id")
   @@map("device_login_tokens")
 }

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AppError } from '../../utils/app-error.js';
 import { assertPhoto, photoMimeType, readFolderPhoto, writePhoto } from './photo.storage.js';
 import { authenticate } from '../../middleware/authenticate.js';
+import { rateLimit } from '../../middleware/rate-limit.js';
 import { validateBody, validateParams, validateQuery } from '../../middleware/validate.js';
 import { requireUserId } from '../../utils/http.js';
 import { memberService } from '../family-members/index.js';
@@ -70,7 +71,7 @@ currentFamilyRouter.get('/current', async (req, res, next) => {
   }
 });
 
-currentFamilyRouter.post('/current/card-photo', photoUpload, async (req, res, next) => {
+currentFamilyRouter.post('/current/card-photo', rateLimit('upload', 30, 15 * 60 * 1000), photoUpload, async (req, res, next) => {
   try {
     const file = requirePhoto(req.file);
     const family = await familyService.currentFamily(requireUserId(req));
@@ -160,7 +161,7 @@ currentFamilyRouter.post('/members/:memberId/restore', validateParams(memberIdSc
   }
 });
 
-currentFamilyRouter.post('/members/:memberId/photo', validateParams(memberIdSchema), photoUpload, async (req, res, next) => {
+currentFamilyRouter.post('/members/:memberId/photo', rateLimit('upload', 30, 15 * 60 * 1000), validateParams(memberIdSchema), photoUpload, async (req, res, next) => {
   try {
     const file = requirePhoto(req.file);
     const family = await familyService.currentFamily(requireUserId(req));

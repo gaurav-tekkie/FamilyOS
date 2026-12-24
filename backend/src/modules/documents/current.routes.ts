@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { authenticate } from '../../middleware/authenticate.js';
+import { rateLimit } from '../../middleware/rate-limit.js';
 import { validateBody, validateParams, validateQuery } from '../../middleware/validate.js';
 import { AppError } from '../../utils/app-error.js';
 import { requireUserId } from '../../utils/http.js';
@@ -29,7 +30,7 @@ currentDocumentsRouter.post('/', validateBody(currentCreateSchema), async (req, 
   req.body = { ...body, storageUrl: body.storageUrl ?? pendingStorageUrl };
   await bindFamily(controller.create)(req, res, next);
 });
-currentDocumentsRouter.post('/:documentId/upload', validateParams(documentIdSchema), upload.single('file'), uploadGuard, bindFamily(controller.upload));
+currentDocumentsRouter.post('/:documentId/upload', rateLimit('upload', 30, 15 * 60 * 1000), validateParams(documentIdSchema), upload.single('file'), uploadGuard, bindFamily(controller.upload));
 currentDocumentsRouter.get('/:documentId/download', validateParams(documentIdSchema), bindFamily(controller.download));
 currentDocumentsRouter.get('/:documentId', validateParams(documentIdSchema), bindFamily(controller.get));
 currentDocumentsRouter.patch('/:documentId', validateParams(documentIdSchema), validateBody(updateDocumentSchema), bindFamily(controller.update));

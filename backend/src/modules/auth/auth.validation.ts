@@ -41,6 +41,23 @@ export const deviceLoginSchema = z.object({
   deviceToken: z.string().min(1),
 });
 
+export const deviceLoginEnableSchema = z.preprocess(
+  (value) => value ?? {},
+  z.object({
+    previousDeviceToken: z.string().min(1).max(200).optional(),
+    enrollmentSecret: z.string().min(1).max(200).optional(),
+  }),
+);
+
+export const deviceLoginDisableSchema = z.preprocess(
+  (value) => value ?? {},
+  z.object({
+    deviceToken: z.string().min(1).max(200).optional(),
+    enrollmentSecret: z.string().min(1).max(200).optional(),
+    allDevices: z.boolean().optional(),
+  }),
+);
+
 export const loginSchema = z
   .object({
     ...identifier,
@@ -49,7 +66,7 @@ export const loginSchema = z
   .superRefine(requireEmailOrMobile);
 
 export const refreshSchema = z.object({
-  refreshToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
 });
 
 export const forgotPasswordSchema = z.object(identifier).superRefine(requireEmailOrMobile);

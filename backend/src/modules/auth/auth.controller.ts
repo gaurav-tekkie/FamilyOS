@@ -1,7 +1,11 @@
 import { createReadStream } from 'node:fs';
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../utils/app-error.js';
+import { clearRefreshCookie, isTrustedWebClient, readRefreshCookie, setRefreshCookie } from './refresh-cookie.js';
+import { isAllowedOrigin } from '../../middleware/cors.js';
 import type {
+  DeviceLoginDisableInput,
+  DeviceLoginEnableInput,
   DeviceLoginInput,
   ForgotPasswordInput,
   LoginInput,
@@ -28,7 +32,8 @@ export class AuthController {
   register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const result = await this.authService.register(req.body as RegisterInput);
-      res.status(201).json(result);
+      rememberWebRefresh(req, res, result.refreshToken);
+      res.status(201).json(publicAuth(req, result));
     } catch (error) {
       next(error);
     }
@@ -37,7 +42,8 @@ export class AuthController {
   login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const result = await this.authService.login(req.body as LoginInput);
-      res.status(200).json(result);
+      rememberWebRefresh(req, res, result.refreshToken);
+      res.status(200).json(publicAuth(req, result));
     } catch (error) {
       next(error);
     }
@@ -45,8 +51,18 @@ export class AuthController {
 
   refresh = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await this.authService.refresh(req.body as RefreshInput);
-      res.status(200).json(result);
+      const body = req.body as RefreshInput;
+      const cookieToken = readRefreshCookie(req);
+      const origin = req.header('origin');
+      if (origin && !isAllowedOrigin(origin)) {
+        throw new AppError(403, 'Forbidden', 'Origin is not allowed');
+      }
+      if (!body.refreshToken && cookieToken && req.header('x-familyos-client') !== 'web') {
+        throw new AppError(401, 'Unauthorized', 'Invalid refresh token');
+      }
+      const result = await this.authService.refresh({ refreshToken: body.refreshToken ?? cookieToken ?? undefined });
+      rememberWebRefresh(req, res, result.refreshToken);
+      res.status(200).json(publicAuth(req, result));
     } catch (error) {
       next(error);
     }
@@ -72,7 +88,7 @@ export class AuthController {
 
   enableDeviceLogin = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await this.authService.enableDeviceLogin(requireUserId(req));
+      const result = await this.authService.enableDeviceLogin(requireUserId(req), req.body as DeviceLoginEnableInput);
       res.status(200).json(result);
     } catch (error) {
       next(error);
@@ -82,7 +98,8 @@ export class AuthController {
   deviceLogin = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const result = await this.authService.deviceLogin(req.body as DeviceLoginInput);
-      res.status(200).json(result);
+      rememberWebRefresh(req, res, result.refreshToken);
+      res.status(200).json(publicAuth(req, result));
     } catch (error) {
       next(error);
     }
@@ -90,7 +107,7 @@ export class AuthController {
 
   disableDeviceLogin = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.authService.disableDeviceLogin(requireUserId(req));
+      await this.authService.disableDeviceLogin(requireUserId(req), req.body as DeviceLoginDisableInput);
       res.status(204).send();
     } catch (error) {
       next(error);
@@ -99,7 +116,16 @@ export class AuthController {
 
   logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await this.authService.logout(requireUserId(req), requireAccessTokenId(req));
+      const body = (req.body ?? {}) as { refreshToken?: string; deviceToken?: string };
+      const refreshToken = body.refreshToken ?? readRefreshCookie(req) ?? undefined;
+      await this.authService.logout(
+        requireUserId(req),
+        requireAccessTokenId(req),
+        requireAccessTokenExpiry(req),
+        refreshToken,
+        body.deviceToken,
+      );
+      clearRefreshCookie(res);
       res.status(204).send();
     } catch (error) {
       next(error);
@@ -153,11 +179,28 @@ export class AuthController {
   deleteMe = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       await this.authService.deleteCurrentUser(requireUserId(req), requireAccessTokenId(req));
+      clearRefreshCookie(res);
       res.status(204).send();
     } catch (error) {
       next(error);
     }
   };
+}
+
+function rememberWebRefresh(req: Request, res: Response, refreshToken: string): void {
+  if (isTrustedWebClient(req)) setRefreshCookie(res, refreshToken);
+}
+
+function publicAuth(req: Request, result: { accessToken: string; refreshToken: string; user: unknown }) {
+  if (!isTrustedWebClient(req)) return result;
+  return { accessToken: result.accessToken, user: result.user };
+}
+
+function requireAccessTokenExpiry(req: Request): Date {
+  if (!req.accessTokenExpiresAt) {
+    throw new AppError(401, 'Unauthorized', 'Invalid token');
+  }
+  return req.accessTokenExpiresAt;
 }
 
 function requireUserId(req: Request): string {

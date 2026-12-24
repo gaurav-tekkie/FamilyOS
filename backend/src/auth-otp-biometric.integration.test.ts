@@ -12,7 +12,7 @@ let phones = 0;
 
 type Auth = { accessToken: string; refreshToken: string; user: { id: string } };
 type OtpResult = { message: string; otp?: string };
-type DeviceEnable = { deviceToken: string };
+type DeviceEnable = { deviceToken: string; enrollmentSecret: string };
 
 before(async () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -89,29 +89,374 @@ describe('registration OTP', () => {
 });
 
 describe('biometric device login', () => {
-  it('lets a signed-in user enable device login and sign in again after logout', async () => {
+  it('revokes the current device credential on logout and leaves another device usable', async () => {
     delete process.env.REGISTER_OTP_ENABLED;
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
       body: JSON.stringify({ fullName: 'Bio User', mobile, password }),
     });
-    const enabled = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', { method: 'POST' });
-    assert.ok(enabled.deviceToken);
-
-    await ok(created, '/api/v1/auth/logout', { method: 'POST' });
-    const again = await ok<Auth>(null, '/api/v1/auth/device-login', {
+    const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', { method: 'POST' });
+    const secondSession = await ok<Auth>(null, '/api/v1/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ deviceToken: enabled.deviceToken }),
+      body: JSON.stringify({ mobile, password }),
     });
-    assert.equal(again.user.id, created.user.id);
+    const second = await ok<DeviceEnable>(secondSession, '/api/v1/auth/device-login/enable', { method: 'POST' });
+    assert.ok(first.deviceToken);
+    assert.ok(second.deviceToken);
 
-    await ok(again, '/api/v1/auth/device-login/disable', { method: 'POST' });
+    await ok(created, '/api/v1/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: created.refreshToken, deviceToken: first.deviceToken }),
+    });
+    const revoked = await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: first.deviceToken }),
+    });
+    assert.equal(revoked.status, 401);
+
+    const other = await ok<Auth>(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: second.deviceToken }),
+    });
+    assert.equal(other.user.id, created.user.id);
+
+    await ok(other, '/api/v1/auth/device-login/disable', { method: 'POST' });
     const denied = await call(null, '/api/v1/auth/device-login', {
       method: 'POST',
-      body: JSON.stringify({ deviceToken: enabled.deviceToken }),
+      body: JSON.stringify({ deviceToken: second.deviceToken }),
     });
     assert.equal(denied.status, 401);
+  });
+
+  it('revokes every device credential after password reset and account deletion', async () => {
+    delete process.env.REGISTER_OTP_ENABLED;
+    const mobile = nextPhone();
+    const created = await ok<Auth>(null, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Reset Bio', mobile, password }),
+    });
+    const enabled = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', { method: 'POST' });
+    const { clearTestRecoveryDeliveries, takeTestRecoveryDelivery } = await import('./modules/auth/password-reset.delivery.js');
+    clearTestRecoveryDeliveries();
+    await ok(null, '/api/v1/auth/forgot-password', { method: 'POST', body: JSON.stringify({ mobile }) });
+    const delivered = takeTestRecoveryDelivery();
+    assert.ok(delivered?.code);
+    await ok(null, '/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, code: delivered.code, password: 'password2' }),
+    });
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: enabled.deviceToken }),
+    })).status, 401);
+
+    const signedIn = await ok<Auth>(null, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, password: 'password2' }),
+    });
+    const again = await ok<DeviceEnable>(signedIn, '/api/v1/auth/device-login/enable', { method: 'POST' });
+    assert.equal((await call(signedIn, '/api/v1/auth/me', { method: 'DELETE' })).status, 204);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: again.deviceToken }),
+    })).status, 401);
+  });
+
+  it('replaces the same-device credential on re-enrollment and leaves another device usable', async () => {
+    delete process.env.REGISTER_OTP_ENABLED;
+    const mobile = nextPhone();
+    const created = await ok<Auth>(null, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Reenroll User', mobile, password }),
+    });
+    const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const otherSession = await ok<Auth>(null, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, password }),
+    });
+    const other = await ok<DeviceEnable>(otherSession, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+
+    const replaced = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({ enrollmentSecret: first.enrollmentSecret }),
+    });
+    assert.notEqual(replaced.deviceToken, first.deviceToken);
+    assert.notEqual(replaced.enrollmentSecret, first.enrollmentSecret);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: first.deviceToken }),
+    })).status, 401);
+    const current = await ok<Auth>(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: replaced.deviceToken }),
+    });
+    assert.equal(current.user.id, created.user.id);
+    const stillOther = await ok<Auth>(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: other.deviceToken }),
+    });
+    assert.equal(stillOther.user.id, created.user.id);
+    assert.equal((await call(created, '/api/v1/auth/me')).status, 200);
+    assert.equal((await call(null, '/api/v1/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: created.refreshToken }),
+    })).status, 200);
+  });
+
+  it('rejects a forged previous credential and keeps existing devices valid', async () => {
+    delete process.env.REGISTER_OTP_ENABLED;
+    const mobile = nextPhone();
+    const created = await ok<Auth>(null, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Forge User', mobile, password }),
+    });
+    const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const otherSession = await ok<Auth>(null, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, password }),
+    });
+    const other = await ok<DeviceEnable>(otherSession, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+
+    const forged = await call(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({ previousDeviceToken: 'forged-device-token', enrollmentSecret: 'forged-enrollment-secret' }),
+    });
+    assert.equal(forged.status, 401);
+    assert.equal(JSON.stringify(forged.body).includes(first.deviceToken), false);
+    assert.equal(JSON.stringify(forged.body).includes(other.deviceToken), false);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: first.deviceToken }),
+    })).status, 200);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: other.deviceToken }),
+    })).status, 200);
+
+    const ignoredId = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId: 'phone-2' }),
+    });
+    assert.ok(ignoredId.deviceToken);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: first.deviceToken }),
+    })).status, 200);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: other.deviceToken }),
+    })).status, 200);
+
+    const strangerMobile = nextPhone();
+    const stranger = await ok<Auth>(null, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Other Account', mobile: strangerMobile, password }),
+    });
+    const crossAccount = await call(stranger, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({ previousDeviceToken: first.deviceToken }),
+    });
+    assert.equal(crossAccount.status, 401);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: first.deviceToken }),
+    })).status, 200);
+  });
+
+  it('allows only one concurrent re-enrollment for the same credential', async () => {
+    delete process.env.REGISTER_OTP_ENABLED;
+    const mobile = nextPhone();
+    const created = await ok<Auth>(null, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Concurrent User', mobile, password }),
+    });
+    const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const attempts = await Promise.all([
+      call(created, '/api/v1/auth/device-login/enable', {
+        method: 'POST',
+        body: JSON.stringify({ enrollmentSecret: first.enrollmentSecret }),
+      }),
+      call(created, '/api/v1/auth/device-login/enable', {
+        method: 'POST',
+        body: JSON.stringify({ enrollmentSecret: first.enrollmentSecret }),
+      }),
+    ]);
+    const succeeded = attempts.filter((attempt) => attempt.status === 200);
+    const failed = attempts.filter((attempt) => attempt.status === 401);
+    assert.equal(succeeded.length, 1);
+    assert.equal(failed.length, 1);
+    const nextToken = (succeeded[0]?.body as DeviceEnable).deviceToken;
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: first.deviceToken }),
+    })).status, 401);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: nextToken }),
+    })).status, 200);
+  });
+
+  it('revokes a re-enrolled credential on logout, password reset, and account deletion', async () => {
+    delete process.env.REGISTER_OTP_ENABLED;
+    const mobile = nextPhone();
+    const created = await ok<Auth>(null, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Reenroll Revoke', mobile, password }),
+    });
+    const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const replaced = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({ enrollmentSecret: first.enrollmentSecret }),
+    });
+    await ok(created, '/api/v1/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: created.refreshToken, deviceToken: replaced.deviceToken }),
+    });
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: replaced.deviceToken }),
+    })).status, 401);
+
+    const signedIn = await ok<Auth>(null, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, password }),
+    });
+    const enabled = await ok<DeviceEnable>(signedIn, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const again = await ok<DeviceEnable>(signedIn, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({ enrollmentSecret: enabled.enrollmentSecret }),
+    });
+    const { clearTestRecoveryDeliveries, takeTestRecoveryDelivery } = await import('./modules/auth/password-reset.delivery.js');
+    clearTestRecoveryDeliveries();
+    await ok(null, '/api/v1/auth/forgot-password', { method: 'POST', body: JSON.stringify({ mobile }) });
+    const delivered = takeTestRecoveryDelivery();
+    assert.ok(delivered?.code);
+    await ok(null, '/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, code: delivered.code, password: 'password2' }),
+    });
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: again.deviceToken }),
+    })).status, 401);
+
+    const afterReset = await ok<Auth>(null, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, password: 'password2' }),
+    });
+    const last = await ok<DeviceEnable>(afterReset, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const latest = await ok<DeviceEnable>(afterReset, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({ enrollmentSecret: last.enrollmentSecret }),
+    });
+    assert.equal((await call(afterReset, '/api/v1/auth/me', { method: 'DELETE' })).status, 204);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: latest.deviceToken }),
+    })).status, 401);
+  });
+
+  it('disables biometric login on this device without revoking another device', async () => {
+    delete process.env.REGISTER_OTP_ENABLED;
+    const mobile = nextPhone();
+    const created = await ok<Auth>(null, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Disable One', mobile, password }),
+    });
+    const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    const otherSession = await ok<Auth>(null, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ mobile, password }),
+    });
+    const other = await ok<DeviceEnable>(otherSession, '/api/v1/auth/device-login/enable', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    await ok(created, '/api/v1/auth/device-login/disable', {
+      method: 'POST',
+      body: JSON.stringify({ enrollmentSecret: first.enrollmentSecret, deviceToken: first.deviceToken }),
+    });
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: first.deviceToken }),
+    })).status, 401);
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: other.deviceToken }),
+    })).status, 200);
+    await ok(otherSession, '/api/v1/auth/device-login/disable', {
+      method: 'POST',
+      body: JSON.stringify({ allDevices: true }),
+    });
+    assert.equal((await call(null, '/api/v1/auth/device-login', {
+      method: 'POST',
+      body: JSON.stringify({ deviceToken: other.deviceToken }),
+    })).status, 401);
+  });
+});
+
+describe('registration recovery privacy', () => {
+  it('does not reveal an existing account or return a production OTP', async () => {
+    process.env.REGISTER_OTP_ENABLED = 'true';
+    const mobile = nextPhone();
+    const sent = await ok<OtpResult>(null, '/api/v1/auth/register/otp', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Existing', mobile, password }),
+    });
+    await ok<Auth>(null, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Existing', mobile, password, otp: sent.otp }),
+    });
+
+    const duplicate = await call(null, '/api/v1/auth/register/otp', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Existing', mobile, password }),
+    });
+    assert.equal(duplicate.status, 200);
+    assert.equal((duplicate.body as OtpResult).otp, undefined);
+    assert.equal((duplicate.body as OtpResult).message, sent.message);
+
+    const previousEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    process.env.REGISTER_OTP_DELIVERY_URL = 'http://127.0.0.1:9/unused';
+    const production = await call(null, '/api/v1/auth/register/otp', {
+      method: 'POST',
+      body: JSON.stringify({ fullName: 'Prod User', mobile: nextPhone(), password }),
+    });
+    process.env.NODE_ENV = previousEnv;
+    delete process.env.REGISTER_OTP_DELIVERY_URL;
+    delete process.env.REGISTER_OTP_ENABLED;
+    assert.equal(production.status, 200);
+    assert.equal((production.body as OtpResult).otp, undefined);
+    assert.equal(/\b\d{6}\b/.test(JSON.stringify(production.body)), false);
   });
 });
 

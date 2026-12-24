@@ -7,6 +7,8 @@ import { assertPhoto, readUserPhoto, writePhoto, type StoredPhoto } from '../fam
 import type {
   AuthResponse,
   AuthUser,
+  DeviceLoginDisableInput,
+  DeviceLoginEnableInput,
   DeviceLoginEnableResult,
   DeviceLoginInput,
   ForgotPasswordInput,
@@ -19,7 +21,8 @@ import type {
   ResetPasswordInput,
   UpdateUserInput,
 } from './auth.types.js';
-import type { DeviceLoginRepository } from './device-login.repository.js';
+import { DeviceLoginReplaceError, type DeviceLoginRepository } from './device-login.repository.js';
+import type { RevokedAccessRepository } from './revoked-access.repository.js';
 import type { JwtService } from './jwt.service.js';
 import type { PasswordResetRepository } from './password-reset.repository.js';
 import type { RefreshTokenRepository } from './refresh-token.repository.js';
@@ -41,16 +44,26 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly registerOtps: RegisterOtpRepository,
     private readonly deviceLogins: DeviceLoginRepository,
+    private readonly revokedAccess: RevokedAccessRepository,
   ) {}
 
   async requestRegisterOtp(input: RegisterOtpInput): Promise<RegisterOtpResult> {
     if (!registerOtpEnabled()) {
       throw new AppError(404, 'Not Found', 'Registration OTP is not enabled');
     }
+    if (process.env.NODE_ENV === 'production' && !process.env.RECOVERY_DELIVERY_URL?.trim() && !process.env.REGISTER_OTP_DELIVERY_URL?.trim()) {
+      throw new AppError(503, 'Service Unavailable', 'Registration delivery is not configured');
+    }
     const email = normalizeEmail(input.email);
     const mobile = normalizeMobile(input.mobile);
     assertIdentifier(email, mobile);
-    await this.assertAvailable(email, mobile);
+    const existing = email ? await this.users.findActiveByEmail(email) : await this.users.findActiveByMobile(mobile as string);
+    if (existing) {
+      return {
+        message: 'Enter the 6-digit code sent to your email or mobile.',
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      };
+    }
     const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
     const issued = await this.registerOtps.issue({
       email,
@@ -63,8 +76,7 @@ export class AuthService {
       message: 'Enter the 6-digit code sent to your email or mobile.',
       expiresAt: issued.expiresAt.toISOString(),
     };
-    // Returning the code outside production lets registration be tested before a messaging plan exists.
-    if (process.env.NODE_ENV !== 'production') {
+    if (process.env.FAMILYOS_TEST_DB === '1' && process.env.NODE_ENV !== 'production') {
       result.otp = issued.code;
     }
     return result;
@@ -97,12 +109,6 @@ export class AuthService {
     assertIdentifier(email, mobile);
 
     const user = email ? await this.users.findActiveByEmail(email) : await this.users.findActiveByMobile(mobile as string);
-    if (!user) {
-      const deleted = email ? await this.users.findDeletedByEmail(email) : await this.users.findDeletedByMobile(mobile as string);
-      if (deleted) {
-        throw new AppError(401, 'Unauthorized', 'This account was deleted. Register again with the same mobile number.');
-      }
-    }
     const passwordHash = user?.passwordHash ?? (await this.placeholderHash());
     const matches = await bcrypt.compare(input.password, passwordHash);
     if (!user?.passwordHash || !matches) {
@@ -113,16 +119,19 @@ export class AuthService {
   }
 
   async refresh(input: RefreshInput): Promise<AuthResponse> {
-    let userId: string;
+    if (!input.refreshToken) {
+      throw new AppError(401, 'Unauthorized', 'Invalid refresh token');
+    }
+    let verified: { userId: string; sessionEpoch: number };
     try {
-      userId = this.jwt.verifyRefreshToken(input.refreshToken).userId;
+      verified = this.jwt.verifyRefreshToken(input.refreshToken);
     } catch {
       throw new AppError(401, 'Unauthorized', 'Invalid refresh token');
     }
 
-    const user = await this.users.findActiveById(userId);
+    const user = await this.users.findActiveById(verified.userId);
     const consumed = user ? await this.refreshTokens.revokeActive(user.id, input.refreshToken) : false;
-    if (!user || !consumed) {
+    if (!user || !consumed || user.sessionEpoch !== verified.sessionEpoch) {
       throw new AppError(401, 'Unauthorized', 'Invalid refresh token');
     }
     return this.tokensFor(user);
@@ -159,22 +168,43 @@ export class AuthService {
     }
     const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
     await this.users.setPassword(user.id, passwordHash);
-    await this.refreshTokens.revokeAllForUser(user.id);
+    await this.invalidateSessions(user.id);
     await this.deviceLogins.revokeAllForUser(user.id);
   }
 
-  async logout(userId: string, accessTokenId: string): Promise<void> {
-    await this.refreshTokens.revokeAllForUser(userId);
-    this.jwt.revokeAccessToken(accessTokenId);
+  async logout(
+    userId: string,
+    accessTokenId: string,
+    accessExpiresAt: Date,
+    refreshToken?: string,
+    deviceToken?: string,
+  ): Promise<void> {
+    await this.revokedAccess.revoke(accessTokenId, userId, accessExpiresAt);
+    if (refreshToken) await this.refreshTokens.revokeActive(userId, refreshToken);
+    if (deviceToken) await this.deviceLogins.revokeToken(userId, deviceToken);
   }
 
-  async enableDeviceLogin(userId: string): Promise<DeviceLoginEnableResult> {
+  async enableDeviceLogin(userId: string, input: DeviceLoginEnableInput = {}): Promise<DeviceLoginEnableResult> {
     const user = await this.users.findActiveById(userId);
     if (!user) {
       throw new AppError(401, 'Unauthorized', 'Invalid token');
     }
-    const issued = await this.deviceLogins.issue(user.id);
-    return { deviceToken: issued.token, expiresAt: issued.expiresAt.toISOString() };
+    try {
+      const issued = await this.deviceLogins.issue(user.id, {
+        previousToken: input.previousDeviceToken,
+        enrollmentSecret: input.enrollmentSecret,
+      });
+      return {
+        deviceToken: issued.token,
+        enrollmentSecret: issued.enrollmentSecret,
+        expiresAt: issued.expiresAt.toISOString(),
+      };
+    } catch (error) {
+      if (error instanceof DeviceLoginReplaceError) {
+        throw new AppError(401, 'Unauthorized', 'Biometric sign-in is no longer valid. Sign in with your password.');
+      }
+      throw error;
+    }
   }
 
   async deviceLogin(input: DeviceLoginInput): Promise<AuthResponse> {
@@ -187,8 +217,18 @@ export class AuthService {
     return this.tokensFor(user);
   }
 
-  async disableDeviceLogin(userId: string): Promise<void> {
-    await this.deviceLogins.revokeAllForUser(userId);
+  async disableDeviceLogin(userId: string, input: DeviceLoginDisableInput = {}): Promise<void> {
+    if (input.allDevices || (!input.deviceToken && !input.enrollmentSecret)) {
+      await this.deviceLogins.revokeAllForUser(userId);
+      return;
+    }
+    const revoked = await this.deviceLogins.revokeEnrollment(userId, {
+      previousToken: input.deviceToken,
+      enrollmentSecret: input.enrollmentSecret,
+    });
+    if (!revoked) {
+      throw new AppError(401, 'Unauthorized', 'Biometric sign-in is no longer valid. Sign in with your password.');
+    }
   }
 
   async currentUser(userId: string): Promise<AuthUser> {
@@ -254,7 +294,13 @@ export class AuthService {
     }
     await this.users.update(userId, { isDeleted: true, email: null, mobile: null });
     await this.deviceLogins.revokeAllForUser(userId);
-    await this.logout(userId, accessTokenId);
+    await this.invalidateSessions(userId);
+    void accessTokenId;
+  }
+
+  private async invalidateSessions(userId: string): Promise<void> {
+    await this.refreshTokens.revokeAllForUser(userId);
+    await this.users.bumpSessionEpoch(userId);
   }
 
   private async createRegisteredUser(
@@ -289,10 +335,10 @@ export class AuthService {
   }
 
   private async tokensFor(user: User): Promise<AuthResponse> {
-    const refresh = this.jwt.generateRefreshToken(user.id);
+    const refresh = this.jwt.generateRefreshToken(user.id, user.sessionEpoch);
     await this.refreshTokens.create(user.id, refresh.token, refresh.expiresAt);
     return {
-      accessToken: this.jwt.generateAccessToken(user.id),
+      accessToken: this.jwt.generateAccessToken(user.id, user.sessionEpoch),
       refreshToken: refresh.token,
       user: toAuthUser(user),
     };

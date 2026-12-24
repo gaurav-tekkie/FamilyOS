@@ -41,14 +41,15 @@ export async function refreshAccessToken(): Promise<string | null> {
 
 async function refreshOnce(): Promise<string | null> {
   const session = await readSession();
-  if (!session) {
+  const web = typeof document !== 'undefined';
+  if (!session && !web) {
     return null;
   }
   let response: Response;
   try {
     response = await send('/auth/refresh', {
       method: 'POST',
-      body: { refreshToken: session.refreshToken },
+      body: session?.refreshToken ? { refreshToken: session.refreshToken } : {},
       auth: false,
     });
   } catch {
@@ -61,7 +62,7 @@ async function refreshOnce(): Promise<string | null> {
     return null;
   }
   const next = (await response.json()) as AuthResponse;
-  await writeSession({ accessToken: next.accessToken, refreshToken: next.refreshToken });
+  await writeSession({ accessToken: next.accessToken, refreshToken: next.refreshToken ?? '' });
   return next.accessToken;
 }
 
@@ -69,6 +70,9 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   const headers = new Headers({ accept: 'application/json' });
   if (options.body !== undefined) {
     headers.set('content-type', 'application/json');
+  }
+  if (typeof document !== 'undefined') {
+    headers.set('x-familyos-client', 'web');
   }
   if (options.auth !== false) {
     const session = await readSession();
@@ -79,6 +83,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   return fetch(`${apiBaseUrl}${path}`, {
     method: options.method ?? 'GET',
     headers,
+    credentials: typeof document !== 'undefined' ? 'include' : 'same-origin',
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
 }

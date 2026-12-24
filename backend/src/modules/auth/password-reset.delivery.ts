@@ -33,6 +33,9 @@ export async function deliverPasswordResetCode(target: { email: string | null; m
   const webhook = process.env.RECOVERY_DELIVERY_URL?.trim();
   if (!webhook) {
     console.error('Password reset delivery is not configured');
+    if (process.env.NODE_ENV === 'production') {
+      return { delivered: false, provider: 'unconfigured' };
+    }
     return { delivered: false, provider: 'unconfigured' };
   }
 

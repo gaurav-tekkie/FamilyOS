@@ -23,8 +23,20 @@ export type DeviceLoginInput = {
   deviceToken: string;
 };
 
+export type DeviceLoginEnableInput = {
+  previousDeviceToken?: string;
+  enrollmentSecret?: string;
+};
+
+export type DeviceLoginDisableInput = {
+  deviceToken?: string;
+  enrollmentSecret?: string;
+  allDevices?: boolean;
+};
+
 export type DeviceLoginEnableResult = {
   deviceToken: string;
+  enrollmentSecret: string;
   expiresAt: string;
 };
 
@@ -35,7 +47,7 @@ export type LoginInput = {
 };
 
 export type RefreshInput = {
-  refreshToken: string;
+  refreshToken?: string;
 };
 
 export type ForgotPasswordInput = {

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 import { ApiError, refreshAccessToken } from '@/lib/api/client';
 import * as authApi from '@/lib/auth/api';
-import { biometricLoginEnabled } from '@/lib/auth/biometric';
+import { biometricLoginEnabled, clearBiometricLogin, readBiometricDeviceToken } from '@/lib/auth/biometric';
 import { clearSession, readSession, writeSession } from '@/lib/auth/storage';
 import type { AuthResponse, AuthUser } from '@/lib/auth/types';
 
@@ -28,11 +28,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const session = await readSession();
-        if (!session) {
+        if (!session && typeof document === 'undefined') {
           if (active) setStatus('signedOut');
           return;
         }
-        if (await biometricLoginEnabled()) {
+        if (session && await biometricLoginEnabled()) {
           if (active) setStatus('locked');
           return;
         }
@@ -54,16 +54,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status,
       user,
       async signIn(response) {
-        await writeSession({ accessToken: response.accessToken, refreshToken: response.refreshToken });
+        await writeSession({ accessToken: response.accessToken, refreshToken: response.refreshToken ?? '' });
         setUser(response.user);
         setStatus('signedIn');
       },
       async signOut() {
         try {
-          await authApi.logout();
+          const session = await readSession();
+          const deviceToken = await readBiometricDeviceToken();
+          await authApi.logout({
+            refreshToken: session?.refreshToken || undefined,
+            deviceToken: deviceToken ?? undefined,
+          });
         } catch {
           // The local session is cleared even if the server is unreachable.
         }
+        await clearBiometricLogin();
         await clearSession();
         setUser(null);
         setStatus('signedOut');

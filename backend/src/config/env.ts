@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { assertJwtLifetimes, assertJwtSecret } from './jwt-secret.js';
 
 function required(name: string): string {
   const value = process.env[name];
@@ -20,11 +21,16 @@ function seconds(name: string, fallback: number): number {
   return value;
 }
 
+const jwtAccessTtlSeconds = seconds('JWT_ACCESS_TTL_SECONDS', 15 * 60);
+const jwtRefreshTtlSeconds = seconds('JWT_REFRESH_TTL_SECONDS', 30 * 24 * 60 * 60);
+assertJwtLifetimes(jwtAccessTtlSeconds, jwtRefreshTtlSeconds);
+
 export const env = {
   port: Number(process.env.PORT ?? 3000),
   databaseUrl: required('DATABASE_URL'),
-  jwtSecret: required('JWT_SECRET'),
-  jwtAccessTtlSeconds: seconds('JWT_ACCESS_TTL_SECONDS', 15 * 60),
-  jwtRefreshTtlSeconds: seconds('JWT_REFRESH_TTL_SECONDS', 30 * 24 * 60 * 60),
+  jwtSecret: assertJwtSecret(required('JWT_SECRET')),
+  jwtAccessTtlSeconds,
+  jwtRefreshTtlSeconds,
   registerOtpEnabled: process.env.REGISTER_OTP_ENABLED === 'true',
+  production: process.env.NODE_ENV === 'production',
 };

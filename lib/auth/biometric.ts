@@ -7,6 +7,7 @@ import { showAlert } from '@/lib/ui/alert';
 
 const ENABLED = 'familyos.biometricEnabled';
 const TOKEN = 'familyos.deviceLoginToken';
+const ENROLLMENT = 'familyos.deviceEnrollmentSecret';
 const PROMPTED = 'familyos.biometricPrompted';
 
 export async function biometricAvailable(): Promise<boolean> {
@@ -51,15 +52,34 @@ export async function enableBiometricLogin(): Promise<void> {
   if (!confirmed) {
     throw new Error('Biometric confirmation was cancelled');
   }
-  const issued = await authApi.enableDeviceLogin();
+  const previousDeviceToken = await readStoredValue(TOKEN);
+  const enrollmentSecret = await readStoredValue(ENROLLMENT);
+  const issued = await authApi.enableDeviceLogin({
+    previousDeviceToken: previousDeviceToken ?? undefined,
+    enrollmentSecret: enrollmentSecret ?? undefined,
+  });
   await writeStoredValue(TOKEN, issued.deviceToken);
+  await writeStoredValue(ENROLLMENT, issued.enrollmentSecret);
   await writeStoredValue(ENABLED, '1');
   await writeStoredValue(PROMPTED, '1');
 }
 
 export async function disableBiometricLogin(): Promise<void> {
   try {
-    await authApi.disableDeviceLogin();
+    const [deviceToken, enrollmentSecret] = await Promise.all([readStoredValue(TOKEN), readStoredValue(ENROLLMENT)]);
+    await authApi.disableDeviceLogin({
+      deviceToken: deviceToken ?? undefined,
+      enrollmentSecret: enrollmentSecret ?? undefined,
+    });
+  } catch {
+    // Local biometric sign-in is cleared even if the server is unreachable.
+  }
+  await clearBiometricLogin();
+}
+
+export async function disableBiometricLoginOnAllDevices(): Promise<void> {
+  try {
+    await authApi.disableDeviceLogin({ allDevices: true });
   } catch {
     // Local biometric sign-in is cleared even if the server is unreachable.
   }
@@ -67,7 +87,7 @@ export async function disableBiometricLogin(): Promise<void> {
 }
 
 export async function clearBiometricLogin(): Promise<void> {
-  await Promise.all([removeStoredValue(ENABLED), removeStoredValue(TOKEN)]);
+  await Promise.all([removeStoredValue(ENABLED), removeStoredValue(TOKEN), removeStoredValue(ENROLLMENT)]);
 }
 
 export async function readBiometricDeviceToken(): Promise<string | null> {

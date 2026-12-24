@@ -96,6 +96,13 @@ export class UserRepository {
       data: { passwordHash, updatedAt: new Date() },
     });
   }
+
+  bumpSessionEpoch(id: string): Promise<User> {
+    return this.db.user.update({
+      where: { id },
+      data: { sessionEpoch: { increment: 1 }, updatedAt: new Date() },
+    });
+  }
 }
 
 export const userRepository = new UserRepository(prisma);

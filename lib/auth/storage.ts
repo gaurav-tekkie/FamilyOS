@@ -9,7 +9,12 @@ export type StoredSession = {
   refreshToken: string;
 };
 
+let webAccessToken: string | null = null;
+
 export async function readSession(): Promise<StoredSession | null> {
+  if (Platform.OS === 'web') {
+    return webAccessToken ? { accessToken: webAccessToken, refreshToken: '' } : null;
+  }
   const [accessToken, refreshToken] = await Promise.all([read(ACCESS), read(REFRESH)]);
   if (!accessToken || !refreshToken) {
     return null;
@@ -18,10 +23,22 @@ export async function readSession(): Promise<StoredSession | null> {
 }
 
 export async function writeSession(session: StoredSession): Promise<void> {
+  if (Platform.OS === 'web') {
+    webAccessToken = session.accessToken;
+    globalThis.localStorage?.removeItem(ACCESS);
+    globalThis.localStorage?.removeItem(REFRESH);
+    return;
+  }
   await Promise.all([write(ACCESS, session.accessToken), write(REFRESH, session.refreshToken)]);
 }
 
 export async function clearSession(): Promise<void> {
+  if (Platform.OS === 'web') {
+    webAccessToken = null;
+    globalThis.localStorage?.removeItem(ACCESS);
+    globalThis.localStorage?.removeItem(REFRESH);
+    return;
+  }
   await Promise.all([remove(ACCESS), remove(REFRESH)]);
 }
 

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
+import { rateLimit } from '../../middleware/rate-limit.js';
 import { validateBody, validateParams } from '../../middleware/validate.js';
 import { dashboard } from '../dashboard/index.js';
 import { familyService } from '../families/index.js';
@@ -13,5 +14,5 @@ const controller = new AiController(aiService);
 
 export const aiRouter = Router();
 aiRouter.use(authenticate);
-aiRouter.post('/:familyId/ai/ask', validateParams(familyParamsSchema), validateBody(askSchema), controller.ask);
+aiRouter.post('/:familyId/ai/ask', rateLimit('ask-ai', 20, 15 * 60 * 1000), validateParams(familyParamsSchema), validateBody(askSchema), controller.ask);
 aiRouter.get('/:familyId/ai/emergency', validateParams(familyParamsSchema), controller.emergency);

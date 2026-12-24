@@ -13,6 +13,7 @@ import {
   biometricLabel,
   biometricLoginEnabled,
   disableBiometricLogin,
+  disableBiometricLoginOnAllDevices,
   enableBiometricLogin,
 } from '@/lib/auth/biometric';
 import { useAuth } from '@/lib/auth/session';
@@ -133,6 +134,19 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
         await enableBiometricLogin();
         setBiometricOn(true);
       }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : `Could not update ${biometricName}.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function turnOffBiometricEverywhere() {
+    setBusy(true);
+    setError(null);
+    try {
+      await disableBiometricLoginOnAllDevices();
+      setBiometricOn(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not update ${biometricName}.`);
     } finally {
@@ -315,10 +329,21 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                     <MaterialSymbol ios="faceid" android="fingerprint" size={20} color={flow.teal} />
                   </View>
                   <View style={styles.choiceText}>
-                    <Text style={styles.choiceLabel}>{biometricOn ? `Turn off ${biometricName}` : `Enable ${biometricName}`}</Text>
+                    <Text style={styles.choiceLabel}>{biometricOn ? `Turn off ${biometricName} on this device` : `Enable ${biometricName}`}</Text>
                     <Text style={styles.choiceDetail}>
-                      {biometricOn ? 'Sign in with your password next time' : 'Sign in on this device without typing your password'}
+                      {biometricOn ? 'Other devices keep biometric sign-in' : 'Sign in on this device without typing your password'}
                     </Text>
+                  </View>
+                </Pressable>
+              ) : null}
+              {biometricReady && biometricOn ? (
+                <Pressable accessibilityRole="button" disabled={busy} onPress={() => void turnOffBiometricEverywhere()} style={styles.choice}>
+                  <View style={styles.choiceIcon}>
+                    <MaterialSymbol ios="faceid" android="fingerprint" size={20} color={flow.teal} />
+                  </View>
+                  <View style={styles.choiceText}>
+                    <Text style={styles.choiceLabel}>{`Turn off ${biometricName} on all devices`}</Text>
+                    <Text style={styles.choiceDetail}>Every device will need a password to sign in</Text>
                   </View>
                 </Pressable>
               ) : null}

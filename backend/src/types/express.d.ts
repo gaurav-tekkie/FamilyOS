@@ -4,5 +4,6 @@ declare module 'express-serve-static-core' {
   interface Request {
     userId?: string;
     accessTokenId?: string;
+    accessTokenExpiresAt?: Date;
   }
 }

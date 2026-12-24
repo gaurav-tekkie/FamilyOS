@@ -19,20 +19,23 @@ export function login(input: Identifier & { password: string }): Promise<AuthRes
   return api<AuthResponse>('/auth/login', { method: 'POST', body: input, auth: false });
 }
 
-export function enableDeviceLogin(): Promise<DeviceLoginEnableResponse> {
-  return api<DeviceLoginEnableResponse>('/auth/device-login/enable', { method: 'POST' });
+export function enableDeviceLogin(input: { previousDeviceToken?: string; enrollmentSecret?: string } = {}): Promise<DeviceLoginEnableResponse> {
+  return api<DeviceLoginEnableResponse>('/auth/device-login/enable', {
+    method: 'POST',
+    body: input,
+  });
 }
 
 export function deviceLogin(deviceToken: string): Promise<AuthResponse> {
   return api<AuthResponse>('/auth/device-login', { method: 'POST', body: { deviceToken }, auth: false });
 }
 
-export function disableDeviceLogin(): Promise<void> {
-  return api<void>('/auth/device-login/disable', { method: 'POST', retry: false });
+export function disableDeviceLogin(input: { deviceToken?: string; enrollmentSecret?: string; allDevices?: boolean } = {}): Promise<void> {
+  return api<void>('/auth/device-login/disable', { method: 'POST', body: input, retry: false });
 }
 
-export function logout(): Promise<void> {
-  return api<void>('/auth/logout', { method: 'POST', retry: false });
+export function logout(input: { refreshToken?: string; deviceToken?: string } = {}): Promise<void> {
+  return api<void>('/auth/logout', { method: 'POST', body: input, retry: false });
 }
 
 export function forgotPassword(input: Identifier): Promise<ForgotPasswordResponse> {

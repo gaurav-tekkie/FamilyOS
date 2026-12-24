@@ -11,7 +11,7 @@ export type AuthUser = {
 
 export type AuthResponse = {
   accessToken: string;
-  refreshToken: string;
+  refreshToken?: string;
   user: AuthUser;
 };
 
@@ -27,5 +27,6 @@ export type RegisterOtpResponse = {
 
 export type DeviceLoginEnableResponse = {
   deviceToken: string;
+  enrollmentSecret: string;
   expiresAt: string;
 };

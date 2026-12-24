@@ -7,6 +7,7 @@ type TokenKind = 'access' | 'refresh';
 export type VerifiedToken = {
   userId: string;
   tokenId: string;
+  sessionEpoch: number;
   expiresAt: Date;
 };
 
@@ -16,41 +17,31 @@ export type IssuedToken = {
 };
 
 export class JwtService {
-  private readonly revokedAccessTokens = new Set<string>();
-
   constructor(
     private readonly secret: string,
     private readonly accessTtlSeconds: number,
     private readonly refreshTtlSeconds: number,
   ) {}
 
-  generateAccessToken(userId: string): string {
-    return this.sign(userId, 'access', this.accessTtlSeconds);
+  generateAccessToken(userId: string, sessionEpoch: number): string {
+    return this.sign(userId, 'access', this.accessTtlSeconds, sessionEpoch);
   }
 
-  generateRefreshToken(userId: string): IssuedToken {
-    const token = this.sign(userId, 'refresh', this.refreshTtlSeconds);
+  generateRefreshToken(userId: string, sessionEpoch: number): IssuedToken {
+    const token = this.sign(userId, 'refresh', this.refreshTtlSeconds, sessionEpoch);
     return { token, expiresAt: this.verify(token, 'refresh').expiresAt };
   }
 
   verifyAccessToken(token: string): VerifiedToken {
-    const verified = this.verify(token, 'access');
-    if (this.revokedAccessTokens.has(verified.tokenId)) {
-      throw new Error('Token revoked');
-    }
-    return verified;
+    return this.verify(token, 'access');
   }
 
   verifyRefreshToken(token: string): VerifiedToken {
     return this.verify(token, 'refresh');
   }
 
-  revokeAccessToken(tokenId: string): void {
-    this.revokedAccessTokens.add(tokenId);
-  }
-
-  private sign(userId: string, kind: TokenKind, expiresIn: number): string {
-    return jwt.sign({ typ: kind }, this.secret, {
+  private sign(userId: string, kind: TokenKind, expiresIn: number, sessionEpoch: number): string {
+    return jwt.sign({ typ: kind, ver: sessionEpoch }, this.secret, {
       subject: userId,
       jwtid: randomUUID(),
       expiresIn,
@@ -65,7 +56,8 @@ export class JwtService {
     if (typeof payload.exp !== 'number') {
       throw new Error('Invalid token');
     }
-    return { userId: payload.sub, tokenId: payload.jti, expiresAt: new Date(payload.exp * 1000) };
+    const sessionEpoch = typeof payload.ver === 'number' ? payload.ver : 0;
+    return { userId: payload.sub, tokenId: payload.jti, sessionEpoch, expiresAt: new Date(payload.exp * 1000) };
   }
 }
 

@@ -27,6 +27,10 @@ import { readinessRouter } from './modules/readiness/index.js';
 
 export const app = express();
 
+if (process.env.TRUST_PROXY === 'true') {
+  app.set('trust proxy', 1);
+}
+
 app.use(cors);
 app.use(express.json());
 

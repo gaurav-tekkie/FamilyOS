@@ -7,8 +7,9 @@ export function cors(req: Request, res: Response, next: NextFunction): void {
   if (origin && isAllowedOrigin(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type, accept');
+    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type, accept, x-familyos-client');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
   if (req.method === 'OPTIONS') {
     res.sendStatus(204);
@@ -17,7 +18,7 @@ export function cors(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-function isAllowedOrigin(origin: string): boolean {
+export function isAllowedOrigin(origin: string): boolean {
   if (LOCAL_ORIGIN.test(origin)) {
     return true;
   }
