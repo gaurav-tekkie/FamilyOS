@@ -41,7 +41,7 @@ export type AssetWrite = {
   renewalDate?: string | null;
   documentAvailable?: boolean;
   familyAccessible?: boolean;
-  visibility?: AssetResponse['visibility'];
+  visibility?: Exclude<AssetResponse['visibility'], 'LEGACY'>;
   sharedWithUserIds?: string[];
   sharedEditorIds?: string[];
   notes?: string | null;

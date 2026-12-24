@@ -222,7 +222,7 @@ async function setup(): Promise<World> {
   const family = await ok<{ id: string }>(owner, '/api/v1/families/current');
   const document = await ok<Doc>(owner, '/api/v1/documents', {
     method: 'POST',
-    body: JSON.stringify({ fileName: 'Term insurance.pdf', documentType: 'INSURANCE', visibility: 'LEGACY', storageUrl: 'https://files.example/term.pdf' }),
+    body: JSON.stringify({ fileName: 'Term insurance.pdf', documentType: 'INSURANCE', visibility: 'PRIVATE', storageUrl: 'https://files.example/term.pdf' }),
   });
   const privateAsset = await ok<Asset>(owner, '/api/v1/financial-assets', {
     method: 'POST',

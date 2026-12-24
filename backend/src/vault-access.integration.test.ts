@@ -347,6 +347,50 @@ describe('co-admin vault access', () => {
     assert.equal((await call(owner, `/api/v1/documents/${medical.id}`)).status, 404);
     assert.equal((await ok<{ id: string }[]>(member, '/api/v1/documents')).some((document) => document.id === medical.id), true);
 
+    const privateAsset = await ok<{ id: string; visibility: string }>(member, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Private account', visibility: 'PRIVATE' }),
+    });
+    assert.equal(privateAsset.visibility, 'PRIVATE');
+    const householdAsset = await ok<{ id: string; visibility: string }>(member, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'INSURANCE', assetName: 'Household policy', visibility: 'HOUSEHOLD' }),
+    });
+    assert.equal(householdAsset.visibility, 'HOUSEHOLD');
+    assert.equal((await call(member, '/api/v1/financial-assets', {
+      method: 'POST',
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Legacy account', visibility: 'LEGACY' }),
+    })).status, 400);
+    assert.equal((await call(member, '/api/v1/documents', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: 'Legacy file.pdf', documentType: 'OTHER', visibility: 'LEGACY', storageUrl: 'https://files.example/legacy.pdf' }),
+    })).status, 400);
+    assert.equal((await call(member, `/api/v1/financial-assets/${privateAsset.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility: 'LEGACY' }),
+    })).status, 400);
+    assert.equal((await call(member, `/api/v1/financial-assets/${householdAsset.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility: 'LEGACY' }),
+    })).status, 400);
+    assert.equal((await call(member, `/api/v1/documents/${medical.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility: 'LEGACY' }),
+    })).status, 400);
+    assert.equal((await prisma.financialAsset.findUnique({ where: { id: privateAsset.id } }))?.visibility, 'PRIVATE');
+    assert.equal((await prisma.financialAsset.findUnique({ where: { id: householdAsset.id } }))?.visibility, 'HOUSEHOLD');
+
+    await prisma.financialAsset.update({ where: { id: privateAsset.id }, data: { visibility: 'LEGACY', familyAccessible: false } });
+    const historical = await ok<{ id: string; visibility: string }>(member, `/api/v1/financial-assets/${privateAsset.id}`);
+    assert.equal(historical.visibility, 'LEGACY');
+    assert.equal((await call(owner, `/api/v1/financial-assets/${privateAsset.id}`)).status, 404);
+    const attached = await ok<{ id: string; visibility: string }>(member, '/api/v1/documents', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: 'Historical statement.pdf', documentType: 'BANKING', assetId: privateAsset.id, storageUrl: 'https://files.example/historical.pdf' }),
+    });
+    assert.equal(attached.visibility, 'PRIVATE');
+    assert.equal((await prisma.financialAsset.findUnique({ where: { id: privateAsset.id } }))?.visibility, 'LEGACY');
+
     const legacy = await ok<{ id: string; createdByUserId: string }>(member, '/api/v1/confidential-instructions', {
       method: 'POST',
       body: JSON.stringify({

@@ -67,6 +67,11 @@ export function visibilityFromShareFlag(sharedWithFamily: boolean | undefined, e
   return sharedWithFamily ? 'HOUSEHOLD' : 'PRIVATE';
 }
 
+/** New records and visibility changes may use PRIVATE, SHARED, or HOUSEHOLD. */
+export function writableVisibility(visibility: RecordVisibility): RecordVisibility {
+  return visibility === 'LEGACY' ? 'PRIVATE' : visibility;
+}
+
 export function sharesWithHousehold(visibility: RecordVisibility): boolean {
   return visibility === 'HOUSEHOLD';
 }

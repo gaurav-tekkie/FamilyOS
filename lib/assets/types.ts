@@ -54,7 +54,7 @@ export type AssetInput = {
   helpline?: string | null;
   isCritical?: boolean;
   ownerMemberId?: string | null;
-  visibility?: FinancialAsset['visibility'];
+  visibility?: Exclude<FinancialAsset['visibility'], 'LEGACY'>;
 };
 
 export type AssetPatch = Partial<AssetInput> & {

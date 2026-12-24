@@ -74,7 +74,7 @@ describe('legacy recipient management', () => {
     const world = await setup();
     const account = await ok<{ id: string }>(world.owner, '/api/v1/financial-assets', {
       method: 'POST',
-      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Axis account', visibility: 'LEGACY' }),
+      body: JSON.stringify({ assetType: 'BANK_ACCOUNT', assetName: 'Axis account', visibility: 'PRIVATE' }),
     });
     const file = await ok<{ id: string }>(world.owner, '/api/v1/documents', {
       method: 'POST',

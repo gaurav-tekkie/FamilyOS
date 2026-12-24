@@ -35,7 +35,7 @@ export type DocumentCreate = {
   documentType?: DocumentResponse['documentType'];
   expiryDate?: string | null;
   isSharedWithFamily?: boolean;
-  visibility?: DocumentResponse['visibility'];
+  visibility?: Exclude<DocumentResponse['visibility'], 'LEGACY'>;
   sharedWithUserIds?: string[];
   sharedEditorIds?: string[];
 };
@@ -46,7 +46,7 @@ export type DocumentUpdate = {
   documentType?: DocumentResponse['documentType'];
   expiryDate?: string | null;
   isSharedWithFamily?: boolean;
-  visibility?: DocumentResponse['visibility'];
+  visibility?: Exclude<DocumentResponse['visibility'], 'LEGACY'>;
   sharedWithUserIds?: string[];
   sharedEditorIds?: string[];
   lastReviewedAt?: string | null;

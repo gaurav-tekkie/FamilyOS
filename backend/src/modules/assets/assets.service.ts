@@ -8,7 +8,7 @@ import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import { recordActivity } from '../notifications/activity.js';
 import type { VaultScope } from '../families/family.service.js';
-import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, visibilityFromShareFlag } from '../vault/permissions.js';
+import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, visibilityFromShareFlag, writableVisibility } from '../vault/permissions.js';
 import { familyRepository } from '../families/index.js';
 import type { AssetResponse, AssetWrite, NomineeResponse, NomineeWrite } from './assets.types.js';
 import type { AssetListFilter, AssetRepository } from './assets.repository.js';
@@ -47,7 +47,7 @@ export class AssetService {
     if (ownerMemberId && !scope.memberIds.has(ownerMemberId) && !scope.canManageVault) {
       throw new AppError(403, 'Forbidden', 'You can only create records you own');
     }
-    const visibility = visibilityFromShareFlag(input.familyAccessible, input.visibility);
+    const visibility = writableVisibility(visibilityFromShareFlag(input.familyAccessible, input.visibility));
     const created = await this.assets.create({
       familyId,
       ownerMemberId,
@@ -99,7 +99,7 @@ export class AssetService {
     const current = await this.requireAsset(familyId, assetId, actorId);
     if (!canReadAsset(scope, actorId, current)) throw new AppError(404, 'Not Found', 'Asset not found');
     const nextVisibility = input.visibility !== undefined || input.familyAccessible !== undefined
-      ? visibilityFromShareFlag(input.familyAccessible, input.visibility)
+      ? writableVisibility(visibilityFromShareFlag(input.familyAccessible, input.visibility))
       : undefined;
     const sharingChanged = nextVisibility !== undefined && nextVisibility !== current.visibility;
     const sharesChanged = input.sharedWithUserIds !== undefined || input.sharedEditorIds !== undefined;

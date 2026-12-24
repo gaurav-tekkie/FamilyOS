@@ -7,7 +7,7 @@ import { assetRepository } from '../assets/assets.repository.js';
 import { familyRepository } from '../families/index.js';
 import { recordActivity } from '../notifications/activity.js';
 import type { VaultScope } from '../families/family.service.js';
-import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, visibilityFromShareFlag } from '../vault/permissions.js';
+import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, visibilityFromShareFlag, writableVisibility } from '../vault/permissions.js';
 import type { RecordVisibility } from '@prisma/client';
 import { notificationRepository } from '../notifications/notifications.repository.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
@@ -54,7 +54,7 @@ export class DocumentService {
     this.assertOwnRecord(scope, actorId, ownerMemberId);
     await this.assertOwner(familyId, ownerMemberId);
     const createdByUserId = parent?.createdByUserId ?? actorId;
-    const visibility = parent ? parent.visibility : visibilityFromShareFlag(input.isSharedWithFamily, input.visibility);
+    const visibility = writableVisibility(parent ? parent.visibility : visibilityFromShareFlag(input.isSharedWithFamily, input.visibility));
     const created = await this.documents.create({
       familyId,
       assetId: input.assetId ?? null,
@@ -153,7 +153,7 @@ export class DocumentService {
     const current = await this.requireDocument(familyId, documentId, actorId);
     await this.assertCanEdit(scope, actorId, current);
     const nextVisibility = input.visibility !== undefined || input.isSharedWithFamily !== undefined
-      ? visibilityFromShareFlag(input.isSharedWithFamily, input.visibility)
+      ? writableVisibility(visibilityFromShareFlag(input.isSharedWithFamily, input.visibility))
       : undefined;
     const sharingChanged = nextVisibility !== undefined && nextVisibility !== current.visibility;
     const sharesChanged = input.sharedWithUserIds !== undefined || input.sharedEditorIds !== undefined;
