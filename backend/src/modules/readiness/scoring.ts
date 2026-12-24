@@ -195,7 +195,7 @@ function scoreVisibility(input: ScoreInputData): DimensionResult {
 }
 
 function accessDecision(shared: boolean, visibility: ScoreAsset['visibility'], reviewedAt: Date | null, legacyPrepared: boolean): 'prepared' | 'unknown' {
-  if (shared || visibility === 'HOUSEHOLD' || visibility === 'SHARED' || visibility === 'LEGACY') return 'prepared';
+  if (shared || visibility === 'HOUSEHOLD' || visibility === 'SHARED') return 'prepared';
   if (reviewedAt || legacyPrepared) return 'prepared';
   return 'unknown';
 }

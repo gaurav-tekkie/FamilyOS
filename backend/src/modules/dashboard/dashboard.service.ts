@@ -1,7 +1,7 @@
 import { dateOnly, decimal, iso } from '../../utils/http.js';
 import { familyRepository } from '../families/index.js';
 import type { FamilyService } from '../families/family.service.js';
-import { canViewDocument } from '../vault/permissions.js';
+import { canViewDocument, storedVisibility } from '../vault/permissions.js';
 import type { FamilyResponse } from '../families/families.types.js';
 import type { DashboardRepository } from './dashboard.repository.js';
 
@@ -114,7 +114,10 @@ export class DashboardService {
     const documents = storedDocuments.filter((document) => canSeeDocument(scope, actorId, document, visibleAssetIds));
     const metrics = buildMetrics(visibleAssets, documents);
     const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
-    const findings = await this.dashboard.openActionFindings(family.id);
+    const standing = await this.families.membershipStanding(family.id, actorId);
+    const findings = standing.role === 'OWNER' || standing.role === 'ADMIN' || standing.accessLevel >= 4
+      ? await this.dashboard.openActionFindings(family.id)
+      : [];
     return {
       summary: {
         family,
@@ -241,7 +244,7 @@ export class DashboardService {
     for (const asset of visibleAssets) {
       const ordinary = canSeeAsset({ ...scope, legacyAssetIds: new Set() }, actorId, asset);
       const shared = isCurrentlyShared({
-        visibility: asset.visibility ?? (asset.familyAccessible ? 'HOUSEHOLD' : 'PRIVATE'),
+        visibility: storedVisibility(asset.visibility),
         ownerUserId: asset.createdByUserId ?? null,
         shareUserIds: sharesByAsset.get(asset.id) ?? [],
         activeMemberUserIds,
@@ -255,7 +258,7 @@ export class DashboardService {
       if (document.assetId && visibleAssetIds.has(document.assetId)) continue;
       const ordinary = canSeeDocument({ ...scope, legacyDocumentIds: new Set() }, actorId, document, visibleAssetIds);
       const shared = isCurrentlyShared({
-        visibility: document.visibility ?? (document.isSharedWithFamily ? 'HOUSEHOLD' : 'PRIVATE'),
+        visibility: storedVisibility(document.visibility),
         ownerUserId: document.createdByUserId ?? document.uploadedById,
         shareUserIds: sharesByDocument.get(document.id) ?? [],
         activeMemberUserIds,
@@ -364,7 +367,7 @@ function canSeeAsset(scope: VaultView, actorId: string, asset: { id: string; fam
   return canViewDocument({
     actorId,
     createdByUserId: asset.createdByUserId,
-    visibility: asset.visibility ?? (asset.familyAccessible ? 'HOUSEHOLD' : 'PRIVATE'),
+    visibility: storedVisibility(asset.visibility),
     sharedWithActor: scope.assetShares.has(asset.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
@@ -382,7 +385,7 @@ function canSeeDocument(
   return canViewDocument({
     actorId,
     createdByUserId: document.createdByUserId ?? document.uploadedById,
-    visibility: document.visibility ?? (document.isSharedWithFamily ? 'HOUSEHOLD' : 'PRIVATE'),
+    visibility: storedVisibility(document.visibility),
     sharedWithActor: Boolean(document.id && scope.documentShares.has(document.id)),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,

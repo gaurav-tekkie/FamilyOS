@@ -125,7 +125,11 @@ export default function HomeScreen() {
       await readinessApi.calculateAssessment();
       await load();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : 'Could not recalculate readiness');
+      if (cause instanceof ApiError && cause.status === 403) {
+        router.push('/readiness');
+      } else {
+        setError(cause instanceof ApiError ? cause.message : 'Could not recalculate readiness');
+      }
     } finally {
       setRecalculating(false);
     }

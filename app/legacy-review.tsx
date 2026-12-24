@@ -31,6 +31,8 @@ export default function LegacyReviewScreen() {
   const [secretOpen, setSecretOpen] = useState(false);
   const [shareId, setShareId] = useState<string | null>(null);
   const [password, setPassword] = useState('');
+  const [activatePassword, setActivatePassword] = useState('');
+  const [activateOpen, setActivateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<{ kind: 'secret' | 'guide'; id: string; title: string } | null>(null);
@@ -105,11 +107,30 @@ export default function LegacyReviewScreen() {
 
   async function setPlanStatus(status: 'ACTIVE' | 'PAUSED') {
     if (!rule) return;
+    if (status === 'ACTIVE') {
+      setActivateOpen(true);
+      return;
+    }
     try {
       await legacyApi.updateRule(rule.id, { status });
       await load();
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not update the plan'));
+    }
+  }
+
+  async function activatePlan() {
+    if (activatePassword.trim() === '') {
+      setError('Enter your password to activate plan checks.');
+      return;
+    }
+    try {
+      await legacyApi.activateLegacySetup(activatePassword);
+      setActivatePassword('');
+      setActivateOpen(false);
+      await load();
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not activate this plan'));
     }
   }
 
@@ -230,9 +251,26 @@ export default function LegacyReviewScreen() {
           <Text style={styles.link}>Change check-in preference</Text>
         </Pressable>
         {rule ? (
-          <Pressable style={styles.card} onPress={() => void setPlanStatus(rule.status === 'PAUSED' ? 'ACTIVE' : 'PAUSED')}>
-            <Text style={styles.link}>{rule.status === 'PAUSED' ? 'Resume plan checks' : 'Pause plan checks'}</Text>
+          <Pressable style={styles.card} onPress={() => void setPlanStatus(rule.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE')}>
+            <Text style={styles.link}>{rule.status === 'ACTIVE' ? 'Pause plan checks' : 'Activate plan checks'}</Text>
           </Pressable>
+        ) : null}
+        {activateOpen ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Activate plan checks</Text>
+            <Text style={styles.body}>Your plan stays private. Activation starts check-in monitoring and does not share anything now.</Text>
+            <TextInput
+              accessibilityLabel="Password to activate plan checks"
+              secureTextEntry
+              value={activatePassword}
+              onChangeText={setActivatePassword}
+              placeholder="Password"
+              style={styles.input}
+            />
+            <Pressable style={styles.card} onPress={() => void activatePlan()}>
+              <Text style={styles.link}>Confirm activation</Text>
+            </Pressable>
+          </View>
         ) : null}
         <Pressable style={styles.card} onPress={() => goBackOr('/legacy')}>
           <Text style={styles.link}>Back to your plan</Text>

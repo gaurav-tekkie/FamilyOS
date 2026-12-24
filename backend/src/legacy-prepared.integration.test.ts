@@ -5,6 +5,7 @@ import pg from 'pg';
 import { app } from './app.js';
 import { prisma } from './config/prisma.js';
 import { evaluateLegacyReleases, legacyAutomationEnabled, respondToRequest } from './modules/legacy/legacy-release.service.js';
+import { activateLegacyPlan } from './test/legacy-activate.js';
 import { applyTestMigrations } from './test/migrate.js';
 import { simulateConfirmedOwnerContact } from './test/owner-contact.js';
 
@@ -110,7 +111,7 @@ describe('prepared-only legacy plans', () => {
     const world = await setup({ helpers: 2, approvals: 2 });
     await reachFinal(world);
     await prisma.familyMember.update({ where: { id: world.otherProfileId }, data: { isExecutor: false } });
-    await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
     assert.equal((await latest(world.familyId))?.state, 'ON_HOLD');
     assert.equal(await grantCount(world.familyId), 0);
     assert.equal(await sees(world.parul, world.documentId), false);
@@ -120,7 +121,7 @@ describe('prepared-only legacy plans', () => {
     const world = await setup({ helpers: 2, approvals: 2 });
     await reachFinal(world);
     await ok(world.other, '/api/v1/family/leave', { method: 'POST', body: JSON.stringify({ confirmation: 'LEAVE' }) });
-    await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
     assert.notEqual((await latest(world.familyId))?.state, 'RELEASED');
     assert.equal(await grantCount(world.familyId), 0);
     assert.equal(await sees(world.parul, world.documentId), false);
@@ -130,7 +131,7 @@ describe('prepared-only legacy plans', () => {
     const world = await setup({ helpers: 1, approvals: 2 });
     await runClock(world);
     const saved = await rules(world.owner);
-    assert.equal(saved.some((rule) => rule.id === world.ruleId && rule.status === 'ACTIVE'), true);
+    assert.equal(saved.some((rule) => rule.id === world.ruleId && rule.status === 'PAUSED'), true);
     const recipients = await prisma.legacyItemRecipient.count({ where: { familyId: world.familyId, subjectId: world.documentId } });
     assert.equal(recipients, 1);
     assert.equal(await sees(world.parul, world.documentId), false);
@@ -140,8 +141,8 @@ describe('prepared-only legacy plans', () => {
     const world = await setup({ helpers: 2, approvals: 2 });
     await reachHelpers(world);
     await respondToRequest(world.familyId, world.parul.user.id, await requestId(world.familyId, world.parul.user.id), 'APPROVE', password, world.afterGrace);
-    await evaluateLegacyReleases(world.afterGrace, { enabled: true });
-    await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
     assert.equal((await latest(world.familyId))?.state, 'AWAITING_HELPER_APPROVAL');
     assert.equal(await grantCount(world.familyId), 0);
   });
@@ -149,9 +150,9 @@ describe('prepared-only legacy plans', () => {
   it('does not let a saved approval count of one bypass the minimum', async () => {
     const world = await setup({ helpers: 2, approvals: 1 });
     assert.equal((await rules(world.owner)).find((rule) => rule.id === world.ruleId)?.requiredApprovals, 1);
-    await evaluateLegacyReleases(world.missed, { enabled: true });
+    await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
     assert.equal((await latest(world.familyId))?.state, 'ON_HOLD');
-    await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
     assert.equal(await grantCount(world.familyId), 0);
     assert.equal(await sees(world.parul, world.documentId), false);
   });
@@ -161,8 +162,8 @@ describe('prepared-only legacy plans', () => {
     await reachHelpers(world);
     await prisma.familyMember.update({ where: { id: world.otherProfileId }, data: { isExecutor: false } });
     await respondToRequest(world.familyId, world.parul.user.id, await requestId(world.familyId, world.parul.user.id), 'APPROVE', password, world.afterGrace);
-    await evaluateLegacyReleases(world.afterGrace, { enabled: true });
-    await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
     assert.equal((await latest(world.familyId))?.state, 'ON_HOLD');
     assert.equal(await grantCount(world.familyId), 0);
   });
@@ -237,6 +238,10 @@ async function setup(options: { helpers: 0 | 1 | 2; approvals: number }): Promis
     method: 'POST',
     body: JSON.stringify({ inactivityDays: 10, requiredApprovals: options.approvals, ownerReleaseEnabled: true, status: 'ACTIVE' }),
   });
+  if (options.helpers >= 2 && options.approvals >= 2) await activateLegacyPlan(base, owner, password);
+  else if (options.approvals < 2) {
+    await prisma.legacyReleaseRule.update({ where: { id: rule.id }, data: { status: 'ACTIVE' } });
+  }
   const start = new Date('2026-04-01T00:00:00.000Z');
   await prisma.legacyReleaseRule.updateMany({ where: { familyId: family.id, ownerUserId: owner.user.id }, data: { lastOwnerCheckInAt: start } });
   const missed = new Date(start.getTime() + 10 * day + 60_000);
@@ -249,15 +254,15 @@ async function setup(options: { helpers: 0 | 1 | 2; approvals: number }): Promis
 }
 
 async function runClock(world: World): Promise<void> {
-  await evaluateLegacyReleases(world.missed, { enabled: true });
-  await evaluateLegacyReleases(world.afterGrace, { enabled: true });
-  await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+  await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
+  await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
+  await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
 }
 
 async function reachHelpers(world: World): Promise<void> {
-  await evaluateLegacyReleases(world.missed, { enabled: true });
+  await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
   await simulateConfirmedOwnerContact(world.familyId, 'GRACE_OWNER');
-  await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+  await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
   assert.equal((await latest(world.familyId))?.state, 'AWAITING_HELPER_APPROVAL');
 }
 
@@ -265,7 +270,7 @@ async function reachFinal(world: World): Promise<void> {
   await reachHelpers(world);
   await respondToRequest(world.familyId, world.parul.user.id, await requestId(world.familyId, world.parul.user.id), 'APPROVE', password, world.afterGrace);
   await respondToRequest(world.familyId, world.other.user.id, await requestId(world.familyId, world.other.user.id), 'APPROVE', password, world.afterGrace);
-  await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+  await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
   assert.equal((await latest(world.familyId))?.state, 'FINAL_NOTICE');
   await simulateConfirmedOwnerContact(world.familyId, 'FINAL_OWNER');
 }

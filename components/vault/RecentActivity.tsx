@@ -14,6 +14,7 @@ export type VaultEntry = {
   meta: string;
   detail: string;
   badge: string;
+  note?: string;
   shared?: boolean;
   badgeTone: 'added' | 'refreshed' | 'uploaded';
   ios: SFSymbol;
@@ -156,6 +157,7 @@ export function RecentActivity({ entries, filter, filterCount, onClearFilter, on
                   <Text style={styles.detail} numberOfLines={1}>
                     {entry.detail}
                   </Text>
+                  {entry.note ? <Text style={styles.note}>{entry.note}</Text> : null}
                 </View>
               </Pressable>
               <View style={styles.trailing}>
@@ -337,6 +339,13 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     color: stitchColors.onSurfaceVariant,
     opacity: 0.8,
+  },
+  note: {
+    marginTop: 4,
+    fontFamily: stitchFontFamily,
+    fontSize: 12,
+    lineHeight: 16,
+    color: stitchColors.onSurfaceVariant,
   },
   trailing: {
     flexDirection: 'row',

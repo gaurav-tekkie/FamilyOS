@@ -4,6 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
 import { app } from './app.js';
 import { prisma } from './config/prisma.js';
+import { activateLegacyPlan } from './test/legacy-activate.js';
 import { applyTestMigrations } from './test/migrate.js';
 
 const password = 'password1';
@@ -111,6 +112,8 @@ describe('independent Legacy plans', () => {
     });
     await ok(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
     await ok(world.parul, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    await activateLegacyPlan(base, world.owner, password);
+    await activateLegacyPlan(base, world.parul, password);
 
     const ownerSetup = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup');
     const parulSetup = await ok<Setup>(world.parul, '/api/v1/legacy-release-rules/setup');

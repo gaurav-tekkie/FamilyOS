@@ -173,7 +173,7 @@ export default function LegacySetupScreen() {
   async function saveCheckIn() {
     const rules = await legacyApi.listRules();
     if (rules[0]) await legacyApi.updateRule(rules[0].id, { inactivityDays: days });
-    else await legacyApi.createRule({ inactivityDays: days, requiredApprovals: 2, ownerReleaseEnabled: true, status: 'ACTIVE' });
+    else await legacyApi.createRule({ inactivityDays: days, requiredApprovals: 2, ownerReleaseEnabled: false, status: 'PAUSED' });
   }
 
   async function finish() {

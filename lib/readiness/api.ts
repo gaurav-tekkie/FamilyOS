@@ -31,6 +31,7 @@ export type ReadinessAssessment = {
   dimensions?: ReadinessDimension[];
   coverage?: ReadinessCoverage[];
   criticalGaps?: string[];
+  scope?: 'household' | 'summary';
 };
 
 export type ReadinessHistory = {

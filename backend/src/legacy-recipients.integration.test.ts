@@ -5,6 +5,7 @@ import pg from 'pg';
 import { app } from './app.js';
 import { prisma } from './config/prisma.js';
 import { evaluateLegacyReleases, respondToRequest } from './modules/legacy/legacy-release.service.js';
+import { activateLegacyPlan } from './test/legacy-activate.js';
 import { applyTestMigrations } from './test/migrate.js';
 import { simulateConfirmedOwnerContact } from './test/owner-contact.js';
 
@@ -155,15 +156,15 @@ describe('legacy recipient management', () => {
     const world = await setup();
     await save(world.owner, 'DOCUMENT', world.documentId, [world.parulProfileId]);
     await arm(world);
-    await evaluateLegacyReleases(world.missed, { enabled: true });
+    await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
     await simulateConfirmedOwnerContact(world.familyId, 'GRACE_OWNER');
-    await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
     await save(world.owner, 'DOCUMENT', world.documentId, [world.strangerProfileId]);
     await approve(world, world.parul.user.id, world.afterGrace);
     await approve(world, world.other.user.id, world.afterGrace);
-    await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
     await simulateConfirmedOwnerContact(world.familyId, 'FINAL_OWNER');
-    await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
     assert.equal(await sees(world.parul, world.documentId), true);
     assert.equal(await sees(world.stranger, world.documentId), false);
     assert.equal(await sees(world.other, world.documentId), false);
@@ -174,14 +175,14 @@ describe('legacy recipient management', () => {
     await save(world.owner, 'CONFIDENTIAL', world.noteId, [world.parulProfileId]);
     assert.equal((await call(world.parul, `/api/v1/confidential-instructions/${world.noteId}`)).status, 404);
     await arm(world);
-    await evaluateLegacyReleases(world.missed, { enabled: true });
+    await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
     await simulateConfirmedOwnerContact(world.familyId, 'GRACE_OWNER');
-    await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
     await approve(world, world.parul.user.id, world.afterGrace);
     await approve(world, world.other.user.id, world.afterGrace);
-    await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
     await simulateConfirmedOwnerContact(world.familyId, 'FINAL_OWNER');
-    await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
     const note = await ok<{ instructionText: string | null }>(world.parul, `/api/v1/confidential-instructions/${world.noteId}`);
     assert.equal(note.instructionText?.includes(phrase), true);
     assert.equal((await call(world.stranger, `/api/v1/confidential-instructions/${world.noteId}`)).status, 404);
@@ -200,6 +201,25 @@ describe('legacy recipient management', () => {
       body: JSON.stringify({ token: invite.joinUrl.split('/').pop(), choice: 'restore' }),
     });
     assert.equal((await call(world.parul, `/api/v1/confidential-instructions/${world.noteId}`)).status, 404);
+  });
+
+  it('does not grant access when recipients change after a completed release', async () => {
+    const world = await setup();
+    await save(world.owner, 'DOCUMENT', world.documentId, [world.parulProfileId]);
+    await arm(world);
+    await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
+    await simulateConfirmedOwnerContact(world.familyId, 'GRACE_OWNER');
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
+    await approve(world, world.parul.user.id, world.afterGrace);
+    await approve(world, world.other.user.id, world.afterGrace);
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
+    await simulateConfirmedOwnerContact(world.familyId, 'FINAL_OWNER');
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
+    assert.equal(await sees(world.parul, world.documentId), true);
+    await save(world.owner, 'DOCUMENT', world.documentId, [world.parulProfileId, world.strangerProfileId]);
+    assert.equal(await sees(world.stranger, world.documentId), false);
+    assert.equal((await call(world.stranger, `/api/v1/documents/${world.documentId}`)).status, 404);
+    assert.equal(await sees(world.parul, world.documentId), true);
   });
 });
 
@@ -263,6 +283,7 @@ async function arm(world: World): Promise<void> {
     method: 'POST',
     body: JSON.stringify({ inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: true, status: 'ACTIVE' }),
   });
+  await activateLegacyPlan(base, world.owner, password);
   await prisma.legacyReleaseRule.updateMany({ where: { familyId: world.familyId, ownerUserId: world.owner.user.id }, data: { lastOwnerCheckInAt: new Date('2026-02-01T00:00:00.000Z') } });
 }
 

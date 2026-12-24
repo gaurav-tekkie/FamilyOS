@@ -63,7 +63,7 @@ A new case for the same check-in timestamp is not opened after a cancel, release
 
 Released access is read-only. Grants do not allow editing, resharing, deleting, or changing the owner.
 
-Leaving the household revokes that person's grants and invalidates their pending helper requests. If too few helpers remain, the open case goes `ON_HOLD`. Rejoining within 30 days, or after 30 days, does not recreate the grant. Archiving a member, deleting their account, or making them inactive removes them from new releases because the grant check requires an active membership and a live login. Assignments are not moved to another member when ownership transfers.
+Leaving the household revokes that person's grants and invalidates their pending helper requests. If too few helpers remain, the open case goes `ON_HOLD`. If the departing person is the plan author, their household rule is disabled, open verification is cancelled, grants issued through that plan are revoked, and a paused personal plan is created without helpers, recipients, grants, or cases. Rejoining within 30 days, or after 30 days, does not recreate the grant and does not reactivate the old rule. Archiving a member, deleting their account, or making them inactive removes them from new releases because the grant check requires an active membership and a live login. Assignments are not moved to another member when ownership transfers.
 
 ## Recipients
 

@@ -802,10 +802,12 @@ async function saveDraftNominee(assetId: string, draft: AssetDraft): Promise<voi
   });
 }
 
+const OLDER_LEGACY_NOTE = 'This is an older record setting. It does not mean the record has been released.';
+
 function visibilityLabel(visibility: string | undefined, shared: boolean): string {
   if (visibility === 'HOUSEHOLD') return 'Household';
   if (visibility === 'SHARED') return 'Shared';
-  if (visibility === 'LEGACY') return 'Legacy';
+  if (visibility === 'LEGACY') return 'Legacy (older setting)';
   if (visibility === 'PRIVATE') return 'Private';
   return shared ? 'Household' : 'Private';
 }
@@ -821,6 +823,7 @@ function toAssetEntry(asset: FinancialAsset): VaultEntry {
     meta: assetMeta(asset),
     detail: assetDetail(asset),
     badge: visibilityLabel(asset.visibility, asset.familyAccessible),
+    note: asset.visibility === 'LEGACY' ? OLDER_LEGACY_NOTE : undefined,
     shared: asset.familyAccessible,
     badgeTone: attention ? 'uploaded' : 'added',
     ios: icon.ios,
@@ -842,6 +845,7 @@ function toEntry(document: VaultDocument): VaultEntry {
     meta: documentMeta(document),
     detail: documentDetail(document),
     badge: visibilityLabel(document.visibility, document.isSharedWithFamily),
+    note: document.visibility === 'LEGACY' ? OLDER_LEGACY_NOTE : undefined,
     shared: document.isSharedWithFamily,
     badgeTone: attention ? 'uploaded' : 'added',
     ios: icon.ios,

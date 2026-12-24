@@ -1,7 +1,7 @@
 import { Prisma, type LegacySubjectType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
-import { recipientCatalog } from './legacy-release.service.js';
+import { assertLegacyPassword, listPlanHelpers, recipientCatalog } from './legacy-release.service.js';
 import { assertPlanAuthor, planRuleKey } from './plan-author.js';
 
 type SelectedItem = { subjectType: LegacySubjectType; subjectId: string };
@@ -25,6 +25,7 @@ export async function readPlanSetup(familyId: string, actorId: string) {
     selectedItems: readSelected(setup?.selectedItems),
     exclusions: exclusions.map((row) => ({ subjectType: row.subjectType, subjectId: row.subjectId })),
     helperMemberIds: await readHelperMemberIds(familyId, actorId),
+    ruleStatus: rule?.status ?? null,
     hasExistingPlan: Boolean(setup?.confirmedAt || savedRule || recipientCount > 0),
     completeness: {
       eligibleCount: catalog.items.length,
@@ -89,16 +90,70 @@ export async function confirmPlanSetup(familyId: string, actorId: string) {
   const rule = await prisma.legacyReleaseRule.findUnique({ where: planRuleKey(familyId, actorId) });
   if (!rule) {
     await prisma.legacyReleaseRule.create({
-      data: { familyId, ownerUserId: actorId, inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: true, status: 'ACTIVE' },
+      data: { familyId, ownerUserId: actorId, inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: false, status: 'PAUSED' },
     });
-  } else if (rule.status === 'DISABLED') {
-    await prisma.legacyReleaseRule.update({ where: { id: rule.id }, data: { status: 'ACTIVE', updatedAt: new Date() } });
   }
   const now = new Date();
   await prisma.legacyPlanSetup.upsert({
     where: { familyId_ownerUserId: { familyId, ownerUserId: actorId } },
     create: { familyId, ownerUserId: actorId, currentStep: 9, selectedItems: [], confirmedAt: now, updatedAt: now },
     update: { currentStep: 9, confirmedAt: now, updatedAt: now },
+  });
+  return readPlanSetup(familyId, actorId);
+}
+
+export async function activatePlanSetup(familyId: string, actorId: string, password: string | undefined) {
+  await assertPlanAuthor(familyId, actorId);
+  await assertLegacyPassword(actorId, password, 'legacy-activate');
+  const membership = await prisma.familyMembership.findFirst({ where: { familyId, userId: actorId }, select: { id: true } });
+  if (!membership) throw new AppError(403, 'Forbidden', 'Only a current household member can activate a Legacy plan');
+  const rule = await prisma.legacyReleaseRule.findUnique({ where: planRuleKey(familyId, actorId) });
+  if (!rule) throw new AppError(409, 'Conflict', 'Save and confirm the Legacy plan before activating it');
+  if (rule.status === 'ACTIVE') return readPlanSetup(familyId, actorId);
+  const setup = await prisma.legacyPlanSetup.findUnique({ where: { familyId_ownerUserId: { familyId, ownerUserId: actorId } } });
+  if (!setup?.confirmedAt) throw new AppError(409, 'Conflict', 'Confirm the Legacy plan before activating it');
+  if (!rule.inactivityDays || rule.inactivityDays <= 0) {
+    throw new AppError(409, 'Conflict', 'Choose a check-in period before activating this plan');
+  }
+  if (rule.requiredApprovals < 2) {
+    throw new AppError(409, 'Conflict', 'At least two trusted helpers must agree before this plan can be activated');
+  }
+  const held = await prisma.legacyVerificationCase.findFirst({
+    where: { familyId, state: 'ON_HOLD', rule: { ownerUserId: actorId } },
+    select: { id: true },
+  });
+  if (held) throw new AppError(409, 'Conflict', 'This plan cannot be activated while a dispute is still open');
+  const helpers = await listPlanHelpers(familyId, actorId);
+  if (helpers.length < 2 || helpers.length < rule.requiredApprovals) {
+    throw new AppError(409, 'Conflict', 'Choose at least two eligible trusted helpers from this household');
+  }
+  const catalog = await recipientCatalog(familyId, actorId);
+  const exclusions = await prisma.legacyItemExclusion.findMany({ where: { familyId, ownerUserId: actorId } });
+  const excluded = new Set(exclusions.map((row) => `${row.subjectType}:${row.subjectId}`));
+  const incomplete = catalog.items.some((item) => item.recipients.length === 0 && !excluded.has(`${item.subjectType}:${item.subjectId}`));
+  if (incomplete) throw new AppError(409, 'Conflict', 'Finish choosing recipients or keep-private choices before activating this plan');
+  const eligiblePeople = new Set(catalog.people.filter((person) => person.eligible).map((person) => person.memberId));
+  const recipients = await prisma.legacyItemRecipient.findMany({
+    where: { familyId, createdByUserId: actorId },
+    select: { memberId: true },
+  });
+  if (recipients.some((row) => !eligiblePeople.has(row.memberId))) {
+    throw new AppError(409, 'Conflict', 'Each recipient must be an eligible adult in this household');
+  }
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.legacyReleaseRule.update({
+      where: { id: rule.id },
+      data: { status: 'ACTIVE', lastOwnerCheckInAt: now, updatedAt: now },
+    });
+    await tx.familyAuditEvent.create({
+      data: {
+        familyId,
+        actorUserId: actorId,
+        eventType: 'LegacyPlanActivated',
+        message: 'The Legacy plan was activated. Nothing was released.',
+      },
+    });
   });
   return readPlanSetup(familyId, actorId);
 }

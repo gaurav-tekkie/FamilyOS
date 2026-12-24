@@ -24,7 +24,8 @@ export class LegacyService {
   async save(familyId: string, actorId: string, input: LegacyRuleWrite): Promise<LegacyRuleResponse> {
     await this.families.authorizeMember(familyId, actorId);
     await assertPlanAuthor(familyId, actorId);
-    const saved = toRule(await this.legacy.save(familyId, actorId, input));
+    const current = await this.legacy.findOwn(familyId, actorId);
+    const saved = toRule(await this.legacy.save(familyId, actorId, writableRule(input, current?.status ?? null)));
     if (saved.status !== 'ACTIVE') await pauseOpenVerification(familyId, actorId);
     await recordActivity({
       familyId,
@@ -47,7 +48,7 @@ export class LegacyService {
     await this.families.authorizeMember(familyId, actorId);
     await assertPlanAuthor(familyId, actorId);
     try {
-      const saved = toRule(await this.legacy.create(familyId, actorId, input));
+      const saved = toRule(await this.legacy.create(familyId, actorId, writableRule(input, null)));
       if (saved.status !== 'ACTIVE') await pauseOpenVerification(familyId, actorId);
       await recordActivity({
         familyId,
@@ -71,7 +72,7 @@ export class LegacyService {
     await this.families.authorizeMember(familyId, actorId);
     await assertPlanAuthor(familyId, actorId);
     const current = await this.requireOwnRule(familyId, ruleId, actorId);
-    const saved = toRule(await this.legacy.update(current.id, input));
+    const saved = toRule(await this.legacy.update(current.id, writableRule(input, current.status)));
     if (saved.status !== 'ACTIVE') await pauseOpenVerification(familyId, actorId);
     await recordActivity({
       familyId,
@@ -106,6 +107,13 @@ export class LegacyService {
     if (!rule || rule.ownerUserId !== actorId) throw new AppError(404, 'Not Found', 'Legacy release rule not found');
     return rule;
   }
+}
+
+function writableRule<T extends Partial<LegacyRuleWrite>>(input: T, currentStatus: LegacyRuleWrite['status'] | null): T {
+  if (input.status !== 'ACTIVE') return input;
+  if (currentStatus === 'ACTIVE') return input;
+  if (currentStatus == null) return { ...input, status: 'PAUSED' };
+  throw new AppError(409, 'Conflict', 'Activate this Legacy plan with your password after setup is complete');
 }
 
 function toRule(rule: LegacyReleaseRule): LegacyRuleResponse {

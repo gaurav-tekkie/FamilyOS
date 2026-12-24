@@ -8,7 +8,7 @@ import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import { recordActivity } from '../notifications/activity.js';
 import type { VaultScope } from '../families/family.service.js';
-import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, visibilityFromShareFlag, writableVisibility } from '../vault/permissions.js';
+import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, storedVisibility, visibilityFromShareFlag, writableVisibility } from '../vault/permissions.js';
 import { familyRepository } from '../families/index.js';
 import type { AssetResponse, AssetWrite, NomineeResponse, NomineeWrite } from './assets.types.js';
 import type { AssetListFilter, AssetRepository } from './assets.repository.js';
@@ -407,7 +407,7 @@ function recordAccess(scope: VaultScope, actorId: string, asset: FinancialAsset)
   return {
     actorId,
     createdByUserId: asset.createdByUserId,
-    visibility: asset.visibility,
+    visibility: storedVisibility(asset.visibility),
     sharedWithActor: scope.assetShares.has(asset.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
@@ -431,7 +431,7 @@ function toAsset(asset: FinancialAsset, createdByName: string | null = null, sha
     renewalDate: dateOnly(asset.renewalDate),
     documentAvailable: asset.documentAvailable ?? false,
     familyAccessible: asset.visibility === 'HOUSEHOLD',
-    visibility: asset.visibility,
+    visibility: storedVisibility(asset.visibility),
     sharedWith,
     notes: asset.notes,
     policyNumber: asset.policyNumber,

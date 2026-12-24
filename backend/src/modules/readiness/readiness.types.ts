@@ -38,6 +38,7 @@ export type AssessmentResponse = ScoreResponse & {
   dimensions: DimensionResponse[];
   coverage: CoverageResponse[];
   criticalGaps: string[];
+  scope: 'household' | 'summary';
 };
 
 export type HistoryResponse = {

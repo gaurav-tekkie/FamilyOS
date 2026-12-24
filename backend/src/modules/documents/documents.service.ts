@@ -7,7 +7,7 @@ import { assetRepository } from '../assets/assets.repository.js';
 import { familyRepository } from '../families/index.js';
 import { recordActivity } from '../notifications/activity.js';
 import type { VaultScope } from '../families/family.service.js';
-import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, visibilityFromShareFlag, writableVisibility } from '../vault/permissions.js';
+import { canCreateOwnDocument, canDeleteDocument, canEditDocument, canManageDocumentAccess, canViewDocument, sharesWithHousehold, storedVisibility, visibilityFromShareFlag, writableVisibility } from '../vault/permissions.js';
 import type { RecordVisibility } from '@prisma/client';
 import { notificationRepository } from '../notifications/notifications.repository.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
@@ -384,7 +384,7 @@ function canMaintainDocument(scope: VaultScope, actorId: string, document: Pick<
 }
 
 function canReadAsset(scope: VaultScope, actorId: string, asset: { id: string; createdByUserId: string | null; visibility: RecordVisibility }): boolean {
-  return canViewDocument(recordAccess(scope, actorId, asset, scope.assetShares, scope.legacyAssetIds));
+  return canViewDocument(recordAccess(scope, actorId, { ...asset, visibility: storedVisibility(asset.visibility) }, scope.assetShares, scope.legacyAssetIds));
 }
 
 function recordAccess(
@@ -397,7 +397,7 @@ function recordAccess(
   return {
     actorId,
     createdByUserId: record.createdByUserId,
-    visibility: record.visibility,
+    visibility: storedVisibility(record.visibility),
     sharedWithActor: shares.has(record.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,
@@ -480,7 +480,7 @@ function canReadDocument(
   return canViewDocument({
     actorId,
     createdByUserId: creatorId(document),
-    visibility: document.visibility,
+    visibility: storedVisibility(document.visibility),
     sharedWithActor: scope.documentShares.has(document.id),
     legacyReleased: scope.legacyReleased,
     actorIsExecutor: scope.actorIsExecutor,

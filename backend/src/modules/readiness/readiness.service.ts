@@ -16,7 +16,7 @@ export class ReadinessService {
     await this.families.authorizeMember(familyId, actorId);
     const assessment = await this.readiness.findAssessment(familyId);
     if (!assessment) throw new AppError(404, 'Not Found', 'Readiness assessment not found');
-    return toAssessment(assessment);
+    return this.present(familyId, actorId, assessment);
   }
 
   async calculate(familyId: string, actorId: string): Promise<AssessmentResponse> {
@@ -38,7 +38,7 @@ export class ReadinessService {
     };
     const assessment = await this.readiness.saveAssessment(familyId, scores);
     await this.readiness.addHistory(familyId, scores);
-    return toAssessment(assessment);
+    return this.present(familyId, actorId, assessment);
   }
 
   async history(familyId: string, actorId: string): Promise<HistoryResponse[]> {
@@ -48,6 +48,7 @@ export class ReadinessService {
 
   async listFindings(familyId: string, actorId: string, includeDeleted: boolean, status?: FindingStatus, severity?: FindingSeverity): Promise<FindingResponse[]> {
     await this.families.authorizeMember(familyId, actorId);
+    if (!(await this.canSeeHouseholdReadiness(familyId, actorId))) return [];
     return (await this.readiness.listFindings(familyId, includeDeleted, status, severity)).map(toFinding);
   }
 
@@ -127,6 +128,17 @@ export class ReadinessService {
     return toOnboarding(await this.readiness.saveOnboarding(familyId, completedPercentage));
   }
 
+  private async canSeeHouseholdReadiness(familyId: string, actorId: string): Promise<boolean> {
+    const standing = await this.families.membershipStanding(familyId, actorId);
+    return standing.role === 'OWNER' || standing.accessLevel >= 4 || standing.role === 'ADMIN';
+  }
+
+  private async present(familyId: string, actorId: string, assessment: ReadinessAssessment): Promise<AssessmentResponse> {
+    const full = toAssessment(assessment);
+    if (await this.canSeeHouseholdReadiness(familyId, actorId)) return { ...full, scope: 'household' };
+    return redactAssessment(full);
+  }
+
   private async requireFinding(familyId: string, findingId: string): Promise<ReadinessFinding> {
     const finding = await this.readiness.findFinding(familyId, findingId);
     if (!finding) throw new AppError(404, 'Not Found', 'Finding not found');
@@ -152,6 +164,30 @@ function toAssessment(assessment: ReadinessAssessment): AssessmentResponse {
     dimensions: readDimensions(assessment.dimensionStatus),
     coverage: readCoverage(assessment.coverage),
     criticalGaps: readGaps(assessment.criticalGaps),
+    scope: 'household',
+  };
+}
+
+function redactAssessment(assessment: AssessmentResponse): AssessmentResponse {
+  return {
+    ...assessment,
+    scope: 'summary',
+    visibilityScore: null,
+    familyAccessScore: null,
+    documentationScore: null,
+    continuityScore: null,
+    financialHygieneScore: null,
+    coverage: [],
+    criticalGaps: assessment.assessmentComplete
+      ? []
+      : ['Household readiness is incomplete. The Owner or a Full Access member can review the household details.'],
+    dimensions: assessment.dimensions.map((dimension) => ({
+      ...dimension,
+      score: null,
+      note: dimension.status === 'insufficient' || dimension.status === 'not_assessed'
+        ? 'This household area still needs a manager review.'
+        : 'This household area has been assessed.',
+    })),
   };
 }
 

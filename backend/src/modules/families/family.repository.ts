@@ -16,6 +16,10 @@ export type CreateMembershipData = {
 export class FamilyRepository {
   constructor(private readonly db: PrismaClient) {}
 
+  withClient(db: Prisma.TransactionClient): FamilyRepository {
+    return new FamilyRepository(db as unknown as PrismaClient);
+  }
+
   findById(id: string): Promise<Family | null> {
     return this.db.family.findUnique({ where: { id } });
   }
@@ -314,6 +318,7 @@ export class FamilyRepository {
       orderBy: { createdAt: 'asc' },
     });
     if (!profile) return;
+    const restoredIds: string[] = [];
     const assets = await this.db.$queryRaw<{ id: string; familyId: string }[]>`
       SELECT id::text AS id, family_id::text AS "familyId"
       FROM financial_assets
@@ -335,6 +340,7 @@ export class FamilyRepository {
         },
       });
       await this.db.assetShare.deleteMany({ where: { assetId: asset.id } });
+      restoredIds.push(asset.id);
     }
     const documents = await this.db.$queryRaw<{ id: string; familyId: string }[]>`
       SELECT id::text AS id, family_id::text AS "familyId"
@@ -356,6 +362,7 @@ export class FamilyRepository {
         },
       });
       await this.db.documentShare.deleteMany({ where: { documentId: document.id } });
+      restoredIds.push(document.id);
     }
     const notes = await this.db.$queryRaw<{ id: string; familyId: string }[]>`
       SELECT instruction_id::text AS id, family_id::text AS "familyId"
@@ -370,6 +377,13 @@ export class FamilyRepository {
       await this.db.confidentialInstruction.update({
         where: { id: note.id },
         data: { family: { connect: { id: targetFamilyId } }, updatedAt: new Date() },
+      });
+      restoredIds.push(note.id);
+    }
+    if (restoredIds.length > 0) {
+      await this.db.legacyItemExclusion.updateMany({
+        where: { ownerUserId: userId, subjectId: { in: restoredIds } },
+        data: { familyId: targetFamilyId },
       });
     }
   }
@@ -404,7 +418,7 @@ export class FamilyRepository {
     return others === 0;
   }
 
-  async movePersonalRecords(sourceFamilyId: string, userId: string, targetFamilyId: string, targetMemberId: string): Promise<void> {
+  async movePersonalRecords(sourceFamilyId: string, userId: string, targetFamilyId: string, targetMemberId: string, createdOnly = false): Promise<void> {
     await this.db.$executeRaw`
       UPDATE financial_assets
       SET origin_family_id = family_id
@@ -438,11 +452,13 @@ export class FamilyRepository {
         AND: [
           notDeleted,
           {
-            OR: [
-              ...(memberIds.length > 0 ? [{ ownerMemberId: { in: memberIds } }] : []),
-              { createdByUserId: userId },
-              { ownerMemberId: null, uploadedById: userId },
-            ],
+            OR: createdOnly
+              ? [{ createdByUserId: userId }]
+              : [
+                  ...(memberIds.length > 0 ? [{ ownerMemberId: { in: memberIds } }] : []),
+                  { createdByUserId: userId },
+                  { ownerMemberId: null, uploadedById: userId },
+                ],
           },
         ],
       },
@@ -451,10 +467,12 @@ export class FamilyRepository {
       where: {
         familyId: sourceFamilyId,
         ...notDeleted,
-        OR: [
-          ...(memberIds.length > 0 ? [{ ownerMemberId: { in: memberIds } }] : []),
-          { createdByUserId: userId },
-        ],
+        OR: createdOnly
+          ? [{ createdByUserId: userId }]
+          : [
+              ...(memberIds.length > 0 ? [{ ownerMemberId: { in: memberIds } }] : []),
+              { createdByUserId: userId },
+            ],
       },
     });
     const movingAssets = new Set(ownedAssets.map((asset) => asset.id));

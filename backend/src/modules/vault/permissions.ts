@@ -75,3 +75,8 @@ export function writableVisibility(visibility: RecordVisibility): RecordVisibili
 export function sharesWithHousehold(visibility: RecordVisibility): boolean {
   return visibility === 'HOUSEHOLD';
 }
+
+/** Visibility is required. A missing value is treated as private and never inferred from share booleans. */
+export function storedVisibility(visibility: RecordVisibility | null | undefined): RecordVisibility {
+  return visibility ?? 'PRIVATE';
+}

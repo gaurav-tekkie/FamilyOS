@@ -67,6 +67,14 @@ describe('readiness scoring', () => {
     assert.equal(result.dimensions.find((item) => item.key === 'visibilityScore')?.status, 'assessed');
   });
 
+  it('does not treat an older Legacy visibility label as a reviewed access choice', () => {
+    const result = scoreReadiness(base({
+      assets: [asset({ id: 'a1', assetType: 'BANK_ACCOUNT', institutionName: 'Bank', visibility: 'LEGACY' })],
+    }));
+    assert.equal(result.visibilityScore, null);
+    assert.equal(result.dimensions.find((item) => item.key === 'visibilityScore')?.status, 'insufficient');
+  });
+
   it('counts a shared record as an access decision', () => {
     const result = scoreReadiness(base({
       assets: [asset({ id: 'a1', assetType: 'BANK_ACCOUNT', institutionName: 'Bank', familyAccessible: true, visibility: 'HOUSEHOLD' })],

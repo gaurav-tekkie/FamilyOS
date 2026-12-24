@@ -1,5 +1,7 @@
 # Legacy end-to-end security audit
 
+Historical audit evidence from 18 December 2026. Later release rules are in `docs/legacy-release-blueprint.md` and `docs/legacy-release-notes.md`.
+
 Audit date: 18 December 2026. Automated release stayed off. Tests used synthetic households on `familyos_test`. The live development database was queried read-only for attachment assignments. No historical rows were deleted or merged.
 
 This module is not production-ready. The security checks below passed on the test database. Real notification delivery, a live multi-day monitor run, and a helper dispute were not verified on a device.

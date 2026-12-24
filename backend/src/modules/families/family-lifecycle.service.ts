@@ -1,11 +1,13 @@
 import type { FamilyMember, FamilyRole } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
 import { phoneKey } from '../../utils/phone.js';
 import { userRepository } from '../auth/user.repository.js';
 import { activeLegacyGrants } from '../legacy/legacy-access.js';
-import { revokeLegacyAccessForUser } from '../legacy/legacy-release.service.js';
+import { handoffAuthorLegacyPlan, revokeLegacyAccessForUser } from '../legacy/legacy-release.service.js';
 import { notificationRepository } from '../notifications/notifications.repository.js';
-import { familyRepository, restoreUntilFrom, type RestorationProfile } from './family.repository.js';
+import { familyRepository, restoreUntilFrom, type FamilyRepository, type RestorationProfile } from './family.repository.js';
+import { failHouseholdTransitionIfRequested } from './household-transition.js';
 import { canDeleteHousehold, canLeaveHousehold, canReceiveOwnership, canTransferOwnership, isFullAccess } from './member-permissions.js';
 
 export type EligibleOwner = {
@@ -119,7 +121,7 @@ export class FamilyLifecycleService {
       eventType: 'FamilyLeaveInitiated',
       message: `${name} started leaving ${context.familyName}`,
     });
-    const created = await this.spinOut(userId, context.familyId, true);
+    const created = await this.spinOut(userId, context.familyId, true, false);
     await this.families.recordAudit({
       familyId: context.familyId,
       actorUserId: userId,
@@ -223,7 +225,7 @@ export class FamilyLifecycleService {
     });
     let created = { familyId: membership.familyId, familyName: membership.family.familyName };
     for (const row of memberships) {
-      const personal = await this.spinOut(row.userId, membership.familyId, false);
+      const personal = await this.spinOut(row.userId, membership.familyId, false, false);
       await this.families.recordAudit({
         familyId: personal.familyId,
         actorUserId: row.userId,
@@ -386,35 +388,65 @@ export class FamilyLifecycleService {
     return targetUserId;
   }
 
-  private async spinOut(userId: string, sourceFamilyId: string, remember: boolean): Promise<{ familyId: string; familyName: string }> {
-    const user = await this.users.findActiveById(userId);
-    if (!user) throw new AppError(404, 'Not Found', 'User not found');
-    if (remember) await this.rememberDeparture(sourceFamilyId, userId, user.mobile);
-    await this.families.revokeCreatorSharing(sourceFamilyId, userId);
-    await revokeLegacyAccessForUser(userId);
-    const home = await this.families.soloHome(userId, sourceFamilyId);
-    const familyName = home?.familyName ?? `${user.fullName.trim()}'s family`;
-    const familyId = home?.id ?? (await this.families.createWithOwner(familyName, userId)).id;
-    const profileId = home?.profileId ?? (await this.families.createOwnerProfile({
-      familyId,
-      userId,
-      fullName: user.fullName.trim(),
-      mobile: user.mobile,
-      email: user.email,
-    })).id;
-    await this.families.movePersonalRecords(sourceFamilyId, userId, familyId, profileId);
-    const old = await this.families.findMembership(sourceFamilyId, userId);
-    if (old) await this.families.deleteMembership(old.id);
-    await this.families.detachProfiles(sourceFamilyId, userId);
-    return { familyId, familyName };
+  async releaseRemovedMember(userId: string, sourceFamilyId: string): Promise<{ familyId: string; familyName: string }> {
+    const released = await this.spinOut(userId, sourceFamilyId, false, true);
+    await this.families.recordAudit({
+      familyId: sourceFamilyId,
+      actorUserId: userId,
+      eventType: 'FamilyMemberRemoved',
+      message: 'A member was removed. Their personal records stayed with them.',
+    });
+    return released;
   }
 
-  private async rememberDeparture(familyId: string, userId: string, mobile: string | null): Promise<void> {
+  private async spinOut(userId: string, sourceFamilyId: string, remember: boolean, createdOnly: boolean): Promise<{ familyId: string; familyName: string }> {
+    const user = await this.users.findActiveById(userId);
+    if (!user) throw new AppError(404, 'Not Found', 'User not found');
+    return prisma.$transaction(async (tx) => {
+      const families = this.families.withClient(tx);
+      if (remember) await this.rememberDeparture(sourceFamilyId, userId, user.mobile, families);
+      await families.revokeCreatorSharing(sourceFamilyId, userId);
+      await revokeLegacyAccessForUser(userId, new Date(), tx);
+      failHouseholdTransitionIfRequested('sharing');
+      const home = await families.soloHome(userId, sourceFamilyId);
+      const familyName = home?.familyName ?? `${user.fullName.trim()}'s family`;
+      const familyId = home?.id ?? (await families.createWithOwner(familyName, userId)).id;
+      const profileId = home?.profileId ?? (await families.createOwnerProfile({
+        familyId,
+        userId,
+        fullName: user.fullName.trim(),
+        mobile: user.mobile,
+        email: user.email,
+      })).id;
+      await families.movePersonalRecords(sourceFamilyId, userId, familyId, profileId, createdOnly);
+      failHouseholdTransitionIfRequested('records');
+      const reason = remember ? 'AUTHOR_LEFT_HOUSEHOLD' : createdOnly ? 'AUTHOR_REMOVED' : 'AUTHOR_HOUSEHOLD_DISSOLVED';
+      const frozen = await handoffAuthorLegacyPlan({ userId, sourceFamilyId, targetFamilyId: familyId, reason }, new Date(), tx);
+      if (frozen) {
+        await families.recordAudit({
+          familyId: sourceFamilyId,
+          actorUserId: userId,
+          eventType: 'LegacyPlanFrozen',
+          message: reason === 'AUTHOR_REMOVED'
+            ? 'The personal Legacy plan was paused because the author was removed. Nothing was released.'
+            : 'The personal Legacy plan was paused because the author left the household. Nothing was released.',
+        });
+      }
+      failHouseholdTransitionIfRequested('freeze');
+      const old = await families.findMembership(sourceFamilyId, userId);
+      if (old) await families.deleteMembership(old.id);
+      await families.detachProfiles(sourceFamilyId, userId);
+      failHouseholdTransitionIfRequested('membership');
+      return { familyId, familyName };
+    }, { timeout: 30_000, maxWait: 10_000 });
+  }
+
+  private async rememberDeparture(familyId: string, userId: string, mobile: string | null, families: FamilyRepository = this.families): Promise<void> {
     const key = phoneKey(mobile);
     if (!key) return;
     const [membership, profiles] = await Promise.all([
-      this.families.findMembership(familyId, userId),
-      this.families.listActiveMembers(familyId),
+      families.findMembership(familyId, userId),
+      families.listActiveMembers(familyId),
     ]);
     if (!membership) return;
     const mine = profiles.filter((profile) => profile.userId === userId);
@@ -431,7 +463,7 @@ export class FamilyLifecycleService {
       isGuardian: profile.isGuardian,
       isPrimaryFinancialManager: profile.isPrimaryFinancialManager,
     }));
-    await this.families.rememberDeparture({
+    await families.rememberDeparture({
       familyId,
       userId,
       phoneKey: key,

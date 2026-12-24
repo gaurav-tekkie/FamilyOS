@@ -141,7 +141,7 @@ export class AuthService {
     }
     if (!(await this.passwordResets.recentlyIssued(user.id))) {
       const issued = await this.passwordResets.issue(user.id);
-      await deliverPasswordResetCode({ email, mobile }, issued.code);
+      await deliverPasswordResetCode({ email: user.email, mobile: user.mobile }, issued.code);
     }
     return { message };
   }

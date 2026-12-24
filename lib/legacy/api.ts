@@ -111,6 +111,7 @@ export type LegacyPlanSetup = {
   selectedItems: LegacySetupItem[];
   exclusions: LegacySetupItem[];
   helperMemberIds?: string[];
+  ruleStatus?: 'ACTIVE' | 'PAUSED' | 'DISABLED' | null;
   hasExistingPlan: boolean;
   completeness: {
     eligibleCount: number;
@@ -138,6 +139,10 @@ export function saveLegacyHelpers(memberIds: string[]): Promise<LegacyPlanSetup>
 
 export function confirmLegacySetup(): Promise<LegacyPlanSetup> {
   return api<LegacyPlanSetup>('/legacy-release-rules/setup/confirm', { method: 'POST' });
+}
+
+export function activateLegacySetup(password: string): Promise<LegacyPlanSetup> {
+  return api<LegacyPlanSetup>('/legacy-release-rules/setup/activate', { method: 'POST', body: { password } });
 }
 
 export function deleteLegacyPlan(password: string): Promise<LegacyPlanSetup> {

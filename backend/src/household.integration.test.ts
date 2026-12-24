@@ -158,8 +158,9 @@ describe('household linking and vault sharing', () => {
     assert.equal(removed.status, 204);
     const afterRemove = await ok<Member[]>(owner, '/api/v1/families/members');
     assert.equal(afterRemove.length, 1);
-    const lost = await call(spouse, '/api/v1/documents');
-    assert.equal(lost.status, 404);
+    const personal = await ok<Family>(spouse, '/api/v1/families/current');
+    assert.notEqual(personal.id, family.id);
+    assert.deepEqual(await ok<Doc[]>(spouse, '/api/v1/documents'), []);
   });
 
   it('keeps private documents with the owner until they are explicitly shared', async () => {
@@ -261,7 +262,9 @@ describe('household linking and vault sharing', () => {
     assert.deepEqual((await ok<Doc[]>(spouse, '/api/v1/documents')).map((document) => document.id), [shared.id]);
 
     assert.equal((await call(owner, `/api/v1/families/members/${profile.id}`, { method: 'DELETE' })).status, 204);
-    assert.equal((await call(spouse, '/api/v1/families/current')).status, 404);
+    const removedHome = await ok<Family>(spouse, '/api/v1/families/current');
+    assert.notEqual(removedHome.id, (await ok<Family>(owner, '/api/v1/families/current')).id);
+    assert.equal((await call(spouse, `/api/v1/documents/${shared.id}`)).status, 404);
     await addMember(owner, { fullName: 'Edge Spouse', relationship: 'SPOUSE', mobile: phone });
     assert.equal((await ok<Family>(spouse, '/api/v1/families/current')).id, (await ok<Family>(owner, '/api/v1/families/current')).id);
     assert.deepEqual((await ok<Doc[]>(spouse, '/api/v1/documents')).map((document) => document.fileName), ['Edge Shared']);

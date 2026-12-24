@@ -35,15 +35,22 @@ export function legacyAutomationEnabled(): boolean {
   return process.env.LEGACY_RELEASE_AUTOMATION === 'true';
 }
 
-export async function evaluateLegacyReleases(now = new Date(), options?: { enabled?: boolean }): Promise<number> {
+export async function evaluateLegacyReleases(now = new Date(), options?: { enabled?: boolean; familyId?: string }): Promise<number> {
   const enabled = options?.enabled ?? legacyAutomationEnabled();
   if (!enabled) return 0;
-  const rules = await prisma.legacyReleaseRule.findMany({ where: { status: 'ACTIVE', inactivityDays: { gt: 0 } } });
+  const rules = await prisma.legacyReleaseRule.findMany({
+    where: {
+      status: 'ACTIVE',
+      inactivityDays: { gt: 0 },
+      ...(options?.familyId ? { familyId: options.familyId } : {}),
+    },
+  });
   for (const rule of rules) {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_KEY})`;
       const current = await tx.legacyReleaseRule.findUnique({ where: { id: rule.id } });
       if (!current || current.status !== 'ACTIVE' || !current.inactivityDays || current.inactivityDays <= 0) return;
+      if (!(await authorStillInHousehold(tx, current.familyId, current.ownerUserId))) return;
       await advanceRule(tx, current, now);
     });
   }
@@ -369,8 +376,150 @@ export async function pauseOpenVerification(familyId: string, actorId: string, n
   });
 }
 
-export async function revokeLegacyAccessForUser(userId: string, now = new Date()): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+export type LegacyHandoffReason = 'AUTHOR_LEFT_HOUSEHOLD' | 'AUTHOR_REMOVED' | 'AUTHOR_HOUSEHOLD_DISSOLVED';
+
+export async function handoffAuthorLegacyPlan(
+  input: { userId: string; sourceFamilyId: string; targetFamilyId: string; reason: LegacyHandoffReason },
+  now = new Date(),
+  tx?: Tx,
+): Promise<boolean> {
+  if (input.sourceFamilyId === input.targetFamilyId) return false;
+  if (tx) return freezeAndCopyPlan(tx, input, now);
+  return prisma.$transaction(async (inner) => freezeAndCopyPlan(inner, input, now));
+}
+
+async function freezeAndCopyPlan(
+  tx: Tx,
+  input: { userId: string; sourceFamilyId: string; targetFamilyId: string; reason: LegacyHandoffReason },
+  now: Date,
+): Promise<boolean> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_KEY})`;
+    const sourceRule = await tx.legacyReleaseRule.findUnique({ where: planRuleKey(input.sourceFamilyId, input.userId) });
+    const sourceSetup = await tx.legacyPlanSetup.findUnique({
+      where: { familyId_ownerUserId: { familyId: input.sourceFamilyId, ownerUserId: input.userId } },
+    });
+    const sourceHelpers = await tx.legacyPlanHelper.count({ where: { familyId: input.sourceFamilyId, ownerUserId: input.userId } });
+    const sourceRecipients = await tx.legacyItemRecipient.findMany({
+      where: { familyId: input.sourceFamilyId, createdByUserId: input.userId },
+      select: { subjectType: true, subjectId: true },
+    });
+    const sourceExclusions = await tx.legacyItemExclusion.findMany({
+      where: { familyId: input.sourceFamilyId, ownerUserId: input.userId },
+    });
+    const sourceIsLive = Boolean(
+      sourceSetup
+      || (sourceRule && sourceRule.status !== 'DISABLED')
+      || sourceHelpers > 0
+      || sourceRecipients.length > 0
+      || sourceExclusions.length > 0,
+    );
+    if (!sourceRule && !sourceIsLive) return false;
+
+    const openCases = await tx.legacyVerificationCase.findMany({
+      where: { familyId: input.sourceFamilyId, state: { in: [...OPEN_STATES] }, rule: { ownerUserId: input.userId } },
+      select: { id: true },
+    });
+    for (const item of openCases) {
+      await cancelCase(tx, item.id, input.userId, now, input.reason);
+    }
+    await tx.legacyVerificationRequest.updateMany({
+      where: { status: 'PENDING', case: { familyId: input.sourceFamilyId, rule: { ownerUserId: input.userId } } },
+      data: { status: 'INVALIDATED' },
+    });
+    await tx.legacyReleaseGrant.updateMany({
+      where: { revokedAt: null, case: { familyId: input.sourceFamilyId, rule: { ownerUserId: input.userId } } },
+      data: { revokedAt: now },
+    });
+    if (sourceRule && sourceRule.status !== 'DISABLED') {
+      await tx.legacyReleaseRule.update({
+        where: { id: sourceRule.id },
+        data: { status: 'DISABLED', updatedAt: now },
+      });
+    }
+    if (sourceSetup?.confirmedAt) {
+      await tx.legacyPlanSetup.update({
+        where: { id: sourceSetup.id },
+        data: { confirmedAt: null, updatedAt: now },
+      });
+    }
+    await tx.legacyPlanHelper.deleteMany({ where: { familyId: input.sourceFamilyId, ownerUserId: input.userId } });
+    await tx.legacyItemRecipient.deleteMany({ where: { familyId: input.sourceFamilyId, createdByUserId: input.userId } });
+
+    const moved = await movedAuthorSubjects(tx, input.targetFamilyId, input.userId);
+    for (const exclusion of sourceExclusions) {
+      if (!moved.has(`${exclusion.subjectType}:${exclusion.subjectId}`)) continue;
+      await tx.legacyItemExclusion.update({
+        where: { id: exclusion.id },
+        data: { familyId: input.targetFamilyId },
+      });
+    }
+
+    const destinationRule = await tx.legacyReleaseRule.findUnique({ where: planRuleKey(input.targetFamilyId, input.userId) });
+    const destinationSetup = await tx.legacyPlanSetup.findUnique({
+      where: { familyId_ownerUserId: { familyId: input.targetFamilyId, ownerUserId: input.userId } },
+    });
+    const destinationHelpers = await tx.legacyPlanHelper.count({ where: { familyId: input.targetFamilyId, ownerUserId: input.userId } });
+    const destinationRecipients = await tx.legacyItemRecipient.count({
+      where: { familyId: input.targetFamilyId, createdByUserId: input.userId },
+    });
+    const destinationLive = Boolean(
+      destinationSetup
+      || (destinationRule && destinationRule.status !== 'DISABLED')
+      || destinationHelpers > 0
+      || destinationRecipients > 0,
+    );
+    if (destinationLive || !sourceIsLive) return true;
+
+    const selected = selectedMovedItems(sourceSetup?.selectedItems, sourceRecipients, moved);
+    if (destinationRule) {
+      await tx.legacyReleaseRule.update({
+        where: { id: destinationRule.id },
+        data: {
+          inactivityDays: sourceRule?.inactivityDays ?? destinationRule.inactivityDays,
+          requiredApprovals: sourceRule?.requiredApprovals ?? destinationRule.requiredApprovals,
+          ownerReleaseEnabled: sourceRule?.ownerReleaseEnabled ?? destinationRule.ownerReleaseEnabled,
+          status: 'PAUSED',
+          lastOwnerCheckInAt: now,
+          updatedAt: now,
+        },
+      });
+    } else {
+      await tx.legacyReleaseRule.create({
+        data: {
+          familyId: input.targetFamilyId,
+          ownerUserId: input.userId,
+          inactivityDays: sourceRule?.inactivityDays ?? null,
+          requiredApprovals: sourceRule?.requiredApprovals ?? 2,
+          ownerReleaseEnabled: sourceRule?.ownerReleaseEnabled ?? false,
+          status: 'PAUSED',
+          lastOwnerCheckInAt: now,
+        },
+      });
+    }
+    await tx.legacyPlanSetup.create({
+      data: {
+        familyId: input.targetFamilyId,
+        ownerUserId: input.userId,
+        currentStep: 1,
+        selectedItems: selected,
+        confirmedAt: null,
+        updatedAt: now,
+      },
+    });
+    return true;
+}
+
+export async function revokeLegacyAccessForUser(userId: string, now = new Date(), tx?: Tx): Promise<void> {
+  if (tx) {
+    await revokeAccessInTx(tx, userId, now);
+    return;
+  }
+  await prisma.$transaction(async (inner) => {
+    await revokeAccessInTx(inner, userId, now);
+  });
+}
+
+async function revokeAccessInTx(tx: Tx, userId: string, now: Date): Promise<void> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_KEY})`;
     await tx.legacyReleaseGrant.updateMany({ where: { recipientUserId: userId, revokedAt: null }, data: { revokedAt: now } });
     await tx.legacyVerificationRequest.updateMany({
@@ -399,7 +548,6 @@ export async function revokeLegacyAccessForUser(userId: string, now = new Date()
         await notifyOnce(tx, row.caseId, row.case.familyId, ownerId, 'ON_HOLD', 'legacy-hold-helper', COPY.hold, null, now);
       }
     }
-  });
 }
 
 export async function verificationStatus(familyId: string, actorId: string, now = new Date()) {
@@ -812,6 +960,10 @@ async function planReadyForVerifiedRelease(familyId: string, ownerId: string, ru
   return designatedRecipientsEligible(prisma, familyId, ownerId);
 }
 
+export async function listPlanHelpers(familyId: string, ownerId: string): Promise<{ memberId: string; userId: string }[]> {
+  return listHelpers(prisma, familyId, ownerId);
+}
+
 async function listHelpers(tx: Tx | typeof prisma, familyId: string, ownerId: string): Promise<{ memberId: string; userId: string }[]> {
   const saved = await tx.legacyPlanHelper.findMany({
     where: { familyId, ownerUserId: ownerId },
@@ -1018,6 +1170,66 @@ async function assertPreparableRecord(familyId: string, actorId: string, subject
   if (!row) throw new AppError(404, 'Not Found', 'Instruction not found');
 }
 
+async function authorStillInHousehold(tx: Tx | typeof prisma, familyId: string, ownerUserId: string): Promise<boolean> {
+  const membership = await tx.familyMembership.findFirst({
+    where: { familyId, userId: ownerUserId },
+    select: { id: true },
+  });
+  if (!membership) return false;
+  const profile = await tx.familyMember.findFirst({
+    where: { familyId, userId: ownerUserId, isDeleted: false },
+    select: { id: true },
+  });
+  return Boolean(profile);
+}
+
+async function movedAuthorSubjects(tx: Tx, familyId: string, userId: string): Promise<Set<string>> {
+  const [assets, documents, notes] = await Promise.all([
+    tx.financialAsset.findMany({
+      where: { familyId, createdByUserId: userId, OR: [{ isDeleted: false }, { isDeleted: null }] },
+      select: { id: true },
+    }),
+    tx.document.findMany({
+      where: { familyId, createdByUserId: userId, assetId: null, OR: [{ isDeleted: false }, { isDeleted: null }] },
+      select: { id: true },
+    }),
+    tx.confidentialInstruction.findMany({
+      where: { familyId, createdByUserId: userId, isDeleted: false },
+      select: { id: true },
+    }),
+  ]);
+  return new Set([
+    ...assets.map((row) => `ASSET:${row.id}`),
+    ...documents.map((row) => `DOCUMENT:${row.id}`),
+    ...notes.map((row) => `CONFIDENTIAL:${row.id}`),
+  ]);
+}
+
+function selectedMovedItems(
+  selectedItems: Prisma.JsonValue | undefined,
+  recipients: { subjectType: LegacySubjectType; subjectId: string }[],
+  moved: Set<string>,
+): { subjectType: LegacySubjectType; subjectId: string }[] {
+  const unique = new Map<string, { subjectType: LegacySubjectType; subjectId: string }>();
+  const add = (subjectType: LegacySubjectType, subjectId: string) => {
+    const key = `${subjectType}:${subjectId}`;
+    if (!moved.has(key) || unique.has(key)) return;
+    unique.set(key, { subjectType, subjectId });
+  };
+  if (Array.isArray(selectedItems)) {
+    for (const row of selectedItems) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const subjectType = 'subjectType' in row ? row.subjectType : null;
+      const subjectId = 'subjectId' in row ? row.subjectId : null;
+      if ((subjectType === 'DOCUMENT' || subjectType === 'ASSET' || subjectType === 'CONFIDENTIAL') && typeof subjectId === 'string') {
+        add(subjectType, subjectId);
+      }
+    }
+  }
+  for (const recipient of recipients) add(recipient.subjectType, recipient.subjectId);
+  return [...unique.values()];
+}
+
 async function openCase(tx: Tx | typeof prisma, familyId: string, ownerUserId: string) {
   return tx.legacyVerificationCase.findFirst({
     where: { familyId, state: { in: [...OPEN_STATES] }, rule: { ownerUserId } },
@@ -1035,6 +1247,10 @@ async function planAuthorForCase(tx: Tx | typeof prisma, caseId: string): Promis
   const row = await tx.legacyVerificationCase.findUnique({ where: { id: caseId }, select: { rule: { select: { ownerUserId: true } } } });
   if (!row) throw new AppError(404, 'Not Found', 'Legacy verification not found');
   return row.rule.ownerUserId;
+}
+
+export async function assertLegacyPassword(userId: string, password: string | undefined, bucket: string): Promise<void> {
+  await assertPassword(userId, password, bucket);
 }
 
 async function assertPassword(userId: string, password: string | undefined, bucket: string): Promise<void> {

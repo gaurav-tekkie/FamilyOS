@@ -6,6 +6,7 @@ import { assertPhoto, readPhoto, writePhoto, type StoredPhoto } from '../familie
 import type { UserRepository } from '../auth/user.repository.js';
 import type { FamilyRepository } from '../families/family.repository.js';
 import type { FamilyService } from '../families/family.service.js';
+import { familyLifecycle } from '../families/family-lifecycle.service.js';
 import { canManageFamilyTree, canRemoveMembers } from '../families/member-permissions.js';
 import { recordActivity } from '../notifications/activity.js';
 import type { CreateMemberInput, FamilyMemberResponse, UpdateMemberInput } from './members.types.js';
@@ -208,16 +209,11 @@ export class MemberService {
     if (!canRemoveMembers(actor, target)) {
       throw new AppError(403, 'Forbidden', target.role === 'OWNER' ? 'Nobody can remove the household owner' : 'Full Access can remove standard members only');
     }
-    const ownedAssets = await this.members.countOwnedAssets(member.id);
-    if (ownedAssets > 0) {
-      throw new AppError(400, 'Bad Request', 'Member still owns assets');
-    }
     if (member.userId) {
-      await this.familyRecords.revokeCreatorSharing(member.familyId, member.userId);
-      const membership = await this.familyRecords.findMembership(member.familyId, member.userId);
-      if (membership && membership.role !== 'OWNER') await this.familyRecords.deleteMembership(membership.id);
+      await familyLifecycle.releaseRemovedMember(member.userId, member.familyId);
+    } else {
+      await this.members.softDelete(member.id);
     }
-    await this.members.softDelete(member.id);
     await recordActivity({
       familyId: member.familyId,
       actorId,

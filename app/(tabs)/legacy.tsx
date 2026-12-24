@@ -26,6 +26,8 @@ export default function LegacyScreen() {
   const [catalog, setCatalog] = useState<RecipientCatalog | null>(null);
   const [learnOpen, setLearnOpen] = useState(false);
   const [password, setPassword] = useState('');
+  const [activatePassword, setActivatePassword] = useState('');
+  const [activating, setActivating] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -71,6 +73,7 @@ export default function LegacyScreen() {
   const remaining = setup?.completeness.remainingCount ?? 0;
   const status = planStatus(verification, setup, prepared);
   const releaseActive = verification?.automaticReleaseActive === true;
+  const needsActivation = setup?.ruleStatus === 'PAUSED' || setup?.ruleStatus === 'DISABLED';
 
   async function checkIn() {
     if (verification?.needsPassword && password.trim() === '') {
@@ -84,6 +87,24 @@ export default function LegacyScreen() {
       setNotice('Check-in saved.');
     } catch (cause) {
       setNotice(authErrorMessage(cause, 'Could not save the check-in'));
+    }
+  }
+
+  async function activatePlan() {
+    if (activatePassword.trim() === '') {
+      setNotice('Enter your password to activate plan checks.');
+      return;
+    }
+    setActivating(true);
+    try {
+      await legacyApi.activateLegacySetup(activatePassword);
+      setActivatePassword('');
+      await load();
+      setNotice('Plan checks are on. Nothing has been shared.');
+    } catch (cause) {
+      setNotice(authErrorMessage(cause, 'Could not activate this plan'));
+    } finally {
+      setActivating(false);
     }
   }
 
@@ -201,6 +222,25 @@ export default function LegacyScreen() {
               </View>
             </View>
 
+            {needsActivation ? (
+              <View style={styles.statusCard}>
+                <Text style={styles.statusTitle}>Your plan is saved and paused</Text>
+                <Text style={styles.statusDetail}>Nothing has been shared. Review your helpers and recipients, then activate plan checks when you are ready. Activation does not release any information.</Text>
+                <TextInput
+                  accessibilityLabel="Password to activate plan checks"
+                  secureTextEntry
+                  value={activatePassword}
+                  onChangeText={setActivatePassword}
+                  placeholder="Password"
+                  placeholderTextColor={stitchColors.onSurfaceVariant}
+                  style={styles.input}
+                />
+                <Pressable accessibilityRole="button" style={styles.primary} onPress={() => void activatePlan()} disabled={activating}>
+                  <Text style={styles.primaryLabel}>{activating ? 'Activating...' : 'Activate plan checks'}</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
             {verification?.needsCheckIn ? (
               <TextInput
                 accessibilityLabel="Password to confirm you are OK"
@@ -281,7 +321,7 @@ export default function LegacyScreen() {
                 <Text style={styles.infoDetail}>
                   {releaseActive
                     ? 'A verified release can share only the items you named, and only after every release check is satisfied.'
-                    : 'Your plan is ready. Information will be shared only after a verified release (completed checks, helper approvals, and final confirmation).'}
+                    : 'Your plan is saved. Automated release is not active. Information is shared only after a verified release, helper approvals, and the final confirmation window.'}
                 </Text>
               </View>
             </View>

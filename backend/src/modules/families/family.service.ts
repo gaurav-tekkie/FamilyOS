@@ -251,8 +251,8 @@ export class FamilyService {
     if (!canRemoveMembers(actor, target)) {
       throw new AppError(403, 'Forbidden', target.role === 'OWNER' ? 'Nobody can remove the household owner' : 'Full Access can remove standard members only');
     }
-    await this.families.revokeCreatorSharing(familyId, membership.userId);
-    await this.families.deleteMembership(membership.id);
+    const { familyLifecycle } = await import('./family-lifecycle.service.js');
+    await familyLifecycle.releaseRemovedMember(membership.userId, familyId);
   }
 
   private async requirePrimary(userId: string) {
@@ -281,6 +281,7 @@ export class FamilyService {
         try {
           await this.families.createMembership({ familyId: profile.familyId, userId, role: 'MEMBER' });
           linked = true;
+          await this.families.restoreOriginRecords(userId, profile.familyId);
         } catch (error) {
           if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
         }

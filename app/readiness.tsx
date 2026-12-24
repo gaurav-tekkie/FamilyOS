@@ -186,12 +186,16 @@ export default function ReadinessScreen() {
           </View>
         </View>
 
-        <View style={styles.actions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Recalculate Readiness" disabled={busy} onPress={() => void calculate()} style={[styles.primary, busy && styles.disabled]}>
-            <MaterialSymbol ios="arrow.triangle.2.circlepath" android="sync" size={18} color="#FFFFFF" />
-            <Text style={styles.primaryLabel}>{busy ? 'Calculating...' : 'Recalculate Readiness'}</Text>
-          </Pressable>
-        </View>
+        {assessment?.scope === 'summary' ? (
+          <Text style={styles.detailHint}>Household details are available to the Owner and Full Access members.</Text>
+        ) : (
+          <View style={styles.actions}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Recalculate Readiness" disabled={busy} onPress={() => void calculate()} style={[styles.primary, busy && styles.disabled]}>
+              <MaterialSymbol ios="arrow.triangle.2.circlepath" android="sync" size={18} color="#FFFFFF" />
+              <Text style={styles.primaryLabel}>{busy ? 'Calculating...' : 'Recalculate Readiness'}</Text>
+            </Pressable>
+          </View>
+        )}
 
         {gaps.length > 0 ? (
           <View style={styles.gapCard}>

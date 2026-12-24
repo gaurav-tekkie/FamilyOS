@@ -5,6 +5,7 @@ import pg from 'pg';
 import { app } from './app.js';
 import { prisma } from './config/prisma.js';
 import { cancelVerification, confirmOwnerCheckIn, evaluateLegacyReleases, respondToRequest } from './modules/legacy/legacy-release.service.js';
+import { activateLegacyPlan } from './test/legacy-activate.js';
 import { applyTestMigrations } from './test/migrate.js';
 import { simulateConfirmedOwnerContact } from './test/owner-contact.js';
 
@@ -63,7 +64,7 @@ after(async () => {
 describe('verified legacy release', () => {
   it('starts verification after a missed check-in and releases nothing', async () => {
     const world = await setup();
-    await evaluateLegacyReleases(world.missed, { enabled: true });
+    await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
     assert.equal((await latestCase(world.familyId))?.state, 'GRACE_PERIOD');
     assert.equal(await grantCount(world.familyId), 0);
     assert.equal(await seesDocument(world.parul, world.documentId), false);
@@ -71,11 +72,11 @@ describe('verified legacy release', () => {
 
   it('cancels verification when the owner checks in during the grace period', async () => {
     const world = await setup();
-    await evaluateLegacyReleases(world.missed, { enabled: true });
+    await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
     await confirmOwnerCheckIn(world.familyId, world.owner.user.id, password, new Date(world.missed.getTime() + 60_000));
     assert.equal((await latestCase(world.familyId))?.state, 'CANCELLED');
     assert.equal(await grantCount(world.familyId), 0);
-    await evaluateLegacyReleases(new Date(world.missed.getTime() + 30 * day), { enabled: true });
+    await evaluateLegacyReleases(new Date(world.missed.getTime() + 30 * day), { enabled: true, familyId: world.familyId });
     assert.equal(await grantCount(world.familyId), 0);
   });
 
@@ -83,7 +84,7 @@ describe('verified legacy release', () => {
     const world = await setup();
     await reachHelpers(world);
     await approve(world, world.parul.user.id, world.afterGrace);
-    await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
     assert.equal((await latestCase(world.familyId))?.state, 'AWAITING_HELPER_APPROVAL');
     assert.equal(await grantCount(world.familyId), 0);
   });
@@ -114,7 +115,7 @@ describe('verified legacy release', () => {
   it('releases once when the worker runs twice', async () => {
     const world = await setup();
     await releaseFully(world);
-    await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+    await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
     assert.equal(await grantCount(world.familyId), 2);
     const notices = await prisma.notification.count({
       where: { familyId: world.familyId, userId: world.parul.user.id, message: 'An item prepared for you in Legacy is now available. Sign in to view it.' },
@@ -165,11 +166,11 @@ describe('verified legacy release', () => {
     await reachHelpers(world);
     await approve(world, world.parul.user.id, world.afterGrace);
     await approve(world, world.other.user.id, world.afterGrace);
-    await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+    await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
     await simulateConfirmedOwnerContact(world.familyId, 'FINAL_OWNER');
     await Promise.all([
       confirmOwnerCheckIn(world.familyId, world.owner.user.id, password, world.afterFinal),
-      evaluateLegacyReleases(world.afterFinal, { enabled: true }),
+      evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId }),
     ]);
     const current = await latestCase(world.familyId);
     const grants = await grantCount(world.familyId);
@@ -180,9 +181,9 @@ describe('verified legacy release', () => {
 
   it('keeps a grace-period case in place across a later evaluation', async () => {
     const world = await setup();
-    await evaluateLegacyReleases(world.missed, { enabled: true });
+    await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
     const first = await latestCase(world.familyId);
-    await evaluateLegacyReleases(new Date(world.missed.getTime() + 60_000), { enabled: true });
+    await evaluateLegacyReleases(new Date(world.missed.getTime() + 60_000), { enabled: true, familyId: world.familyId });
     const second = await latestCase(world.familyId);
     assert.equal(second?.id, first?.id);
     assert.equal(second?.state, 'GRACE_PERIOD');
@@ -249,6 +250,7 @@ async function setup(): Promise<World> {
     method: 'POST',
     body: JSON.stringify({ inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: true, status: 'ACTIVE' }),
   });
+  await activateLegacyPlan(base, owner, password);
   const start = new Date('2026-01-01T00:00:00.000Z');
   await prisma.legacyReleaseRule.updateMany({ where: { familyId: family.id, ownerUserId: owner.user.id }, data: { lastOwnerCheckInAt: start } });
   const missed = new Date(start.getTime() + 10 * day + 60_000);
@@ -258,9 +260,9 @@ async function setup(): Promise<World> {
 }
 
 async function reachHelpers(world: World): Promise<void> {
-  await evaluateLegacyReleases(world.missed, { enabled: true });
+  await evaluateLegacyReleases(world.missed, { enabled: true, familyId: world.familyId });
   await simulateConfirmedOwnerContact(world.familyId, 'GRACE_OWNER');
-  await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+  await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
   assert.equal((await latestCase(world.familyId))?.state, 'AWAITING_HELPER_APPROVAL');
 }
 
@@ -272,11 +274,11 @@ async function releaseFully(world: World): Promise<void> {
   await reachHelpers(world);
   await approve(world, world.parul.user.id, world.afterGrace);
   await approve(world, world.other.user.id, world.afterGrace);
-  await evaluateLegacyReleases(world.afterGrace, { enabled: true });
+  await evaluateLegacyReleases(world.afterGrace, { enabled: true, familyId: world.familyId });
   assert.equal((await latestCase(world.familyId))?.state, 'FINAL_NOTICE');
   assert.equal(await grantCount(world.familyId), 0);
   await simulateConfirmedOwnerContact(world.familyId, 'FINAL_OWNER');
-  await evaluateLegacyReleases(world.afterFinal, { enabled: true });
+  await evaluateLegacyReleases(world.afterFinal, { enabled: true, familyId: world.familyId });
 }
 
 async function latestCase(familyId: string) {

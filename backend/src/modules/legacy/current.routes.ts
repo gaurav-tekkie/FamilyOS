@@ -7,7 +7,7 @@ import { familyService } from '../families/index.js';
 import { LegacyController } from './legacy.controller.js';
 import { legacyService } from './index.js';
 import { cancelVerification, confirmOwnerCheckIn, deleteLegacyPlan, recipientCatalog, replaceRecipients, respondToRequest, verificationStatus } from './legacy-release.service.js';
-import { confirmPlanSetup, readPlanSetup, saveExclusions, savePlanHelpers, savePlanSetup } from './legacy-setup.service.js';
+import { activatePlanSetup, confirmPlanSetup, readPlanSetup, saveExclusions, savePlanHelpers, savePlanSetup } from './legacy-setup.service.js';
 import { legacyRuleSchema, updateLegacyRuleSchema } from './legacy.validation.js';
 
 const controller = new LegacyController(legacyService);
@@ -152,6 +152,15 @@ currentLegacyRouter.post('/setup/confirm', async (req, res, next) => {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
     res.status(200).json(await confirmPlanSetup(family.id, actorId));
+  } catch (error) {
+    next(error);
+  }
+});
+currentLegacyRouter.post('/setup/activate', validateBody(requiredPasswordSchema), async (req, res, next) => {
+  try {
+    const actorId = requireUserId(req);
+    const family = await familyService.currentFamily(actorId);
+    res.status(200).json(await activatePlanSetup(family.id, actorId, req.body.password));
   } catch (error) {
     next(error);
   }

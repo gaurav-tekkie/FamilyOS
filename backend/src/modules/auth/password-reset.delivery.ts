@@ -1,18 +1,62 @@
-// Password-reset delivery is implemented here and left inactive until a messaging plan is purchased.
-// Uncomment the provider calls when SMS or email can be sent.
+export type RecoveryDelivery = {
+  channel: 'email' | 'mobile';
+  destination: string;
+  code: string;
+};
 
-export async function deliverPasswordResetCode(target: { email: string | null; mobile: string | null }, code: string): Promise<void> {
-  const destination = target.mobile ?? target.email;
-  if (!destination) {
-    return;
+export type RecoveryDeliveryResult = {
+  delivered: boolean;
+  provider: string;
+};
+
+const testInbox: RecoveryDelivery[] = [];
+
+/** Test-only inbox. Production and development never read codes from here. */
+export function takeTestRecoveryDelivery(): RecoveryDelivery | null {
+  return testInbox.pop() ?? null;
+}
+
+export function clearTestRecoveryDeliveries(): void {
+  testInbox.length = 0;
+}
+
+export async function deliverPasswordResetCode(target: { email: string | null; mobile: string | null }, code: string): Promise<RecoveryDeliveryResult> {
+  const destination = target.email ?? target.mobile;
+  if (!destination) return { delivered: false, provider: 'none' };
+  const channel: RecoveryDelivery['channel'] = target.email ? 'email' : 'mobile';
+
+  if (process.env.FAMILYOS_TEST_DB === '1') {
+    testInbox.push({ channel, destination, code });
+    return { delivered: true, provider: 'test' };
   }
 
-  // await sendSms(destination, `Your Family OS password reset code is ${code}`);
-  // await sendEmail(destination, 'Your Family OS password reset code', `Your code is ${code}`);
-  void destination;
+  const webhook = process.env.RECOVERY_DELIVERY_URL?.trim();
+  if (!webhook) {
+    console.error('Password reset delivery is not configured');
+    return { delivered: false, provider: 'unconfigured' };
+  }
 
-  // Local testing only. The code is never returned by the API.
-  if (process.env.NODE_ENV !== 'production') {
-    console.log(`Family OS password reset code (local only): ${code}`);
+  try {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    const token = process.env.RECOVERY_DELIVERY_TOKEN?.trim();
+    if (token) headers.authorization = `Bearer ${token}`;
+    const response = await fetch(webhook, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        channel,
+        destination,
+        subject: 'Your Family OS password reset code',
+        text: `Your Family OS password reset code is ${code}. It expires in 15 minutes.`,
+      }),
+    });
+    if (!response.ok) {
+      console.error('Password reset delivery failed');
+      return { delivered: false, provider: 'webhook' };
+    }
+    return { delivered: true, provider: 'webhook' };
+  } catch {
+    console.error('Password reset delivery failed');
+    return { delivered: false, provider: 'webhook' };
   }
 }

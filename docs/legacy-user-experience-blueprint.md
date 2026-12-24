@@ -1,5 +1,7 @@
 # Legacy user experience
 
+Historical setup wording. Current setup rules are in `docs/legacy-user-experience-blueprint-v2.md`.
+
 Legacy is a guided preparation flow and, after a plan is saved, a simple dashboard. It does not share records by itself. The release rules stay in `docs/legacy-release-blueprint.md`.
 
 ## Screen flow

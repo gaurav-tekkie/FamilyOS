@@ -146,6 +146,8 @@ A later, explicit change can set that person to a Standard Member. The transfer 
 
 ## Removing a member
 
+Removal now uses the same personal-record handoff as leave for records the removed person created. The removed person keeps a personal household. Records created by other people stay with the household. The author's household Legacy plan is disabled, and a paused personal plan is created without old helpers, recipients, grants, or verification state.
+
 The Owner may remove a member. Full Access may remove a Standard Member. Nobody may remove the Owner.
 
 When a member is removed:
@@ -161,7 +163,7 @@ Parul belongs to one household. To have a household of her own she either leaves
 
 ## A member who has died
 
-Marking a member as deceased keeps the account, preserves their documents, and leaves them visible in the family tree. Legacy instructions activate only under the release rules already configured for those records.
+There is no deceased-member workflow in the current application. The proposed rules are in `docs/deceased-member-proposal.md`. No one is marked deceased automatically, and a death report does not release confidential information.
 
 ## Checks
 

@@ -1,5 +1,7 @@
 # Family OS database migrations
 
+The repair history below is unchanged. The current migration inventory is in `docs/database-migration-strategy-current.md`.
+
 The backend database is PostgreSQL. Prisma 6.19.3 is the tool that creates and updates its structure. The schema Prisma understands is `backend/prisma/schema.prisma`. The migration history Prisma applies is `backend/prisma/migrations`.
 
 There is also an older `prisma/` directory at the repository root. It is not the schema the API uses. It is the place where the three original migration files were found.

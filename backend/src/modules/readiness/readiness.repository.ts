@@ -158,13 +158,19 @@ export class ReadinessRepository {
       }),
     ]);
 
-    const prepared = new Set(recipients.map((row) => `${row.subjectType}:${row.subjectId}`));
-    const excluded = new Set(exclusions.map((row) => `${row.ownerUserId}:${row.subjectType}:${row.subjectId}`));
-    const held = new Set(holds.map((row) => row.rule.ownerUserId));
+    const activeOwners = new Set(memberships.map((row) => row.userId));
+    const activeSetups = setups.filter((row) => activeOwners.has(row.ownerUserId));
+    const activeHelpers = helpers.filter((row) => activeOwners.has(row.ownerUserId));
+    const activeRules = rules.filter((row) => activeOwners.has(row.ownerUserId));
+    const activeRecipients = recipients.filter((row) => activeOwners.has(row.createdByUserId));
+    const activeExclusions = exclusions.filter((row) => activeOwners.has(row.ownerUserId));
+    const prepared = new Set(activeRecipients.map((row) => `${row.subjectType}:${row.subjectId}`));
+    const excluded = new Set(activeExclusions.map((row) => `${row.ownerUserId}:${row.subjectType}:${row.subjectId}`));
+    const held = new Set(holds.map((row) => row.rule.ownerUserId).filter((ownerUserId) => activeOwners.has(ownerUserId)));
     const owners = [...new Set([
       ...memberships.filter((row) => row.role === 'OWNER').map((row) => row.userId),
-      ...setups.map((row) => row.ownerUserId),
-      ...rules.map((row) => row.ownerUserId),
+      ...activeSetups.map((row) => row.ownerUserId),
+      ...activeRules.map((row) => row.ownerUserId),
     ])];
 
     return {
@@ -197,7 +203,7 @@ export class ReadinessRepository {
       members,
       memberships,
       plans: owners.map((ownerUserId) => {
-        const setup = setups.find((row) => row.ownerUserId === ownerUserId);
+        const setup = activeSetups.find((row) => row.ownerUserId === ownerUserId);
         const eligible = [
           ...assets.filter((asset) => asset.createdByUserId === ownerUserId && !excluded.has(`${ownerUserId}:ASSET:${asset.id}`)).map((asset) => `ASSET:${asset.id}`),
           ...documents.filter((document) => document.createdByUserId === ownerUserId && document.assetId == null && !excluded.has(`${ownerUserId}:DOCUMENT:${document.id}`)).map((document) => `DOCUMENT:${document.id}`),
@@ -206,7 +212,7 @@ export class ReadinessRepository {
         return {
           ownerUserId,
           confirmedAt: setup?.confirmedAt ?? null,
-          helperMemberIds: helpers.filter((row) => row.ownerUserId === ownerUserId).map((row) => row.memberId),
+          helperMemberIds: activeHelpers.filter((row) => row.ownerUserId === ownerUserId).map((row) => row.memberId),
           recipientCount: eligible.filter((key) => prepared.has(key)).length,
           eligibleItemCount: eligible.length,
           onHold: held.has(ownerUserId),
