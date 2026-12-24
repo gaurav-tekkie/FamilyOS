@@ -12,6 +12,7 @@ export const dashboardRouter = Router();
 dashboardRouter.use(authenticate);
 dashboardRouter.get('/home', handler((actorId) => dashboard.home(actorId)));
 dashboardRouter.get('/vault-metrics', handler((actorId) => dashboard.vaultMetrics(actorId)));
+dashboardRouter.get('/vault-summary', handler((actorId) => dashboard.vaultSummary(actorId)));
 dashboardRouter.get('/legacy-status', handler((actorId) => dashboard.legacyStatus(actorId)));
 dashboardRouter.get('/legacy-roles', handler((actorId) => dashboard.legacyRoles(actorId)));
 

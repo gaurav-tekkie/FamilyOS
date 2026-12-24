@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { flow } from '@/constants/flow';
 import { stitchFontFamily } from '@/constants/stitch';
@@ -25,7 +26,12 @@ export function FindingSheet({ visible, busy, error, onClose, onSave }: FindingS
 
   return (
     <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-      <Text style={styles.heading}>Add a finding</Text>
+      <View style={styles.headingRow}>
+        <Text style={styles.heading}>Add a finding</Text>
+        <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} hitSlop={8}>
+          <MaterialSymbol ios="xmark" android="close" size={20} color={flow.muted} />
+        </Pressable>
+      </View>
       <TextInput value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={flow.muted} style={styles.input} />
       <TextInput value={finding} onChangeText={setFinding} placeholder="What needs attention?" placeholderTextColor={flow.muted} multiline style={[styles.input, styles.multiline]} />
       <View style={styles.chips}>
@@ -62,7 +68,8 @@ export function FindingSheet({ visible, busy, error, onClose, onSave }: FindingS
 
 const styles = StyleSheet.create({
   sheet: { gap: 10, padding: 20, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: flow.cream },
-  heading: { fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: flow.ink },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  heading: { flex: 1, fontFamily: stitchFontFamily, fontSize: 20, fontWeight: '700', color: flow.ink },
   input: { borderRadius: 14, borderWidth: 1, borderColor: flow.border, paddingHorizontal: 14, paddingVertical: 12, fontFamily: stitchFontFamily, color: flow.ink, backgroundColor: flow.card },
   multiline: { minHeight: 80, textAlignVertical: 'top' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

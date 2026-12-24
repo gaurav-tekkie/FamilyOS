@@ -28,6 +28,8 @@ const assetFields = {
   sharedWithUserIds: z.array(uuid).optional(),
   sharedEditorIds: z.array(uuid).optional(),
   notes: z.string().nullable().optional(),
+  policyNumber: z.string().trim().max(80).nullable().optional(),
+  helpline: z.string().trim().max(30).nullable().optional(),
   isCritical: z.boolean().optional(),
 };
 

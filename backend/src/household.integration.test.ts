@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
@@ -7,6 +6,7 @@ import { app } from './app.js';
 import { prisma } from './config/prisma.js';
 import { syncVisibleCache } from './modules/documents/visibility-cache.js';
 import { familyRepository } from './modules/families/index.js';
+import { applyTestMigrations } from './test/migrate.js';
 
 const password = 'password1';
 let base = '';
@@ -40,7 +40,7 @@ before(async () => {
   await testDb.connect();
   await testDb.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
   await testDb.end();
-  execSync('npx prisma db push --skip-generate --accept-data-loss', { stdio: 'inherit', env: process.env });
+  applyTestMigrations();
   const constrained = new pg.Client({ connectionString: databaseUrl });
   await constrained.connect();
   await constrained.query(`

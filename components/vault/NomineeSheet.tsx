@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -24,14 +24,17 @@ export function NomineeSheet({ visible, assetName, nominees, busy, error, onClos
   const [share, setShare] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [opened, setOpened] = useState(false);
 
-  useEffect(() => {
-    if (!visible) return;
+  if (visible && !opened) {
+    setOpened(true);
     setName('');
     setShare('');
     setEditingId(null);
     setLocalError(null);
-  }, [visible]);
+  } else if (!visible && opened) {
+    setOpened(false);
+  }
 
   return (
     <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>

@@ -2,8 +2,9 @@ import type { FindingSeverity, FindingStatus, OnboardingProgress, ReadinessAsses
 import { decimal, iso } from '../../utils/http.js';
 import { AppError } from '../../utils/app-error.js';
 import type { FamilyService } from '../families/family.service.js';
-import type { AssessmentResponse, FindingResponse, FindingWrite, HistoryResponse, OnboardingResponse } from './readiness.types.js';
+import type { AssessmentResponse, CoverageResponse, DimensionResponse, FindingResponse, FindingWrite, HistoryResponse, OnboardingResponse } from './readiness.types.js';
 import type { ReadinessRepository, ScoreInput } from './readiness.repository.js';
+import { historyVersion, scoreReadiness } from './scoring.js';
 
 export class ReadinessService {
   constructor(
@@ -20,16 +21,21 @@ export class ReadinessService {
 
   async calculate(familyId: string, actorId: string): Promise<AssessmentResponse> {
     await this.families.authorizeHouseholdProfile(familyId, actorId);
-    const source = await this.readiness.scoreInputs(familyId);
-    const assetCount = source.assets.length;
-    const memberCount = source.members.length;
-    const visibilityScore = ratio(source.assets.filter((asset) => asset.familyAccessible).length, assetCount);
-    const documentationScore = ratio(source.assets.filter((asset) => asset.documentAvailable).length, assetCount);
-    const familyAccessScore = ratio(source.members.filter((member) => member.accessLevel > 0).length, memberCount);
-    const financialHygieneScore = ratio(source.assets.filter((asset) => asset.estimatedValue != null && asset.assetStatus !== 'EXPIRED').length, assetCount);
-    const continuityScore = continuity(source.members.some((member) => member.isExecutor || member.isGuardian), source.hasLegacyRule);
-    const overallScore = round((visibilityScore + documentationScore + familyAccessScore + financialHygieneScore + continuityScore) / 5);
-    const scores: ScoreInput = { overallScore, visibilityScore, familyAccessScore, documentationScore, continuityScore, financialHygieneScore };
+    const scored = scoreReadiness(await this.readiness.scoreInputs(familyId));
+    const scores: ScoreInput = {
+      overallScore: scored.overallScore,
+      visibilityScore: scored.visibilityScore,
+      familyAccessScore: scored.familyAccessScore,
+      documentationScore: scored.documentationScore,
+      continuityScore: scored.continuityScore,
+      financialHygieneScore: scored.financialHygieneScore,
+      scoringVersion: scored.scoringVersion,
+      assessmentComplete: scored.assessmentComplete,
+      partialScore: scored.partialScore,
+      dimensionStatus: scored.dimensions,
+      coverage: scored.coverage,
+      criticalGaps: scored.criticalGaps,
+    };
     const assessment = await this.readiness.saveAssessment(familyId, scores);
     await this.readiness.addHistory(familyId, scores);
     return toAssessment(assessment);
@@ -85,7 +91,22 @@ export class ReadinessService {
   async removeFinding(familyId: string, findingId: string, actorId: string): Promise<void> {
     await this.families.authorizeHouseholdProfile(familyId, actorId);
     const finding = await this.requireFinding(familyId, findingId);
-    await this.readiness.updateFinding(finding.id, { isDeleted: true, updatedAt: new Date() });
+    if (finding.status !== 'RESOLVED') throw new AppError(400, 'Bad Request', 'Resolve the finding before archiving it');
+    await this.readiness.updateFinding(finding.id, { isDeleted: true, archivedAt: new Date(), updatedAt: new Date() });
+  }
+
+  async restoreFinding(familyId: string, findingId: string, actorId: string): Promise<FindingResponse> {
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
+    const finding = await this.readiness.findArchivedFinding(familyId, findingId);
+    if (!finding) throw new AppError(404, 'Not Found', 'Finding not found');
+    return toFinding(await this.readiness.updateFinding(finding.id, { isDeleted: false, archivedAt: null, updatedAt: new Date() }));
+  }
+
+  async purgeFinding(familyId: string, findingId: string, actorId: string): Promise<void> {
+    await this.families.authorizeHouseholdProfile(familyId, actorId);
+    const finding = await this.readiness.findArchivedFinding(familyId, findingId);
+    if (!finding) throw new AppError(404, 'Not Found', 'Finding not found');
+    await this.readiness.purgeFinding(finding.id);
   }
 
   async resolveFinding(familyId: string, findingId: string, actorId: string): Promise<FindingResponse> {
@@ -113,20 +134,6 @@ export class ReadinessService {
   }
 }
 
-function ratio(part: number, total: number): number {
-  return total === 0 ? 0 : round((part / total) * 100);
-}
-
-function continuity(hasRole: boolean, hasRule: boolean): number {
-  if (hasRole && hasRule) return 100;
-  if (hasRole || hasRule) return 50;
-  return 0;
-}
-
-function round(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
 function toAssessment(assessment: ReadinessAssessment): AssessmentResponse {
   return {
     id: assessment.id,
@@ -139,11 +146,61 @@ function toAssessment(assessment: ReadinessAssessment): AssessmentResponse {
     financialHygieneScore: decimal(assessment.financialHygieneScore),
     calculatedAt: iso(assessment.calculatedAt),
     createdAt: iso(assessment.createdAt),
+    scoringVersion: historyVersion(assessment.scoringVersion),
+    assessmentComplete: assessment.assessmentComplete ?? true,
+    partialScore: decimal(assessment.partialScore),
+    dimensions: readDimensions(assessment.dimensionStatus),
+    coverage: readCoverage(assessment.coverage),
+    criticalGaps: readGaps(assessment.criticalGaps),
   };
 }
 
-function toHistory(row: { overallScore: ReadinessScoreHistory['overallScore'] }): HistoryResponse {
-  return { overallScore: decimal(row.overallScore) ?? 0 };
+function toHistory(row: Pick<ReadinessScoreHistory, 'overallScore' | 'scoringVersion' | 'assessmentComplete'>): HistoryResponse {
+  return {
+    overallScore: decimal(row.overallScore),
+    scoringVersion: historyVersion(row.scoringVersion),
+    assessmentComplete: row.assessmentComplete ?? true,
+  };
+}
+
+function readDimensions(value: ReadinessAssessment['dimensionStatus']): DimensionResponse[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return [];
+    const key = 'key' in row ? row.key : null;
+    const label = 'label' in row ? row.label : null;
+    const status = 'status' in row ? row.status : null;
+    const note = 'note' in row ? row.note : null;
+    const score = 'score' in row ? row.score : null;
+    if (
+      (key === 'visibilityScore' || key === 'documentationScore' || key === 'familyAccessScore' || key === 'financialHygieneScore' || key === 'continuityScore')
+      && typeof label === 'string'
+      && (status === 'assessed' || status === 'not_applicable' || status === 'insufficient' || status === 'not_assessed')
+      && typeof note === 'string'
+    ) {
+      return [{ key, label, status, note, score: typeof score === 'number' ? score : null }];
+    }
+    return [];
+  });
+}
+
+function readCoverage(value: ReadinessAssessment['coverage']): CoverageResponse[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return [];
+    const key = 'key' in row ? row.key : null;
+    const label = 'label' in row ? row.label : null;
+    const state = 'state' in row ? row.state : null;
+    if (typeof key === 'string' && typeof label === 'string' && (state === 'recorded' || state === 'unknown')) {
+      return [{ key, label, state }];
+    }
+    return [];
+  });
+}
+
+function readGaps(value: ReadinessAssessment['criticalGaps']): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
 }
 
 function toFinding(finding: ReadinessFinding): FindingResponse {

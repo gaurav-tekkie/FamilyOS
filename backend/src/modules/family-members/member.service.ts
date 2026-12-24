@@ -280,7 +280,7 @@ export class MemberService {
     if (!becomingHelper) return;
     const owner = await prisma.familyMembership.findFirst({ where: { familyId, role: 'OWNER' }, select: { userId: true } });
     if (relationship === 'SELF' || (userId != null && owner?.userId === userId)) {
-      throw new AppError(400, 'Bad Request', 'The household owner cannot be their own trusted helper');
+      throw new AppError(400, 'Bad Request', 'Executor should be the one who executes in your absence.');
     }
   }
 

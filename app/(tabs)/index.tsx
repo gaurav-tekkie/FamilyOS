@@ -16,6 +16,7 @@ import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/session';
 import * as dashboardApi from '@/lib/dashboard/api';
+import * as readinessApi from '@/lib/readiness/api';
 import type { DashboardSummary, HomeDashboard, RecentDocument, UpcomingTask } from '@/lib/dashboard/types';
 import * as familyApi from '@/lib/family/api';
 import { sortMembers } from '@/lib/family/member-form';
@@ -32,6 +33,7 @@ export default function HomeScreen() {
   });
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [recalculating, setRecalculating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [missingFamily, setMissingFamily] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +117,20 @@ export default function HomeScreen() {
     void load();
   }, [load]));
 
+  async function recalculateReadiness() {
+    if (recalculating) return;
+    setRecalculating(true);
+    setError(null);
+    try {
+      await readinessApi.calculateAssessment();
+      await load();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not recalculate readiness');
+    } finally {
+      setRecalculating(false);
+    }
+  }
+
   async function updateFamilyPhoto() {
     setError(null);
     try {
@@ -159,13 +175,11 @@ export default function HomeScreen() {
         <View style={styles.inset}>
           <QuickAddBar
             onAddRecord={() => setQuickAddOpen(true)}
-            onUploadDocument={() => setQuickAddOpen(true)}
-            onAddTask={() => router.push('/readiness')}
             onInviteMember={() => router.push('/family')}
           />
         </View>
         <View style={styles.inset}>
-          <ReadinessCard pending={summary.pendingActions} score={summary.overallScore} onReview={() => router.push('/readiness')} />
+          <ReadinessCard pending={summary.pendingActions} score={summary.overallScore} busy={recalculating} onReview={() => router.push('/readiness')} onRecalculate={() => void recalculateReadiness()} />
         </View>
         <View style={styles.inset}>
           <ActionRequired tasks={tasks} />

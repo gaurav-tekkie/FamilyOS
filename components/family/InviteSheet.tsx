@@ -19,6 +19,7 @@ type InviteSheetProps = {
 export function InviteSheet({ visible, familyName, joinUrl, expiresAt, error, cancelling, onCancel, onClose }: InviteSheetProps) {
   const insets = useSafeAreaInsets();
   const [copied, setCopied] = useState(false);
+  const inviteMessage = joinUrl ? familyInviteMessage(familyName, joinUrl) : '';
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -52,9 +53,7 @@ export function InviteSheet({ visible, familyName, joinUrl, expiresAt, error, ca
               disabled={!joinUrl}
               onPress={() => {
                 if (!joinUrl) return;
-                const whatsapp = `https://api.whatsapp.com/send?text=${encodeURIComponent(
-                  `You've been invited to join ${familyName}: ${joinUrl}`,
-                )}`;
+                const whatsapp = `https://api.whatsapp.com/send?text=${encodeURIComponent(inviteMessage)}`;
                 Linking.openURL(whatsapp).catch(() => {});
               }}
               style={({ pressed }) => [styles.whatsapp, pressed && styles.pressed]}>
@@ -90,7 +89,7 @@ export function InviteSheet({ visible, familyName, joinUrl, expiresAt, error, ca
                 accessibilityRole="button"
                 onPress={() => {
                   if (!joinUrl) return;
-                  Share.share({ title: `${familyName} invite`, url: joinUrl, message: joinUrl }).catch(() => {});
+                  Share.share({ title: `${familyName} invite`, url: joinUrl, message: inviteMessage }).catch(() => {});
                 }}
                 style={styles.shareButton}>
                 <MaterialSymbol ios="square.and.arrow.up" android="share" size={18} color={stitchColors.onSurfaceVariant} />
@@ -100,9 +99,7 @@ export function InviteSheet({ visible, familyName, joinUrl, expiresAt, error, ca
                 accessibilityRole="link"
                 onPress={() => {
                   if (!joinUrl) return;
-                  const mail = `mailto:?subject=${encodeURIComponent(`Join ${familyName}`)}&body=${encodeURIComponent(
-                    `Use this secure link to join: ${joinUrl}`,
-                  )}`;
+                  const mail = `mailto:?subject=${encodeURIComponent(`Join ${familyName}`)}&body=${encodeURIComponent(inviteMessage)}`;
                   Linking.openURL(mail).catch(() => {});
                 }}
                 style={styles.shareButton}>
@@ -153,6 +150,14 @@ export function InviteSheet({ visible, familyName, joinUrl, expiresAt, error, ca
       </Pressable>
     </Modal>
   );
+}
+
+function familyInviteMessage(familyName: string, joinUrl: string): string {
+  const name = familyName.trim() || 'your family';
+  const endsWithFamily = /\bfamily$/i.test(name);
+  return endsWithFamily
+    ? `You've been invited to join ${name}'s on FamilyOS: ${joinUrl}`
+    : `You've been invited to join ${name}'s family on FamilyOS: ${joinUrl}`;
 }
 
 function InviteMark() {

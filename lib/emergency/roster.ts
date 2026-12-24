@@ -22,6 +22,8 @@ export function listedEmergencyContacts(contacts: EmergencyContact[], members: R
       contactName: member.fullName,
       phone: member.mobile,
       email: member.email,
+      contactType: member.isGuardian || member.relationship === 'PARENT' ? 'PRIMARY' : 'OTHER',
+      address: null,
       priorityOrder: null,
       isExternal: false,
       isDeleted: false,

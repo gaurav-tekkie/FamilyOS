@@ -21,6 +21,8 @@ currentReadinessRouter.post('/findings', validateBody(createFindingSchema), bind
 currentReadinessRouter.post('/findings/:findingId/resolve', validateParams(findingIdSchema), bindFamily(controller.resolveFinding));
 currentReadinessRouter.patch('/findings/:findingId', validateParams(findingIdSchema), validateBody(updateFindingSchema), bindFamily(controller.updateFinding));
 currentReadinessRouter.delete('/findings/:findingId', validateParams(findingIdSchema), bindFamily(controller.removeFinding));
+currentReadinessRouter.post('/findings/:findingId/restore', validateParams(findingIdSchema), bindFamily(controller.restoreFinding));
+currentReadinessRouter.post('/findings/:findingId/purge', validateParams(findingIdSchema), bindFamily(controller.purgeFinding));
 currentReadinessRouter.get('/history', bindFamily(controller.history));
 currentReadinessRouter.get('/onboarding', bindFamily(controller.getOnboarding));
 currentReadinessRouter.put('/onboarding', validateBody(onboardingSchema), bindFamily(controller.saveOnboarding));

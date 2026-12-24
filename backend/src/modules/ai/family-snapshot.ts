@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 const notDeleted = { OR: [{ isDeleted: false }, { isDeleted: null }] };
 
 export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
-  const [assets, members, documents, instructions, contacts, archivedContacts, confidential, legacy] = await Promise.all([
+  const [assets, members, documents, instructions, contacts, archivedContacts, confidential, legacy, nominees] = await Promise.all([
     db.financialAsset.findMany({
       where: { familyId, ...notDeleted },
       select: {
@@ -12,6 +12,9 @@ export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
         assetName: true,
         institutionName: true,
         notes: true,
+        policyNumber: true,
+        helpline: true,
+        renewalDate: true,
         familyAccessible: true,
         visibility: true,
         ownerMemberId: true,
@@ -24,6 +27,7 @@ export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
       where: { familyId, isDeleted: false },
       select: {
         id: true,
+        userId: true,
         fullName: true,
         nickname: true,
         mobile: true,
@@ -78,6 +82,9 @@ export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
         contactName: true,
         phone: true,
         email: true,
+        contactType: true,
+        address: true,
+        priorityOrder: true,
         isDeleted: true,
       },
       take: 40,
@@ -97,6 +104,11 @@ export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
       where: { familyId },
       select: { id: true, status: true },
     }),
+    db.assetNominee.findMany({
+      where: { asset: { familyId, ...notDeleted } },
+      select: { id: true, assetId: true, nomineeName: true, nomineeMemberId: true },
+      take: 80,
+    }),
   ]);
   return {
     assets,
@@ -107,6 +119,7 @@ export async function loadFamilySnapshot(db: PrismaClient, familyId: string) {
     archivedMemberIds: archivedContacts.map((contact) => contact.familyMemberId).filter((id): id is string => Boolean(id)),
     confidential,
     legacy,
+    nominees,
   };
 }
 

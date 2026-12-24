@@ -45,6 +45,15 @@ export class ReadinessController {
     res.status(200).json(await this.readiness.resolveFinding(param(req, 'familyId'), param(req, 'findingId'), requireUserId(req)));
   });
 
+  restoreFinding = handle(async (req, res) => {
+    res.status(200).json(await this.readiness.restoreFinding(param(req, 'familyId'), param(req, 'findingId'), requireUserId(req)));
+  });
+
+  purgeFinding = handle(async (req, res) => {
+    await this.readiness.purgeFinding(param(req, 'familyId'), param(req, 'findingId'), requireUserId(req));
+    res.status(204).send();
+  });
+
   getOnboarding = handle(async (req, res) => {
     res.status(200).json(await this.readiness.getOnboarding(param(req, 'familyId'), requireUserId(req)));
   });

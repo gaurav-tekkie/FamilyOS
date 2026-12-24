@@ -23,6 +23,7 @@ export type UpcomingTask = {
   dueDate: string | null;
   severity: 'HIGH' | 'MEDIUM' | 'LOW';
   vaultGroupId: string | null;
+  status?: 'OPEN' | 'RESOLVED';
 };
 
 export type RecentDocument = {
@@ -76,4 +77,13 @@ export type VaultMetric = {
   documentCount: number;
   totalValue: number | null;
   attentionCount: number;
+};
+
+export type VaultSummaryCounts = {
+  totalRecords: number;
+  privateCount: number;
+  sharedCount: number;
+  documentCount: number;
+  privateRecordIds: string[];
+  sharedRecordIds: string[];
 };

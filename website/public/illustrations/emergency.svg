@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" fill="none" role="img" aria-label="Illustration of an emergency brief">
+  <rect width="640" height="360" rx="28" fill="#F6F3EE"/>
+  <rect x="70" y="48" width="500" height="264" rx="28" fill="#0C1C33"/>
+  <rect x="102" y="84" width="436" height="56" rx="16" fill="#14A37F"/>
+  <rect x="102" y="160" width="436" height="44" rx="14" fill="#14304F"/>
+  <rect x="102" y="218" width="436" height="44" rx="14" fill="#14304F"/>
+  <text x="122" y="118" fill="#F6F3EE" font-family="Georgia" font-size="20">Primary contact</text>
+</svg>

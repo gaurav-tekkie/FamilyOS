@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" fill="none" role="img" aria-label="FamilyOS ecosystem of home, family, vault, legacy, emergency, and readiness">
+  <rect width="640" height="480" rx="32" fill="#F6F3EE"/>
+  <rect x="48" y="40" width="544" height="400" rx="28" fill="#0C1C33"/>
+  <circle cx="320" cy="230" r="54" fill="#14A37F"/>
+  <text x="320" y="236" text-anchor="middle" fill="#F6F3EE" font-family="Georgia" font-size="22">Home</text>
+  <g fill="#E7EEF6" font-family="Georgia" font-size="16">
+    <text x="120" y="120">Family</text>
+    <text x="470" y="120">Vault</text>
+    <text x="110" y="360">Legacy</text>
+    <text x="450" y="360">Emergency</text>
+    <text x="286" y="96">Readiness</text>
+  </g>
+</svg>

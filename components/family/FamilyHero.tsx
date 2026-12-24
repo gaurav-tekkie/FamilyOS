@@ -18,9 +18,10 @@ type FamilyHeroProps = {
   faces: FamilyFace[];
   onRename: () => void;
   onPulse?: () => void;
+  onOpenMember?: (memberId: string) => void;
 };
 
-export function FamilyHero({ familyName, memberCount, executorCount, faces, onRename, onPulse }: FamilyHeroProps) {
+export function FamilyHero({ familyName, memberCount, executorCount, faces, onRename, onPulse, onOpenMember }: FamilyHeroProps) {
   const { width } = useWindowDimensions();
   const stacked = width < 420;
   return (
@@ -53,8 +54,13 @@ export function FamilyHero({ familyName, memberCount, executorCount, faces, onRe
             </View>
           </View>
           <View style={styles.faces}>
-            {faces.map((face) => (
-              <View key={face.id}>
+            {faces.map((face, index) => (
+              <Pressable
+                key={face.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${face.name}`}
+                onPress={() => onOpenMember?.(face.id)}
+                style={[styles.facePress, { zIndex: index + 1 }]}>
                 {face.uri ? (
                   <Image accessibilityLabel={face.name} source={{ uri: face.uri }} style={styles.face} />
                 ) : (
@@ -62,7 +68,7 @@ export function FamilyHero({ familyName, memberCount, executorCount, faces, onRe
                     <Text style={styles.initialsLabel}>{initials(face.name)}</Text>
                   </View>
                 )}
-              </View>
+              </Pressable>
             ))}
           </View>
         </View>
@@ -195,11 +201,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingLeft: 8,
   },
+  facePress: {
+    marginLeft: -8,
+  },
   face: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    marginLeft: -8,
     borderWidth: 2,
     borderColor: '#E5F3F0',
     backgroundColor: '#FFFFFF',

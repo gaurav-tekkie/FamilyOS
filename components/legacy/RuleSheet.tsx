@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,15 +29,21 @@ export function RuleSheet({ visible, rule, busy, error, onClose, onSave, onDelet
   const [ownerRelease, setOwnerRelease] = useState(false);
   const [status, setStatus] = useState<ReleaseStatus | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [opened, setOpened] = useState(false);
+  const ruleKey = `${rule?.inactivityDays ?? ''}:${rule?.requiredApprovals ?? ''}:${rule?.ownerReleaseEnabled ?? ''}:${rule?.status ?? ''}`;
+  const [loadedRuleKey, setLoadedRuleKey] = useState(ruleKey);
 
-  useEffect(() => {
-    if (!visible) return;
+  if (visible && (!opened || loadedRuleKey !== ruleKey)) {
+    setOpened(true);
+    setLoadedRuleKey(ruleKey);
     setDays(rule?.inactivityDays == null ? '' : String(rule.inactivityDays));
     setApprovals(rule ? String(rule.requiredApprovals) : '');
     setOwnerRelease(rule?.ownerReleaseEnabled ?? false);
     setStatus(rule?.status ?? null);
     setLocalError(null);
-  }, [visible, rule]);
+  } else if (!visible && opened) {
+    setOpened(false);
+  }
 
   return (
     <FormSheet visible={visible} onClose={onClose} style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>

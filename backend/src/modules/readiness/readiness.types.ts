@@ -2,6 +2,22 @@ export const findingSeverities = ['HIGH', 'MEDIUM', 'LOW'] as const;
 export const findingStatuses = ['OPEN', 'RESOLVED'] as const;
 export const findingCategories = ['VISIBILITY', 'ACCESS', 'DOCUMENTATION', 'CONTINUITY', 'EMERGENCY', 'INSURANCE', 'NOMINEE', 'OTHER'] as const;
 
+export type DimensionStatus = 'assessed' | 'not_applicable' | 'insufficient' | 'not_assessed';
+
+export type DimensionResponse = {
+  key: 'visibilityScore' | 'documentationScore' | 'familyAccessScore' | 'financialHygieneScore' | 'continuityScore';
+  label: string;
+  score: number | null;
+  status: DimensionStatus;
+  note: string;
+};
+
+export type CoverageResponse = {
+  key: string;
+  label: string;
+  state: 'recorded' | 'unknown';
+};
+
 export type ScoreResponse = {
   overallScore: number | null;
   visibilityScore: number | null;
@@ -16,10 +32,18 @@ export type AssessmentResponse = ScoreResponse & {
   familyId: string;
   calculatedAt: string | null;
   createdAt: string | null;
+  scoringVersion: number;
+  assessmentComplete: boolean;
+  partialScore: number | null;
+  dimensions: DimensionResponse[];
+  coverage: CoverageResponse[];
+  criticalGaps: string[];
 };
 
 export type HistoryResponse = {
-  overallScore: number;
+  overallScore: number | null;
+  scoringVersion: number;
+  assessmentComplete: boolean;
 };
 
 export type FindingResponse = {

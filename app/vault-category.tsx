@@ -27,14 +27,16 @@ import { showAlert } from '@/lib/ui/alert';
 import { confirmDuplicateSave, duplicateAsset, duplicateDocument } from '@/lib/vault/duplicate';
 import { documentTypeForAsset, vaultGroup } from '@/lib/vault/groups';
 import { assetKindLabel, documentKindLabel, optionalDate, quickAddChoices, type QuickAddChoice } from '@/lib/vault/quick-add';
+import * as dashboardApi from '@/lib/dashboard/api';
 
 export default function VaultCategoryScreen() {
-  const { id, choice } = useLocalSearchParams<{ id?: string; choice?: string }>();
+  const { id, choice, view } = useLocalSearchParams<{ id?: string; choice?: string; view?: string }>();
+  const listView = typeof view === 'string' ? view : '';
   const insets = useSafeAreaInsets();
   const bottomInset = Platform.OS === 'android' ? Math.max(insets.bottom, 48) : insets.bottom;
   const openedChoice = useRef(false);
   const group = vaultGroup(typeof id === 'string' ? id : undefined);
-  const title = group?.title ?? 'Full vault';
+  const title = listView === 'documents' ? 'Documents' : listView === 'shared' ? 'Shared' : listView === 'private' ? 'Private' : group?.title ?? 'Full vault';
   const [assets, setAssets] = useState<FinancialAsset[]>([]);
   const [documents, setDocuments] = useState<VaultDocument[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,6 +54,8 @@ export default function VaultCategoryScreen() {
   const [nomineeError, setNomineeError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; onUndo?: () => void } | null>(null);
   const [hidingId, setHidingId] = useState<string | null>(null);
+  const [privateIds, setPrivateIds] = useState<Set<string>>(new Set());
+  const [sharedIds, setSharedIds] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const pendingArchive = useRef<{ id: string; kind: 'document' | 'asset'; document?: VaultDocument; asset?: FinancialAsset; attachedDocuments: VaultDocument[]; cancelled: boolean; committed: boolean; reverted: boolean } | null>(null);
   const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -63,10 +67,13 @@ export default function VaultCategoryScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [holdings, files] = await Promise.all([
+      const [holdings, files, counts] = await Promise.all([
         group ? Promise.all(group.assets.map((assetType) => assetApi.listAssets(assetType))).then((groups) => groups.flat()) : assetApi.listAssets(),
         documentApi.listDocuments(),
+        dashboardApi.vaultSummary(),
       ]);
+      setPrivateIds(new Set(counts.privateRecordIds));
+      setSharedIds(new Set(counts.sharedRecordIds));
       const visibleAssets = holdings.filter((asset) => !group || group.assets.includes(asset.assetType));
       const visibleFiles = files.filter((document) => !group || group.documents.includes(document.documentType ?? 'OTHER'));
       for (const id of suppressedIds.current) {
@@ -122,14 +129,29 @@ export default function VaultCategoryScreen() {
   }, [load, choice, group]));
 
   const linkedAssetIds = new Set(assets.map((asset) => asset.id));
-  const standaloneDocuments = documents.filter((document) => document.id !== hidingId && (!document.assetId || !linkedAssetIds.has(document.assetId)));
-  const flaggedAssets = assets.filter((asset) => asset.id !== hidingId && assetAttention(asset) !== null);
-  const flaggedDocuments = standaloneDocuments.filter((document) => documentAttention(document) !== null);
-  const readyAssets = assets.filter((asset) => asset.id !== hidingId && assetAttention(asset) === null);
-  const readyDocuments = standaloneDocuments.filter((document) => documentAttention(document) === null);
+  const documentsOnly = listView === 'documents';
+  const sharedOnly = listView === 'shared';
+  const privateOnly = listView === 'private';
+  const listedAssets = assets.filter((asset) => {
+    if (asset.id === hidingId || documentsOnly) return false;
+    if (sharedOnly) return sharedIds.has(asset.id);
+    if (privateOnly) return privateIds.has(asset.id);
+    return true;
+  });
+  const listedDocuments = documents.filter((document) => {
+    if (document.id === hidingId) return false;
+    if (sharedOnly) return sharedIds.has(document.id);
+    if (privateOnly) return privateIds.has(document.id);
+    if (documentsOnly) return true;
+    return !document.assetId || !linkedAssetIds.has(document.assetId);
+  });
+  const flaggedAssets = listedAssets.filter((asset) => assetAttention(asset) !== null);
+  const flaggedDocuments = listedDocuments.filter((document) => documentAttention(document) !== null);
+  const readyAssets = listedAssets.filter((asset) => assetAttention(asset) === null);
+  const readyDocuments = listedDocuments.filter((document) => documentAttention(document) === null);
   const choices = quickAddChoices(group);
-  const showQuickAdd = !loading;
-  const empty = !loading && assets.length === 0 && documents.length === 0;
+  const showQuickAdd = !loading && listView === '';
+  const empty = !loading && listedAssets.length === 0 && listedDocuments.length === 0;
   const fullVault = group == null;
   const visibleDocuments = [...flaggedDocuments, ...readyDocuments];
   const visibleAssets = [...flaggedAssets, ...readyAssets];
@@ -141,6 +163,10 @@ export default function VaultCategoryScreen() {
 
   async function fixAsset(asset: FinancialAsset) {
     const reason = assetAttention(asset);
+    if (reason !== 'No document is filed' && reason !== 'This record is not active') {
+      setEditingAsset(asset);
+      return;
+    }
     setBusyId(asset.id);
     setError(null);
     try {
@@ -154,11 +180,6 @@ export default function VaultCategoryScreen() {
         await assetApi.updateAsset(asset.id, { documentAvailable: true });
       } else if (reason === 'This record is not active') {
         await assetApi.updateAsset(asset.id, { assetStatus: 'ACTIVE' });
-      } else {
-        await assetApi.updateAsset(asset.id, {
-          renewalDate: dueSoon(asset.renewalDate) ? null : asset.renewalDate,
-          maturityDate: dueSoon(asset.maturityDate) ? null : asset.maturityDate,
-        });
       }
       await load();
     } catch (cause) {
@@ -229,6 +250,8 @@ export default function VaultCategoryScreen() {
         familyAccessible: draft.familyAccessible,
         renewalDate,
         maturityDate,
+        policyNumber: draft.assetType === 'INSURANCE' ? draft.policyNumber || null : undefined,
+        helpline: draft.assetType === 'INSURANCE' ? draft.helpline || null : undefined,
       });
       let saved = created;
       try {
@@ -403,6 +426,38 @@ export default function VaultCategoryScreen() {
     beginArchive({ id: document.id, kind: 'document', name: document.fileName, document });
   }
 
+  async function reviewAssetAccess(asset: FinancialAsset) {
+    setBusyId(asset.id);
+    setError(null);
+    try {
+      const saved = await assetApi.updateAsset(asset.id, { lastReviewedAt: new Date().toISOString() });
+      setEditingAsset(saved);
+      setAssets((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not save the access choice'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function reviewDocumentAccess(document: VaultDocument) {
+    setBusyId(document.id);
+    setError(null);
+    try {
+      const saved = await documentApi.updateDocument(document.id, { lastReviewedAt: new Date().toISOString() });
+      setEditing(saved);
+      setDocuments((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+      if (saved.assetId) {
+        const asset = await assetApi.getAsset(saved.assetId);
+        setAssets((current) => current.map((item) => (item.id === asset.id ? asset : item)));
+      }
+    } catch (cause) {
+      setError(authErrorMessage(cause, 'Could not save the access choice'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function saveAsset(draft: AssetDraft) {
     if (!editingAsset) return;
     if (duplicateAsset(assets, draft, editingAsset.id)) {
@@ -427,6 +482,8 @@ export default function VaultCategoryScreen() {
         familyAccessible: draft.familyAccessible,
         renewalDate,
         maturityDate,
+        policyNumber: draft.assetType === 'INSURANCE' ? draft.policyNumber || null : undefined,
+        helpline: draft.assetType === 'INSURANCE' ? draft.helpline || null : undefined,
       });
       const filed = await fileAssetDocument(saved, draft);
       saved = filed.asset;
@@ -536,16 +593,16 @@ export default function VaultCategoryScreen() {
 
   async function fixDocument(document: VaultDocument) {
     const reason = documentAttention(document);
+    if (reason !== 'File is missing') {
+      setEditing(document);
+      return;
+    }
     setBusyId(document.id);
     setError(null);
     try {
-      if (reason === 'File is missing') {
-        const picked = await pickFile();
-        if (!picked) return;
-        await documentApi.uploadDocument(document.id, picked);
-      } else {
-        await documentApi.updateDocument(document.id, { expiryDate: null });
-      }
+      const picked = await pickFile();
+      if (!picked) return;
+      await documentApi.uploadDocument(document.id, picked);
       await load();
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not update this document'));
@@ -618,7 +675,7 @@ export default function VaultCategoryScreen() {
       <FlowHeader fallback="/vault" />
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.pageTitle}>{title}</Text>
-        <Text style={styles.pageDetail}>{fullVault ? 'Browse every record and document in one place.' : `Review the records filed in ${title.toLowerCase()}.`}</Text>
+        <Text style={styles.pageDetail}>{listView === 'documents' ? 'Every document filed in the vault.' : listView === 'shared' ? 'Records and documents shared with the family.' : fullVault ? 'Browse every record and document in one place.' : `Review the records filed in ${title.toLowerCase()}.`}</Text>
         {loading ? <ActivityIndicator color={flow.teal} /> : null}
         {attentionCount > 0 ? (
           <Text style={styles.notice}>
@@ -634,7 +691,7 @@ export default function VaultCategoryScreen() {
             onDeleteSelected={confirmDeleteSelected}
           />
         ) : null}
-        {empty ? <Text style={styles.empty}>Nothing is filed in {title.toLowerCase()} yet.</Text> : null}
+        {empty ? <Text style={styles.empty}>{listView === 'documents' ? 'No documents are filed yet.' : listView === 'shared' ? 'Nothing is shared with the family yet.' : `Nothing is filed in ${title.toLowerCase()} yet.`}</Text> : null}
         {showQuickAdd ? (
           <Pressable
             accessibilityRole="button"
@@ -741,11 +798,12 @@ export default function VaultCategoryScreen() {
       <DocumentSheet
         visible={editing != null || addingDocument}
         documentType={editing?.documentType ?? documentKind}
-        initial={editing ? { fileName: editing.fileName, documentType: editing.documentType ?? 'OTHER', isSharedWithFamily: editing.isSharedWithFamily, expiryDate: editing.expiryDate } : null}
+        initial={editing ? { fileName: editing.fileName, documentType: editing.documentType ?? 'OTHER', isSharedWithFamily: editing.isSharedWithFamily, expiryDate: editing.expiryDate, lastReviewedAt: editing.lastReviewedAt } : null}
         busy={busyId === editing?.id || busyId === 'create'}
         error={error}
         onClose={() => { setEditing(null); setAddingDocument(false); }}
         onSave={(draft) => void (editing ? saveDocument(draft) : createDocument(draft))}
+        onReviewAccess={editing ? () => void reviewDocumentAccess(editing) : undefined}
       />
       <AssetSheet
         visible={editingAsset != null || addingAsset}
@@ -758,11 +816,15 @@ export default function VaultCategoryScreen() {
           familyAccessible: editingAsset.familyAccessible,
           renewalDate: editingAsset.renewalDate ?? '',
           maturityDate: editingAsset.maturityDate ?? '',
+          policyNumber: editingAsset.policyNumber ?? '',
+          helpline: editingAsset.helpline ?? '',
+          lastReviewedAt: editingAsset.lastReviewedAt,
         } : null}
         busy={busyId === editingAsset?.id || busyId === 'create'}
         error={error}
         onClose={() => { setEditingAsset(null); setAddingAsset(false); }}
         onSave={(draft) => void (editingAsset ? saveAsset(draft) : createAsset(draft))}
+        onReviewAccess={editingAsset ? () => void reviewAssetAccess(editingAsset) : undefined}
       />
       <NomineeSheet
         visible={nomineeAsset != null}
@@ -872,7 +934,7 @@ function documentAttention(document: VaultDocument): string | null {
 function fixLabel(reason: string | null): string {
   if (reason === 'No document is filed' || reason === 'File is missing') return 'Add file';
   if (reason === 'This record is not active') return 'Mark active';
-  return 'Date handled';
+  return 'Date handle';
 }
 
 function dueSoon(date: string | null): boolean {

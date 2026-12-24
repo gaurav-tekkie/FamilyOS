@@ -23,6 +23,7 @@ import type { DeviceLoginRepository } from './device-login.repository.js';
 import type { JwtService } from './jwt.service.js';
 import type { PasswordResetRepository } from './password-reset.repository.js';
 import type { RefreshTokenRepository } from './refresh-token.repository.js';
+import { deliverPasswordResetCode } from './password-reset.delivery.js';
 import { deliverRegisterOtp, registerOtpEnabled } from './register-otp.delivery.js';
 import type { RegisterOtpRepository } from './register-otp.repository.js';
 import { familyService } from '../families/index.js';
@@ -134,26 +135,32 @@ export class AuthService {
     const user = email
       ? await this.users.findActiveByEmail(email)
       : await this.users.findActiveByMobile(mobile as string);
-    const message = 'If an account exists for that email or mobile, you can reset the password.';
+    const message = 'If an account exists for that email or mobile, enter the reset code to continue.';
     if (!user) {
       return { message };
     }
-    const issued = await this.passwordResets.issue(user.id);
-    if (process.env.NODE_ENV === 'production') {
-      return { message };
+    if (!(await this.passwordResets.recentlyIssued(user.id))) {
+      const issued = await this.passwordResets.issue(user.id);
+      await deliverPasswordResetCode({ email, mobile }, issued.code);
     }
-    return { message, resetToken: issued.token };
+    return { message };
   }
 
   async resetPassword(input: ResetPasswordInput): Promise<void> {
-    const userId = await this.passwordResets.consume(input.token);
-    if (!userId) {
-      throw new AppError(400, 'Bad Request', 'Reset token is invalid or expired');
+    const email = normalizeEmail(input.email);
+    const mobile = normalizeMobile(input.mobile);
+    assertIdentifier(email, mobile);
+    const user = email
+      ? await this.users.findActiveByEmail(email)
+      : await this.users.findActiveByMobile(mobile as string);
+    const accepted = user ? await this.passwordResets.consume(user.id, input.code) : false;
+    if (!user || !accepted) {
+      throw new AppError(400, 'Bad Request', 'Reset code is invalid or expired');
     }
     const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
-    await this.users.setPassword(userId, passwordHash);
-    await this.refreshTokens.revokeAllForUser(userId);
-    await this.deviceLogins.revokeAllForUser(userId);
+    await this.users.setPassword(user.id, passwordHash);
+    await this.refreshTokens.revokeAllForUser(user.id);
+    await this.deviceLogins.revokeAllForUser(user.id);
   }
 
   async logout(userId: string, accessTokenId: string): Promise<void> {

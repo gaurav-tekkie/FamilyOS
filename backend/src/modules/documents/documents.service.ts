@@ -158,7 +158,7 @@ export class DocumentService {
     const sharingChanged = nextVisibility !== undefined && nextVisibility !== current.visibility;
     const sharesChanged = input.sharedWithUserIds !== undefined || input.sharedEditorIds !== undefined;
     const ownerChanged = input.ownerMemberId !== undefined && input.ownerMemberId !== current.ownerMemberId;
-    if (sharingChanged || sharesChanged || ownerChanged) this.assertCanManageAccess(actorId, current);
+    if (sharingChanged || sharesChanged || ownerChanged || input.lastReviewedAt !== undefined) this.assertCanManageAccess(actorId, current);
     if (nextVisibility === 'SHARED' && (input.sharedWithUserIds?.length ?? 0) === 0 && !sharesChanged) {
       throw new AppError(400, 'Bad Request', 'Choose who can see this document');
     }
@@ -166,9 +166,16 @@ export class DocumentService {
       await assetRepository.update(current.assetId, {
         familyAccessible: sharesWithHousehold(nextVisibility),
         visibility: nextVisibility,
+        lastReviewedAt: new Date(),
         updatedAt: new Date(),
       });
       await this.documents.shareForAsset(current.assetId, nextVisibility);
+    }
+    if (input.lastReviewedAt && current.assetId) {
+      await assetRepository.update(current.assetId, {
+        lastReviewedAt: new Date(input.lastReviewedAt),
+        updatedAt: new Date(),
+      });
     }
     if (input.ownerMemberId !== undefined) await this.assertOwner(familyId, input.ownerMemberId);
     const updated = await this.documents.update(current.id, {
@@ -177,7 +184,7 @@ export class DocumentService {
       documentType: input.documentType,
       expiryDate: input.expiryDate === undefined ? undefined : parseDate(input.expiryDate),
       ...(nextVisibility ? { visibility: nextVisibility, isSharedWithFamily: sharesWithHousehold(nextVisibility) } : {}),
-      lastReviewedAt: input.lastReviewedAt === undefined ? undefined : input.lastReviewedAt ? new Date(input.lastReviewedAt) : null,
+      lastReviewedAt: sharingChanged ? new Date() : input.lastReviewedAt === undefined ? undefined : input.lastReviewedAt ? new Date(input.lastReviewedAt) : null,
     });
     if (nextVisibility && nextVisibility !== 'SHARED') await this.documents.replaceShares(updated.id, []);
     if (nextVisibility === 'SHARED' || (current.visibility === 'SHARED' && sharesChanged && !sharingChanged)) {
@@ -206,7 +213,7 @@ export class DocumentService {
     const document = await this.requireDocument(familyId, documentId, actorId);
     await this.assertReadable(scope, actorId, document);
     this.assertCanDelete(actorId, document);
-    await this.documents.update(document.id, { isDeleted: true });
+    await this.documents.update(document.id, { isDeleted: true, archivedAt: new Date() });
     await this.syncAssetFile(document.assetId);
     await recordActivity({
       familyId,
@@ -229,7 +236,7 @@ export class DocumentService {
       const asset = await assetRepository.findAny(familyId, document.assetId) ?? await assetRepository.findOwned(document.assetId, actorId);
       if (asset?.isDeleted) throw new AppError(400, 'Bad Request', 'Restore the record this document belongs to');
     }
-    const restoredRow = await this.documents.update(document.id, { isDeleted: false });
+    const restoredRow = await this.documents.update(document.id, { isDeleted: false, archivedAt: null });
     const [restored] = await this.present([restoredRow]);
     await this.syncAssetFile(document.assetId);
     await recordActivity({

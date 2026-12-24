@@ -107,6 +107,7 @@ export class MemberRepository {
       where: { id },
       data: {
         isDeleted: true,
+        archivedAt: new Date(),
         updatedAt: new Date(),
       },
     });
@@ -117,6 +118,7 @@ export class MemberRepository {
       where: { id },
       data: {
         isDeleted: false,
+        archivedAt: null,
         updatedAt: new Date(),
       },
     });

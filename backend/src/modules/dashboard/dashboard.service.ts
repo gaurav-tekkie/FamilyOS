@@ -22,6 +22,7 @@ export type UpcomingTask = {
   dueDate: string | null;
   severity: 'HIGH' | 'MEDIUM' | 'LOW';
   vaultGroupId: string | null;
+  status?: 'OPEN' | 'RESOLVED';
 };
 
 export type RecentDocument = {
@@ -83,6 +84,15 @@ export type VaultMetric = {
   attentionCount: number;
 };
 
+export type VaultSummaryCounts = {
+  totalRecords: number;
+  privateCount: number;
+  sharedCount: number;
+  documentCount: number;
+  privateRecordIds: string[];
+  sharedRecordIds: string[];
+};
+
 export class DashboardService {
   constructor(
     private readonly dashboard: DashboardRepository,
@@ -92,27 +102,29 @@ export class DashboardService {
   async home(actorId: string): Promise<HomeDashboard> {
     const family = await this.families.currentFamily(actorId);
     const scope = await this.viewScope(family.id, actorId);
-    const [assets, storedDocuments, memberCount, unreadNotifications] = await Promise.all([
+    const [assets, storedDocuments, memberCount, unreadNotifications, assessment] = await Promise.all([
       this.assetsFor(family.id, actorId),
       this.homeDocumentsFor(family.id, actorId),
       this.dashboard.memberCount(family.id),
       this.dashboard.unreadCount(family.id, actorId),
+      this.dashboard.assessment(family.id),
     ]);
     const visibleAssets = assets.filter((asset) => canSeeAsset(scope, actorId, asset));
     const visibleAssetIds = new Set(visibleAssets.map((asset) => asset.id));
     const documents = storedDocuments.filter((document) => canSeeDocument(scope, actorId, document, visibleAssetIds));
     const metrics = buildMetrics(visibleAssets, documents);
     const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
+    const findings = await this.dashboard.openActionFindings(family.id);
     return {
       summary: {
         family,
         memberCount,
-        overallScore: scoreFromMetrics(metrics),
+        overallScore: storedReadiness(assessment),
         pendingActions,
         unreadNotifications,
         documentCount: documents.length,
       },
-      tasks: attentionTasks(visibleAssets, documents),
+      tasks: [...findingTasks(findings), ...attentionTasks(visibleAssets, documents)],
       documents: [...documents]
         .sort((left, right) => (right.uploadedAt?.getTime() ?? 0) - (left.uploadedAt?.getTime() ?? 0))
         .slice(0, 5)
@@ -131,14 +143,15 @@ export class DashboardService {
   async summary(actorId: string): Promise<DashboardSummary> {
     const family = await this.families.currentFamily(actorId);
     const scope = await this.viewScope(family.id, actorId);
-    const [memberCount, documentCount, unreadNotifications, metrics] = await Promise.all([
+    const [memberCount, documentCount, unreadNotifications, metrics, assessment] = await Promise.all([
       this.dashboard.memberCount(family.id),
       this.visibleDocumentCount(family.id, scope, actorId),
       this.dashboard.unreadCount(family.id, actorId),
       this.metricsFor(family.id, scope, actorId),
+      this.dashboard.assessment(family.id),
     ]);
     const pendingActions = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
-    const overallScore = scoreFromMetrics(metrics);
+    const overallScore = storedReadiness(assessment);
     return {
       family,
       memberCount,
@@ -183,7 +196,7 @@ export class DashboardService {
       this.visibleDocumentCount(family.id, scope, actorId),
       this.dashboard.emergencyContactCount(family.id),
     ]);
-    const score = assessment ? decimal(assessment.overallScore) : null;
+    const score = storedReadiness(assessment);
     const reviewedAt = latestDate(assessment?.calculatedAt, rule?.updatedAt);
     const safeguards: LegacySafeguard[] = [
       { id: 'readiness', label: score == null ? 'Readiness score' : `Readiness ${Math.round(score)}%`, met: score != null },
@@ -200,6 +213,66 @@ export class DashboardService {
     const family = await this.families.currentFamily(actorId);
     const scope = await this.viewScope(family.id, actorId);
     return this.metricsFor(family.id, scope, actorId);
+  }
+
+  async vaultSummary(actorId: string): Promise<VaultSummaryCounts> {
+    const family = await this.families.currentFamily(actorId);
+    const scope = await this.viewScope(family.id, actorId);
+    const [assets, documents, members, assetShares, documentShares] = await Promise.all([
+      this.assetsFor(family.id, actorId),
+      this.documentsFor(family.id, actorId),
+      this.dashboard.vaultMembers(family.id),
+      this.dashboard.vaultAssetShares(family.id),
+      this.dashboard.vaultDocumentShares(family.id),
+    ]);
+    const visibleAssets = assets.filter((asset) => canSeeAsset(scope, actorId, asset));
+    const visibleAssetIds = new Set(visibleAssets.map((asset) => asset.id));
+    const visibleDocuments = documents.filter((document) => canSeeDocument(scope, actorId, document, visibleAssetIds));
+    const activeMemberUserIds = new Set(
+      members
+        .filter((member) => member.userId && member.user?.isDeleted !== true)
+        .map((member) => member.userId as string),
+    );
+    const sharesByAsset = groupShares(assetShares.map((share) => [share.assetId, share.sharedWithUserId]));
+    const sharesByDocument = groupShares(documentShares.map((share) => [share.documentId, share.sharedWithUserId]));
+    const privateRecordIds: string[] = [];
+    const sharedRecordIds: string[] = [];
+
+    for (const asset of visibleAssets) {
+      const ordinary = canSeeAsset({ ...scope, legacyAssetIds: new Set() }, actorId, asset);
+      const shared = isCurrentlyShared({
+        visibility: asset.visibility ?? (asset.familyAccessible ? 'HOUSEHOLD' : 'PRIVATE'),
+        ownerUserId: asset.createdByUserId ?? null,
+        shareUserIds: sharesByAsset.get(asset.id) ?? [],
+        activeMemberUserIds,
+        otherHouseholdMembers: members.filter((member) => member.userId !== (asset.createdByUserId ?? null)).length,
+      });
+      if (shared) sharedRecordIds.push(asset.id);
+      else if (ordinary) privateRecordIds.push(asset.id);
+    }
+
+    for (const document of visibleDocuments) {
+      if (document.assetId && visibleAssetIds.has(document.assetId)) continue;
+      const ordinary = canSeeDocument({ ...scope, legacyDocumentIds: new Set() }, actorId, document, visibleAssetIds);
+      const shared = isCurrentlyShared({
+        visibility: document.visibility ?? (document.isSharedWithFamily ? 'HOUSEHOLD' : 'PRIVATE'),
+        ownerUserId: document.createdByUserId ?? document.uploadedById,
+        shareUserIds: sharesByDocument.get(document.id) ?? [],
+        activeMemberUserIds,
+        otherHouseholdMembers: members.filter((member) => member.userId !== (document.createdByUserId ?? document.uploadedById)).length,
+      });
+      if (shared) sharedRecordIds.push(document.id);
+      else if (ordinary) privateRecordIds.push(document.id);
+    }
+
+    return {
+      totalRecords: visibleAssets.length + visibleDocuments.filter((document) => !document.assetId || !visibleAssetIds.has(document.assetId)).length,
+      privateCount: privateRecordIds.length,
+      sharedCount: sharedRecordIds.length,
+      documentCount: visibleDocuments.length,
+      privateRecordIds,
+      sharedRecordIds,
+    };
   }
 
   private async assetsFor(familyId: string, actorId: string) {
@@ -265,6 +338,28 @@ type VaultView = {
   legacyAssetIds: Set<string>;
 };
 
+function groupShares(rows: [string, string][]): Map<string, string[]> {
+  const grouped = new Map<string, string[]>();
+  for (const [recordId, userId] of rows) {
+    const current = grouped.get(recordId) ?? [];
+    current.push(userId);
+    grouped.set(recordId, current);
+  }
+  return grouped;
+}
+
+function isCurrentlyShared(input: {
+  visibility: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY';
+  ownerUserId: string | null;
+  shareUserIds: string[];
+  activeMemberUserIds: Set<string>;
+  otherHouseholdMembers: number;
+}): boolean {
+  if (input.visibility === 'HOUSEHOLD') return input.otherHouseholdMembers > 0;
+  if (input.visibility !== 'SHARED') return false;
+  return input.shareUserIds.some((userId) => userId !== input.ownerUserId && input.activeMemberUserIds.has(userId));
+}
+
 function canSeeAsset(scope: VaultView, actorId: string, asset: { id: string; familyAccessible: boolean | null; visibility?: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY'; createdByUserId?: string | null }): boolean {
   return canViewDocument({
     actorId,
@@ -318,11 +413,21 @@ function buildMetrics(
   });
 }
 
-function scoreFromMetrics(metrics: VaultMetric[]): number {
-  const total = metrics.reduce((sum, metric) => sum + metric.count, 0);
-  if (total === 0) return 0;
-  const attention = metrics.reduce((sum, metric) => sum + metric.attentionCount, 0);
-  return round(((total - attention) / total) * 100);
+function findingTasks(
+  findings: { id: string; title: string; finding: string; severity: 'HIGH' | 'MEDIUM' | 'LOW'; status: 'OPEN' | 'RESOLVED' }[],
+): UpcomingTask[] {
+  return findings
+    .filter((finding) => finding.status === 'OPEN')
+    .map((finding) => ({
+      id: finding.id,
+      source: 'finding',
+      title: finding.title,
+      detail: finding.finding,
+      dueDate: null,
+      severity: finding.severity,
+      vaultGroupId: null,
+      status: 'OPEN',
+    }));
 }
 
 function attentionTasks(
@@ -493,4 +598,10 @@ function daysUntil(date: Date): number {
   const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
   return Math.round((end - start) / 86_400_000);
+}
+
+function storedReadiness(assessment: { overallScore: unknown; partialScore?: unknown; assessmentComplete?: boolean | null } | null): number | null {
+  if (!assessment) return null;
+  if (assessment.assessmentComplete === false) return decimal(assessment.partialScore as Parameters<typeof decimal>[0]);
+  return decimal(assessment.overallScore as Parameters<typeof decimal>[0]);
 }

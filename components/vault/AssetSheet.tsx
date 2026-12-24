@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { AccessReviewAction } from '@/components/vault/AccessReviewAction';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { assetTypes, type AssetType } from '@/lib/assets/types';
@@ -25,19 +26,22 @@ export type AssetDraft = {
   nomineeShare?: string;
   renewalDate?: string;
   maturityDate?: string;
+  policyNumber?: string;
+  helpline?: string;
 };
 
 type AssetSheetProps = {
   visible: boolean;
   assetType: AssetType;
-  initial?: Omit<AssetDraft, 'file'> | null;
+  initial?: (Omit<AssetDraft, 'file'> & { lastReviewedAt?: string | null }) | null;
   busy?: boolean;
   error?: string | null;
   onClose: () => void;
   onSave: (draft: AssetDraft) => void;
+  onReviewAccess?: () => void;
 };
 
-export function AssetSheet({ visible, assetType, initial, busy, error, onClose, onSave }: AssetSheetProps) {
+export function AssetSheet({ visible, assetType, initial, busy, error, onClose, onSave, onReviewAccess }: AssetSheetProps) {
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [category, setCategory] = useState<AssetType>(assetType);
@@ -49,13 +53,33 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
   const [nomineeShare, setNomineeShare] = useState('');
   const [renewalDate, setRenewalDate] = useState('');
   const [maturityDate, setMaturityDate] = useState('');
+  const [policyNumber, setPolicyNumber] = useState('');
+  const [helpline, setHelpline] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const asksForNominee = NOMINEE_TYPES.has(category);
   const asksForRenewal = RENEWAL_TYPES.has(category);
   const asksForMaturity = MATURITY_TYPES.has(category);
+  const asksForInsurance = category === 'INSURANCE';
+  const [opened, setOpened] = useState(false);
+  const draftKey = [
+    assetType,
+    initial?.assetName ?? '',
+    initial?.assetType ?? '',
+    initial?.institutionName ?? '',
+    initial?.estimatedValue ?? '',
+    initial?.familyAccessible ?? '',
+    initial?.nomineeName ?? '',
+    initial?.nomineeShare ?? '',
+    initial?.renewalDate ?? '',
+    initial?.maturityDate ?? '',
+    initial?.policyNumber ?? '',
+    initial?.helpline ?? '',
+  ].join(':');
+  const [loadedKey, setLoadedKey] = useState(draftKey);
 
-  useEffect(() => {
-    if (!visible) return;
+  if (visible && (!opened || loadedKey !== draftKey)) {
+    setOpened(true);
+    setLoadedKey(draftKey);
     setName(initial?.assetName ?? '');
     setCategory(initial?.assetType ?? assetType);
     setInstitution(initial?.institutionName ?? '');
@@ -66,8 +90,12 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
     setNomineeShare(initial?.nomineeShare ?? '');
     setRenewalDate(initial?.renewalDate ?? '');
     setMaturityDate(initial?.maturityDate ?? '');
+    setPolicyNumber(initial?.policyNumber ?? '');
+    setHelpline(initial?.helpline ?? '');
     setLocalError(null);
-  }, [visible, assetType, initial?.assetName, initial?.assetType, initial?.institutionName, initial?.estimatedValue, initial?.familyAccessible, initial?.nomineeName, initial?.nomineeShare, initial?.renewalDate, initial?.maturityDate]);
+  } else if (!visible && opened) {
+    setOpened(false);
+  }
 
   async function pickFile() {
     setLocalError(null);
@@ -142,6 +170,31 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
               <Text style={styles.label}>Family can access</Text>
               <Switch value={shared} onValueChange={setShared} />
             </View>
+            {initial && !shared && onReviewAccess ? (
+              <AccessReviewAction reviewed={Boolean(initial.lastReviewedAt)} busy={busy} onReview={onReviewAccess} />
+            ) : null}
+            {asksForInsurance ? (
+              <>
+                <Text style={styles.label}>Policy number</Text>
+                <TextInput
+                  value={policyNumber}
+                  onChangeText={setPolicyNumber}
+                  placeholder="Policy number"
+                  placeholderTextColor={stitchColors.onSurfaceVariant}
+                  autoCapitalize="characters"
+                  style={styles.input}
+                />
+                <Text style={styles.label}>Helpline number</Text>
+                <TextInput
+                  value={helpline}
+                  onChangeText={setHelpline}
+                  placeholder="Customer care number"
+                  placeholderTextColor={stitchColors.onSurfaceVariant}
+                  keyboardType="phone-pad"
+                  style={styles.input}
+                />
+              </>
+            ) : null}
             {asksForRenewal ? (
               <>
                 <Text style={styles.label}>Renewal date</Text>
@@ -232,6 +285,8 @@ export function AssetSheet({ visible, assetType, initial, busy, error, onClose, 
                   nomineeShare: asksForNominee ? nomineeShare.trim() : '',
                   renewalDate: asksForRenewal ? renewalDate.trim() : '',
                   maturityDate: asksForMaturity ? maturityDate.trim() : '',
+                  policyNumber: asksForInsurance ? policyNumber.trim() : '',
+                  helpline: asksForInsurance ? helpline.trim() : '',
                 });
               }}
               style={({ pressed }) => [styles.save, pressed && styles.pressed, busy && styles.disabled]}>

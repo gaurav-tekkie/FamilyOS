@@ -6,6 +6,8 @@ const contactFields = {
   contactName: z.string().trim().min(1).max(200).nullable().optional(),
   phone: z.string().trim().min(1).max(24).nullable().optional(),
   email: z.string().trim().email().max(255).nullable().optional(),
+  contactType: z.enum(['PRIMARY', 'SECONDARY', 'DOCTOR', 'HOSPITAL', 'OTHER']).nullable().optional(),
+  address: z.string().trim().max(255).nullable().optional(),
   priorityOrder: z.number().int().positive().nullable().optional(),
   isExternal: z.boolean().optional(),
 };

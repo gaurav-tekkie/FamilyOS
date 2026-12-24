@@ -78,16 +78,16 @@ export class AssetRepository {
   archive(id: string): Promise<void> {
     const now = new Date();
     return this.db.$transaction([
-      this.db.financialAsset.update({ where: { id }, data: { isDeleted: true, updatedAt: now } }),
-      this.db.document.updateMany({ where: { assetId: id, ...active }, data: { isDeleted: true } }),
+      this.db.financialAsset.update({ where: { id }, data: { isDeleted: true, archivedAt: now, updatedAt: now } }),
+      this.db.document.updateMany({ where: { assetId: id, ...active }, data: { isDeleted: true, archivedAt: now } }),
     ]).then(() => undefined);
   }
 
   unarchive(id: string): Promise<FinancialAsset> {
     const now = new Date();
     return this.db.$transaction([
-      this.db.document.updateMany({ where: { assetId: id, isDeleted: true }, data: { isDeleted: false } }),
-      this.db.financialAsset.update({ where: { id }, data: { isDeleted: false, updatedAt: now } }),
+      this.db.document.updateMany({ where: { assetId: id, isDeleted: true }, data: { isDeleted: false, archivedAt: null } }),
+      this.db.financialAsset.update({ where: { id }, data: { isDeleted: false, archivedAt: null, updatedAt: now } }),
     ]).then(([, asset]) => asset);
   }
 

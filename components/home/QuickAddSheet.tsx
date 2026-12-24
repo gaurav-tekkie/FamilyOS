@@ -9,6 +9,7 @@ type QuickAddTarget = 'family' | 'legacy' | QuickAddChoice;
 
 type QuickAddSheetProps = {
   visible: boolean;
+  documentsOnly?: boolean;
   onClose: () => void;
   onChoose: (target: QuickAddTarget) => void;
 };
@@ -18,8 +19,11 @@ const PLACES: { target: 'family' | 'legacy'; label: string; detail: string }[] =
   { target: 'legacy', label: 'Legacy guide', detail: 'Add an instruction or release rule' },
 ];
 
-export function QuickAddSheet({ visible, onClose, onChoose }: QuickAddSheetProps) {
+export function QuickAddSheet({ visible, documentsOnly = false, onClose, onChoose }: QuickAddSheetProps) {
   const insets = useSafeAreaInsets();
+  const choices = documentsOnly
+    ? quickAddChoices().filter((choice) => choice.kind === 'document')
+    : quickAddChoices();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -31,8 +35,10 @@ export function QuickAddSheet({ visible, onClose, onChoose }: QuickAddSheetProps
                 <MaterialSymbol ios="plus.circle" android="add_circle" size={20} color={stitchColors.secondary} />
               </View>
               <View style={styles.titles}>
-                <Text style={styles.title}>Quick Add Record</Text>
-                <Text style={styles.subtitle}>Select a category to securely safeguard in Family OS</Text>
+                <Text style={styles.title}>{documentsOnly ? 'Upload Document' : 'Quick Add Record'}</Text>
+                <Text style={styles.subtitle}>
+                  {documentsOnly ? 'Choose the kind of document to file' : 'Select a category to securely safeguard in Family OS'}
+                </Text>
               </View>
             </View>
             <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} style={styles.close}>
@@ -40,13 +46,13 @@ export function QuickAddSheet({ visible, onClose, onChoose }: QuickAddSheetProps
             </Pressable>
           </View>
           <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
-            {PLACES.map((choice) => (
+            {documentsOnly ? null : PLACES.map((choice) => (
               <Pressable key={choice.target} accessibilityRole="button" onPress={() => onChoose(choice.target)} style={styles.choice}>
                 <Text style={styles.choiceLabel}>{choice.label}</Text>
                 <Text style={styles.choiceDetail}>{choice.detail}</Text>
               </Pressable>
             ))}
-            {quickAddChoices().map((choice) => (
+            {choices.map((choice) => (
               <Pressable key={choice.id} accessibilityRole="button" onPress={() => onChoose(choice)} style={styles.choice}>
                 <Text style={styles.choiceLabel}>{choice.label}</Text>
                 <Text style={styles.choiceDetail}>{choice.kind === 'asset' ? 'Record the account and its details' : 'File this kind of document'}</Text>

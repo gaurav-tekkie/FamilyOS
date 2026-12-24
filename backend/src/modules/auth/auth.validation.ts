@@ -54,10 +54,13 @@ export const refreshSchema = z.object({
 
 export const forgotPasswordSchema = z.object(identifier).superRefine(requireEmailOrMobile);
 
-export const resetPasswordSchema = z.object({
-  token: z.string().min(1),
-  password: z.string().min(8).max(72),
-});
+export const resetPasswordSchema = z
+  .object({
+    ...identifier,
+    code: z.string().trim().regex(/^\d{6}$/),
+    password: z.string().min(8).max(72),
+  })
+  .superRefine(requireEmailOrMobile);
 
 export const updateUserSchema = z
   .object({

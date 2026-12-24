@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
 import { app } from './app.js';
 import { prisma } from './config/prisma.js';
 import { evaluateLegacyReleases, respondToRequest } from './modules/legacy/legacy-release.service.js';
+import { applyTestMigrations } from './test/migrate.js';
 import { simulateConfirmedOwnerContact } from './test/owner-contact.js';
 
 const password = 'password1';
@@ -21,7 +21,7 @@ type Member = { id: string; userId: string | null };
 before(async () => {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl?.endsWith('/familyos_test')) throw new Error('Refusing to test against a non-test database');
-  execSync('npx prisma db push --skip-generate --accept-data-loss', { stdio: 'inherit', env: process.env });
+  applyTestMigrations();
   const constrained = new pg.Client({ connectionString: databaseUrl });
   await constrained.connect();
   await constrained.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_family_memberships_one_owner ON family_memberships (family_id) WHERE role = 'OWNER'`);

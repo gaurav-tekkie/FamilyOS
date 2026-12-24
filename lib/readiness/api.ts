@@ -1,5 +1,19 @@
 import { api, ApiError } from '@/lib/api/client';
 
+export type ReadinessDimension = {
+  key: 'visibilityScore' | 'documentationScore' | 'familyAccessScore' | 'financialHygieneScore' | 'continuityScore';
+  label: string;
+  score: number | null;
+  status: 'assessed' | 'not_applicable' | 'insufficient' | 'not_assessed';
+  note: string;
+};
+
+export type ReadinessCoverage = {
+  key: string;
+  label: string;
+  state: 'recorded' | 'unknown';
+};
+
 export type ReadinessAssessment = {
   id: string;
   familyId: string;
@@ -11,10 +25,18 @@ export type ReadinessAssessment = {
   financialHygieneScore: number | null;
   calculatedAt: string | null;
   createdAt: string | null;
+  scoringVersion?: number;
+  assessmentComplete?: boolean;
+  partialScore?: number | null;
+  dimensions?: ReadinessDimension[];
+  coverage?: ReadinessCoverage[];
+  criticalGaps?: string[];
 };
 
 export type ReadinessHistory = {
-  overallScore: number;
+  overallScore: number | null;
+  scoringVersion?: number;
+  assessmentComplete?: boolean;
 };
 
 export type ReadinessFinding = {
@@ -48,8 +70,20 @@ export type FindingInput = {
   finding: string;
 };
 
-export function listFindings(): Promise<ReadinessFinding[]> {
-  return api<ReadinessFinding[]>('/readiness-assessment/findings');
+export function listFindings(includeDeleted = false): Promise<ReadinessFinding[]> {
+  return api<ReadinessFinding[]>(`/readiness-assessment/findings${includeDeleted ? '?includeDeleted=true' : ''}`);
+}
+
+export function archiveFinding(id: string): Promise<void> {
+  return api<void>(`/readiness-assessment/findings/${id}`, { method: 'DELETE' });
+}
+
+export function restoreFinding(id: string): Promise<ReadinessFinding> {
+  return api<ReadinessFinding>(`/readiness-assessment/findings/${id}/restore`, { method: 'POST' });
+}
+
+export function purgeFinding(id: string): Promise<void> {
+  return api<void>(`/readiness-assessment/findings/${id}/purge`, { method: 'POST' });
 }
 
 export function createFinding(input: FindingInput): Promise<ReadinessFinding> {

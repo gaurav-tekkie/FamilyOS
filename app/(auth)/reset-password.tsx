@@ -6,10 +6,12 @@ import { AuthButton, AuthError, AuthField, AuthScreen } from '@/components/auth/
 import { stitchFontFamily } from '@/constants/stitch';
 import * as authApi from '@/lib/auth/api';
 import { authErrorMessage } from '@/lib/auth/errors';
+import { identifierIssue, splitIdentifier } from '@/lib/auth/identifier';
 
 export default function ResetPasswordScreen() {
-  const params = useLocalSearchParams<{ token?: string }>();
-  const [token, setToken] = useState(typeof params.token === 'string' ? params.token : '');
+  const params = useLocalSearchParams<{ identifier?: string }>();
+  const [identifier, setIdentifier] = useState(typeof params.identifier === 'string' ? params.identifier : '');
+  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -17,8 +19,19 @@ export default function ResetPasswordScreen() {
   async function submit() {
     setBusy(true);
     setError(null);
+    const issue = identifierIssue(identifier);
+    if (issue) {
+      setError(issue);
+      setBusy(false);
+      return;
+    }
+    if (!/^\d{6}$/.test(code.trim())) {
+      setError('Enter the 6-digit reset code');
+      setBusy(false);
+      return;
+    }
     try {
-      await authApi.resetPassword(token.trim(), password);
+      await authApi.resetPassword({ ...splitIdentifier(identifier), code: code.trim(), password });
       router.replace('/(auth)/login');
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not reset the password'));
@@ -28,8 +41,9 @@ export default function ResetPasswordScreen() {
   }
 
   return (
-    <AuthScreen title="Choose a new password" subtitle="Use the reset token from the previous step. Existing sessions are signed out." illustration="reset">
-      <AuthField label="Reset token" value={token} onChangeText={setToken} placeholder="Paste the reset token" ios="key" android="key" />
+    <AuthScreen title="Choose a new password" subtitle="Enter the 6-digit reset code and a new password. Existing sessions are signed out." illustration="reset">
+      <AuthField label="Email or mobile" value={identifier} onChangeText={setIdentifier} placeholder="Email or mobile number" ios="envelope" android="mail" />
+      <AuthField label="Reset code" value={code} onChangeText={setCode} placeholder="6-digit code" keyboardType="number-pad" maxLength={6} ios="key" android="key" />
       <AuthField label="New password" value={password} onChangeText={setPassword} secureTextEntry placeholder="At least 8 characters" ios="lock" android="lock" />
       <AuthError message={error} />
       <AuthButton label="Update password" onPress={() => void submit()} busy={busy} />

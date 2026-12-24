@@ -16,7 +16,7 @@ import { VaultSummary, type ReadinessFilter } from '@/components/vault/VaultSumm
 import { VaultToast } from '@/components/vault/VaultToast';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import * as dashboardApi from '@/lib/dashboard/api';
-import type { VaultMetric } from '@/lib/dashboard/types';
+import type { VaultMetric, VaultSummaryCounts } from '@/lib/dashboard/types';
 import * as assetApi from '@/lib/assets/api';
 import type { AssetNominee } from '@/lib/assets/api';
 import { assetDetail, assetIcon, assetMeta, assetNeedsAttention } from '@/lib/assets/present';
@@ -91,15 +91,17 @@ export default function VaultScreen() {
   const [nomineeAsset, setNomineeAsset] = useState<FinancialAsset | null>(null);
   const [nominees, setNominees] = useState<AssetNominee[]>([]);
   const [metrics, setMetrics] = useState<VaultMetric[]>([]);
+  const [summary, setSummary] = useState<VaultSummaryCounts | null>(null);
   const [retrieval, setRetrieval] = useState('No emergency contact saved for retrieval');
 
   const load = useCallback(async () => {
     try {
-      const [rows, holdings, tiles, contacts] = await Promise.all([
+      const [rows, holdings, tiles, contacts, counts] = await Promise.all([
         documentApi.listDocuments(undefined, true),
         assetApi.listAssets(undefined, true),
         dashboardApi.vaultMetrics(),
         emergencyApi.listContacts(),
+        dashboardApi.vaultSummary(),
       ]);
       const activeDocuments = rows.filter((document) => !document.isDeleted);
       const activeAssets = holdings.filter((asset) => !asset.isDeleted);
@@ -123,6 +125,7 @@ export default function VaultScreen() {
       ]);
       setHasArchived(rows.some((document) => document.isDeleted) || holdings.some((asset) => asset.isDeleted));
       setMetrics(tiles);
+      setSummary(counts);
       setRetrieval(retrievalLabel(contacts.map((contact) => contact.contactName).filter((name): name is string => Boolean(name))));
       setMissing(false);
     } catch (cause) {
@@ -131,6 +134,7 @@ export default function VaultScreen() {
         setAssets([]);
         setHasArchived(false);
         setMetrics([]);
+        setSummary(null);
         setRetrieval('No emergency contact saved for retrieval');
         setMissing(true);
       } else {
@@ -202,9 +206,8 @@ export default function VaultScreen() {
   const records = [...documents, ...assets];
   const localAttention = documents.filter((document) => needsAttention(document)).length
     + assets.filter((asset) => assetNeedsAttention(asset)).length;
-  const recordTotal = metrics.length > 0
-    ? metrics.reduce((sum, metric) => sum + metric.count, 0)
-    : records.length;
+  const recordTotal = summary?.totalRecords
+    ?? (metrics.length > 0 ? metrics.reduce((sum, metric) => sum + metric.count, 0) : records.length);
   const attentionCount = metrics.length > 0
     ? metrics.reduce((sum, metric) => sum + metric.attentionCount, 0)
     : localAttention;
@@ -220,7 +223,9 @@ export default function VaultScreen() {
 
   async function refreshMetrics() {
     try {
-      setMetrics(await dashboardApi.vaultMetrics());
+      const [tiles, counts] = await Promise.all([dashboardApi.vaultMetrics(), dashboardApi.vaultSummary()]);
+      setMetrics(tiles);
+      setSummary(counts);
     } catch (cause) {
       if (!(cause instanceof Error)) return;
     }
@@ -329,6 +334,8 @@ export default function VaultScreen() {
       familyAccessible: draft.familyAccessible,
       renewalDate,
       maturityDate,
+      policyNumber: draft.assetType === 'INSURANCE' ? draft.policyNumber || null : undefined,
+      helpline: draft.assetType === 'INSURANCE' ? draft.helpline || null : undefined,
     };
     try {
       if (editingAsset) {
@@ -348,6 +355,10 @@ export default function VaultScreen() {
         institutionName: draft.institutionName || null,
         estimatedValue: draft.estimatedValue ? Number(draft.estimatedValue) : null,
         familyAccessible: draft.familyAccessible,
+        renewalDate,
+        maturityDate,
+        policyNumber: draft.assetType === 'INSURANCE' ? draft.policyNumber || null : undefined,
+        helpline: draft.assetType === 'INSURANCE' ? draft.helpline || null : undefined,
       });
       let saved = created;
       try {
@@ -521,6 +532,40 @@ export default function VaultScreen() {
     })();
   }
 
+  async function reviewAssetAccess(asset: FinancialAsset) {
+    setBusy(true);
+    setFormError(null);
+    try {
+      const saved = await assetApi.updateAsset(asset.id, { lastReviewedAt: new Date().toISOString() });
+      setEditingAsset(saved);
+      setAssets((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+      setToast({ message: 'Access choice saved. This record stays private.' });
+    } catch (cause) {
+      setFormError(authErrorMessage(cause, 'Could not save the access choice'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewDocumentAccess(document: VaultDocument) {
+    setBusy(true);
+    setFormError(null);
+    try {
+      const saved = await documentApi.updateDocument(document.id, { lastReviewedAt: new Date().toISOString() });
+      setEditing(saved);
+      setDocuments((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+      if (saved.assetId) {
+        const asset = await assetApi.getAsset(saved.assetId);
+        setAssets((current) => current.map((item) => (item.id === asset.id ? asset : item)));
+      }
+      setToast({ message: 'Access choice saved. This record stays private.' });
+    } catch (cause) {
+      setFormError(authErrorMessage(cause, 'Could not save the access choice'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function share(entry: VaultEntry) {
     try {
       if (entry.kind === 'asset') {
@@ -635,11 +680,16 @@ export default function VaultScreen() {
           total={recordTotal}
           documented={documentedCount}
           attention={attentionCount}
-          documents={documents.length}
-          shared={assets.filter((asset) => asset.familyAccessible).length + documents.filter((document) => document.isSharedWithFamily).length}
+          documents={summary?.documentCount ?? documents.length}
+          privateCount={summary?.privateCount ?? 0}
+          shared={summary?.sharedCount ?? 0}
           retrieval={retrieval}
           selected={filter}
           onSelect={selectFilter}
+          onOpenRecords={() => router.push({ pathname: '/vault-category', params: { id: 'all' } })}
+          onOpenDocuments={() => router.push({ pathname: '/vault-category', params: { id: 'all', view: 'documents' } })}
+          onOpenPrivate={() => router.push({ pathname: '/vault-category', params: { id: 'all', view: 'private' } })}
+          onOpenShared={() => router.push({ pathname: '/vault-category', params: { id: 'all', view: 'shared' } })}
           onRetrieval={() => router.push('/family')}
         />
         <AssetClassChips
@@ -707,11 +757,15 @@ export default function VaultScreen() {
           familyAccessible: editingAsset.familyAccessible,
           renewalDate: editingAsset.renewalDate ?? '',
           maturityDate: editingAsset.maturityDate ?? '',
+          policyNumber: editingAsset.policyNumber ?? '',
+          helpline: editingAsset.helpline ?? '',
+          lastReviewedAt: editingAsset.lastReviewedAt,
         } : null}
         busy={busy}
         error={formError}
         onClose={() => { setAssetOpen(false); setEditingAsset(null); }}
         onSave={(draft) => void saveAsset(draft)}
+        onReviewAccess={editingAsset ? () => void reviewAssetAccess(editingAsset) : undefined}
       />
       <NomineeSheet
         visible={nomineeAsset != null}
@@ -726,11 +780,12 @@ export default function VaultScreen() {
       <DocumentSheet
         visible={sheetOpen}
         documentType={editing?.documentType ?? sheetType}
-        initial={editing ? { fileName: editing.fileName, documentType: editing.documentType ?? 'OTHER', isSharedWithFamily: editing.isSharedWithFamily, expiryDate: editing.expiryDate } : null}
+        initial={editing ? { fileName: editing.fileName, documentType: editing.documentType ?? 'OTHER', isSharedWithFamily: editing.isSharedWithFamily, expiryDate: editing.expiryDate, lastReviewedAt: editing.lastReviewedAt } : null}
         busy={busy}
         error={formError}
         onClose={() => { setSheetOpen(false); setEditing(null); }}
         onSave={(draft) => void saveDocument(draft)}
+        onReviewAccess={editing ? () => void reviewDocumentAccess(editing) : undefined}
       />
       {toast ? <VaultToast message={toast.message} onUndo={toast.onUndo} onDismiss={() => setToast(null)} /> : null}
     </View>

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
-import { stitchColors, stitchFontFamily, stitchOutline } from '@/constants/stitch';
+import { flow } from '@/constants/flow';
+import { stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
 import * as authApi from '@/lib/auth/api';
 import {
@@ -17,7 +18,6 @@ import {
 import { useAuth } from '@/lib/auth/session';
 import { useProfilePhoto } from '@/lib/auth/use-profile-photo';
 import { pickPhoto, uploadProfilePhoto } from '@/lib/family/photos';
-import { showAlert } from '@/lib/ui/alert';
 import type { PickedFile } from '@/lib/documents/types';
 
 type AccountMenuProps = {
@@ -37,6 +37,7 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
   const { replaceUser, signOut, user } = useAuth();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [confirmation, setConfirmation] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -50,31 +51,55 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
   const name = user?.fullName?.trim() || 'Your account';
   const contact = user?.email || user?.mobile || 'Signed in on this device';
   const preview = photo?.uri ?? savedPhoto;
+  const [opened, setOpened] = useState(false);
 
-  useEffect(() => {
-    if (!visible) return;
+  if (visible && !opened) {
+    setOpened(true);
     setEditing(false);
     setDeleting(false);
+    setSigningOut(false);
     setConfirmation('');
     setFullName(user?.fullName ?? '');
     setEmail(user?.email ?? '');
     setPhoto(null);
     setBusy(false);
     setError(null);
+  } else if (!visible && opened) {
+    setOpened(false);
+  }
+
+  useEffect(() => {
+    if (!visible) return;
     void (async () => {
       const [ready, enabled, label] = await Promise.all([biometricAvailable(), biometricLoginEnabled(), biometricLabel()]);
       setBiometricReady(ready);
       setBiometricOn(enabled);
       setBiometricName(label);
     })();
-  }, [visible, user?.email, user?.fullName]);
+  }, [visible]);
 
   function confirmSignOut() {
-    onClose();
-    showAlert('Sign out?', `${name} will need to sign in again to open this family.`, [
-      { text: 'Stay signed in', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
-    ]);
+    setError(null);
+    setSigningOut(true);
+  }
+
+  function closeNested() {
+    setEditing(false);
+    setDeleting(false);
+    setSigningOut(false);
+    setConfirmation('');
+    setError(null);
+  }
+
+  async function finishSignOut() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      onClose();
+      await signOut();
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openFamily() {
@@ -180,14 +205,14 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={editing || deleting ? () => { setEditing(false); setDeleting(false); } : onClose}>
-      <Pressable style={styles.backdrop} onPress={editing || deleting ? () => { setEditing(false); setDeleting(false); } : onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={editing || deleting || signingOut ? closeNested : onClose}>
+      <Pressable style={styles.backdrop} onPress={editing || deleting || signingOut ? closeNested : onClose}>
         <Pressable style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]} onPress={() => {}}>
           <View style={styles.header}>
             <View style={styles.identity}>
-              {editing || deleting ? (
-                <Pressable accessibilityLabel="Back to account menu" accessibilityRole="button" onPress={() => { setEditing(false); setDeleting(false); }} style={styles.back}>
-                  <MaterialSymbol ios="chevron.left" android="chevron_left" size={22} color={stitchColors.onSurface} />
+              {editing || deleting || signingOut ? (
+                <Pressable accessibilityLabel="Back to account menu" accessibilityRole="button" onPress={closeNested} style={styles.back}>
+                  <MaterialSymbol ios="chevron.left" android="chevron_left" size={22} color={flow.ink} />
                 </Pressable>
               ) : preview ? (
                 <Image accessibilityLabel={`${name} photo`} source={{ uri: preview }} style={styles.photo} />
@@ -197,17 +222,38 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                 </View>
               )}
               <View style={styles.titles}>
-                <Text style={styles.name}>{deleting ? 'Delete account' : editing ? 'Update profile' : name}</Text>
-                <Text style={styles.contact}>{deleting ? 'This signs you out on this device.' : editing ? 'Name, email, and photo. Phone stays registered.' : contact}</Text>
+                <Text style={styles.name}>{signingOut ? 'Sign out' : deleting ? 'Delete account' : editing ? 'Update profile' : name}</Text>
+                <Text style={styles.contact}>{signingOut ? 'You can sign in again on this device.' : deleting ? 'This signs you out on this device.' : editing ? 'Name, email, and photo. Phone stays registered.' : contact}</Text>
               </View>
             </View>
             <Pressable accessibilityLabel="Close account menu" accessibilityRole="button" onPress={onClose} style={styles.close}>
-              <MaterialSymbol ios="xmark" android="close" size={20} color={stitchColors.onSurface} />
+              <MaterialSymbol ios="xmark" android="close" size={20} color={flow.ink} />
             </Pressable>
           </View>
-          {deleting ? (
+          {signingOut ? (
             <View style={styles.body}>
-              <Text style={styles.choiceDetail}>Type DELETE to remove {name}. This account cannot be used to sign in again.</Text>
+              <View style={styles.noticeCard}>
+                <View style={[styles.choiceIcon, styles.choiceIconDanger]}>
+                  <MaterialSymbol ios="rectangle.portrait.and.arrow.right" android="logout" size={20} color="#BA1A1A" />
+                </View>
+                <Text style={styles.noticeText}>{name} will need to sign in again to open this family.</Text>
+              </View>
+              {error ? <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+              <Pressable accessibilityRole="button" disabled={busy} onPress={() => void finishSignOut()} style={[styles.danger, busy && styles.saveBusy]}>
+                <Text style={styles.saveLabel}>{busy ? 'Signing out…' : 'Sign out'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={closeNested} style={styles.cancel}>
+                <Text style={styles.cancelLabel}>Stay signed in</Text>
+              </Pressable>
+            </View>
+          ) : deleting ? (
+            <View style={styles.body}>
+              <View style={styles.noticeCard}>
+                <View style={[styles.choiceIcon, styles.choiceIconDanger]}>
+                  <MaterialSymbol ios="trash" android="delete" size={20} color="#BA1A1A" />
+                </View>
+                <Text style={styles.noticeText}>Type DELETE to remove {name}. This account cannot be used to sign in again.</Text>
+              </View>
               <TextInput
                 accessibilityLabel="Type DELETE to confirm"
                 value={confirmation}
@@ -215,16 +261,19 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                 autoCapitalize="characters"
                 autoCorrect={false}
                 placeholder="DELETE"
-                placeholderTextColor={stitchColors.outline}
+                placeholderTextColor={flow.muted}
                 style={styles.input}
               />
               {error ? <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-              <Pressable accessibilityRole="button" disabled={busy || confirmation !== 'DELETE'} onPress={() => void removeAccount()} style={[styles.save, (busy || confirmation !== 'DELETE') && styles.saveBusy]}>
+              <Pressable accessibilityRole="button" disabled={busy || confirmation !== 'DELETE'} onPress={() => void removeAccount()} style={[styles.danger, (busy || confirmation !== 'DELETE') && styles.saveBusy]}>
                 <Text style={styles.saveLabel}>{busy ? 'Deleting…' : 'Delete Account'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={closeNested} style={styles.cancel}>
+                <Text style={styles.cancelLabel}>Keep account</Text>
               </Pressable>
             </View>
           ) : editing ? (
-            <View style={styles.body}>
+            <ScrollView style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               <Pressable accessibilityRole="button" onPress={() => void choosePhoto()} style={styles.photoRow}>
                 {preview ? (
                   <Image source={{ uri: preview }} style={styles.photo} />
@@ -248,11 +297,13 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
               <Pressable accessibilityRole="button" disabled={busy} onPress={() => void saveProfile()} style={[styles.save, busy && styles.saveBusy]}>
                 <Text style={styles.saveLabel}>{busy ? 'Saving…' : 'Save profile'}</Text>
               </Pressable>
-            </View>
+            </ScrollView>
           ) : (
             <View style={styles.body}>
               <Pressable accessibilityRole="button" onPress={() => setEditing(true)} style={styles.choice}>
-                <MaterialSymbol ios="pencil" android="edit" size={20} color={stitchColors.secondary} />
+                <View style={styles.choiceIcon}>
+                  <MaterialSymbol ios="pencil" android="edit" size={20} color={flow.teal} />
+                </View>
                 <View style={styles.choiceText}>
                   <Text style={styles.choiceLabel}>Update profile</Text>
                   <Text style={styles.choiceDetail}>Change your name, email, or phone</Text>
@@ -260,7 +311,9 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
               </Pressable>
               {biometricReady ? (
                 <Pressable accessibilityRole="button" disabled={busy} onPress={() => void toggleBiometric()} style={styles.choice}>
-                  <MaterialSymbol ios="faceid" android="fingerprint" size={20} color={stitchColors.secondary} />
+                  <View style={styles.choiceIcon}>
+                    <MaterialSymbol ios="faceid" android="fingerprint" size={20} color={flow.teal} />
+                  </View>
                   <View style={styles.choiceText}>
                     <Text style={styles.choiceLabel}>{biometricOn ? `Turn off ${biometricName}` : `Enable ${biometricName}`}</Text>
                     <Text style={styles.choiceDetail}>
@@ -270,28 +323,36 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                 </Pressable>
               ) : null}
               <Pressable accessibilityRole="button" onPress={openFamily} style={styles.choice}>
-                <MaterialSymbol ios="person.2.fill" android="family_restroom" size={20} color={stitchColors.secondary} />
+                <View style={styles.choiceIcon}>
+                  <MaterialSymbol ios="person.2.fill" android="family_restroom" size={20} color={flow.teal} />
+                </View>
                 <View style={styles.choiceText}>
                   <Text style={styles.choiceLabel}>Family</Text>
                   <Text style={styles.choiceDetail}>People who share this account</Text>
                 </View>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={openLeaveFamily} style={styles.choice}>
-                <MaterialSymbol ios="rectangle.portrait.and.arrow.right" android="logout" size={20} color={stitchColors.secondary} />
+                <View style={styles.choiceIcon}>
+                  <MaterialSymbol ios="rectangle.portrait.and.arrow.right" android="logout" size={20} color={flow.teal} />
+                </View>
                 <View style={styles.choiceText}>
                   <Text style={styles.choiceLabel}>Family management</Text>
                   <Text style={styles.choiceDetail}>Transfer ownership or leave family</Text>
                 </View>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={() => { setError(null); setConfirmation(''); setDeleting(true); }} style={styles.choice}>
-                <MaterialSymbol ios="trash" android="delete" size={20} color={stitchColors.error} />
+                <View style={[styles.choiceIcon, styles.choiceIconDanger]}>
+                  <MaterialSymbol ios="trash" android="delete" size={20} color="#BA1A1A" />
+                </View>
                 <View style={styles.choiceText}>
                   <Text style={[styles.choiceLabel, styles.signOutLabel]}>Delete Account</Text>
                   <Text style={styles.choiceDetail}>Remove this sign-in for good</Text>
                 </View>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={confirmSignOut} style={styles.choice}>
-                <MaterialSymbol ios="rectangle.portrait.and.arrow.right" android="logout" size={20} color={stitchColors.error} />
+                <View style={[styles.choiceIcon, styles.choiceIconDanger]}>
+                  <MaterialSymbol ios="rectangle.portrait.and.arrow.right" android="logout" size={20} color="#BA1A1A" />
+                </View>
                 <View style={styles.choiceText}>
                   <Text style={[styles.choiceLabel, styles.signOutLabel]}>Sign out</Text>
                   <Text style={styles.choiceDetail}>Leave this device signed out</Text>
@@ -329,7 +390,7 @@ function Field({
         autoCapitalize={autoCapitalize}
         autoCorrect={false}
         style={styles.input}
-        placeholderTextColor={stitchColors.outline}
+        placeholderTextColor={flow.muted}
       />
     </View>
   );
@@ -339,25 +400,26 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(48, 49, 46, 0.6)',
+    backgroundColor: 'rgba(27, 28, 26, 0.4)',
   },
   sheet: {
+    maxHeight: '90%',
     padding: 20,
     gap: 16,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    backgroundColor: stitchColors.surfaceContainerLowest,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    backgroundColor: flow.cream,
     borderTopWidth: 1,
-    borderTopColor: stitchOutline(0.3),
+    borderTopColor: flow.border,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    paddingBottom: 8,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: stitchColors.surfaceContainerHigh,
+    borderBottomColor: flow.border,
   },
   identity: {
     flex: 1,
@@ -372,13 +434,13 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.secondaryFixed,
+    backgroundColor: flow.tealSoft,
   },
   initialsText: {
     fontFamily: stitchFontFamily,
     fontSize: 16,
     fontWeight: '700',
-    color: stitchColors.onSecondaryFixed,
+    color: flow.teal,
   },
   photo: {
     width: 44,
@@ -389,10 +451,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 12,
-    borderRadius: 12,
+    padding: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: stitchOutline(0.3),
+    borderColor: flow.border,
+    backgroundColor: flow.card,
   },
   back: {
     width: 44,
@@ -400,7 +463,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.surfaceContainer,
+    backgroundColor: flow.tealSoft,
   },
   titles: {
     flex: 1,
@@ -408,36 +471,53 @@ const styles = StyleSheet.create({
   },
   name: {
     fontFamily: stitchFontFamily,
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700',
+    color: flow.ink,
   },
   contact: {
     fontFamily: stitchFontFamily,
     fontSize: 13,
     lineHeight: 18,
-    color: stitchColors.onSurfaceVariant,
+    color: flow.muted,
   },
   close: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: stitchColors.surfaceContainer,
+    backgroundColor: flow.card,
+    borderWidth: 1,
+    borderColor: flow.border,
+  },
+  scroll: {
+    maxHeight: 520,
   },
   body: {
-    gap: 8,
+    gap: 10,
   },
   choice: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 12,
-    borderRadius: 12,
+    padding: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: stitchOutline(0.3),
+    borderColor: flow.border,
+    backgroundColor: flow.card,
+  },
+  choiceIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: flow.tealSoft,
+  },
+  choiceIconDanger: {
+    backgroundColor: '#FFDAD6',
   },
   choiceText: {
     flex: 1,
@@ -446,61 +526,105 @@ const styles = StyleSheet.create({
   choiceLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 15,
-    fontWeight: '600',
-    color: stitchColors.onSurface,
+    fontWeight: '700',
+    color: flow.ink,
   },
   signOutLabel: {
-    color: stitchColors.error,
+    color: '#BA1A1A',
   },
   choiceDetail: {
     fontFamily: stitchFontFamily,
-    fontSize: 12,
-    color: stitchColors.onSurfaceVariant,
+    fontSize: 13,
+    lineHeight: 18,
+    color: flow.muted,
   },
   field: {
-    gap: 4,
+    gap: 6,
   },
   fieldLabel: {
     fontFamily: stitchFontFamily,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.44,
-    fontWeight: '500',
-    color: stitchColors.onSurface,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: flow.ink,
   },
   input: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: stitchColors.surfaceContainerLow,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: flow.border,
+    backgroundColor: flow.card,
     fontFamily: stitchFontFamily,
     fontSize: 15,
     lineHeight: 22,
-    color: stitchColors.onSurface,
+    color: flow.ink,
   },
   locked: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: stitchColors.surfaceContainer,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: flow.border,
+    backgroundColor: flow.tealSoft,
     fontFamily: stitchFontFamily,
     fontSize: 15,
     lineHeight: 22,
-    color: stitchColors.onSurfaceVariant,
+    color: flow.muted,
   },
   error: {
     fontFamily: stitchFontFamily,
     fontSize: 13,
     lineHeight: 18,
-    color: stitchColors.error,
+    color: '#BA1A1A',
   },
   save: {
     marginTop: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: stitchColors.secondary,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: flow.teal,
+  },
+  danger: {
+    marginTop: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: '#BA1A1A',
+  },
+  cancel: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: flow.teal,
+    backgroundColor: flow.card,
+  },
+  cancelLabel: {
+    fontFamily: stitchFontFamily,
+    fontSize: 15,
+    fontWeight: '700',
+    color: flow.teal,
+  },
+  noticeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: flow.border,
+    backgroundColor: flow.card,
+  },
+  noticeText: {
+    flex: 1,
+    fontFamily: stitchFontFamily,
+    fontSize: 14,
+    lineHeight: 20,
+    color: flow.ink,
   },
   saveBusy: {
     opacity: 0.6,
@@ -508,7 +632,7 @@ const styles = StyleSheet.create({
   saveLabel: {
     fontFamily: stitchFontFamily,
     fontSize: 15,
-    fontWeight: '600',
-    color: stitchColors.onSecondary,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

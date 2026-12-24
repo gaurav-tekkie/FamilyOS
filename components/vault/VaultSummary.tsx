@@ -12,10 +12,15 @@ type VaultSummaryProps = {
   documented: number;
   attention: number;
   documents: number;
+  privateCount: number;
   shared: number;
   retrieval: string;
   selected: ReadinessFilter | null;
   onSelect: (filter: ReadinessFilter) => void;
+  onOpenRecords: () => void;
+  onOpenDocuments: () => void;
+  onOpenPrivate: () => void;
+  onOpenShared: () => void;
   onRetrieval: () => void;
 };
 
@@ -24,10 +29,15 @@ export function VaultSummary({
   documented,
   attention,
   documents,
+  privateCount,
   shared,
   retrieval,
   selected,
   onSelect,
+  onOpenRecords,
+  onOpenDocuments,
+  onOpenPrivate,
+  onOpenShared,
   onRetrieval,
 }: VaultSummaryProps) {
   return (
@@ -44,25 +54,41 @@ export function VaultSummary({
         </View>
         <View style={styles.metrics}>
           <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: selected === 'all' || selected == null }}
-            onPress={() => onSelect('all')}
-            style={[styles.metric, (selected === 'all' || selected == null) && styles.metricSelected]}>
+            accessibilityRole="button"
+            accessibilityLabel={`${total} records`}
+            onPress={onOpenRecords}
+            style={styles.metric}>
             <MaterialSymbol ios="doc.text" android="description" size={16} color="#D7F3EC" />
             <Text style={styles.value}>{total}</Text>
             <Text style={styles.metricLabel}>Records</Text>
           </Pressable>
-          <View style={styles.metric}>
-            <MaterialSymbol ios="folder" android="folder" size={16} color="#D7F3EC" />
-            <Text style={styles.value}>{documents}</Text>
-            <Text style={styles.metricLabel}>Documents</Text>
-          </View>
-          <View style={styles.metric}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${privateCount} private records`}
+            onPress={onOpenPrivate}
+            style={styles.metric}>
+            <MaterialSymbol ios="lock" android="lock" size={16} color="#D7F3EC" />
+            <Text style={styles.value}>{privateCount}</Text>
+            <Text style={styles.metricLabel}>Private</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${shared} shared records`}
+            onPress={onOpenShared}
+            style={styles.metric}>
             <MaterialSymbol ios="person.2.fill" android="group" size={16} color="#D7F3EC" />
             <Text style={styles.value}>{shared}</Text>
-            <Text style={styles.metricLabel}>Shared with family</Text>
-          </View>
+            <Text style={styles.metricLabel}>Shared</Text>
+          </Pressable>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${documents} documents`}
+          onPress={onOpenDocuments}
+          style={styles.documents}>
+          <MaterialSymbol ios="folder" android="folder" size={14} color="#D7F3EC" />
+          <Text style={styles.documentsLabel}>{documents} Documents</Text>
+        </Pressable>
       </View>
       <View style={styles.filters}>
         <Pressable
@@ -177,6 +203,23 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: 'rgba(255,255,255,0.86)',
     textAlign: 'center',
+  },
+  documents: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  documentsLabel: {
+    fontFamily: stitchFontFamily,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.86)',
   },
   filters: {
     flexDirection: 'row',

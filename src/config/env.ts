@@ -1,13 +1,11 @@
-function required(name: string): string {
-  const value = process.env[name];
+function required(value: string | undefined, name: string): string {
   if (!value) {
     throw new Error(`Missing environment variable ${name}`);
   }
   return value;
 }
 
-function seconds(name: string, fallback: number): number {
-  const raw = process.env[name];
+function seconds(raw: string | undefined, name: string, fallback: number): number {
   if (!raw) {
     return fallback;
   }
@@ -20,7 +18,7 @@ function seconds(name: string, fallback: number): number {
 
 export const env = {
   port: Number(process.env.PORT ?? 3000),
-  jwtSecret: required('JWT_SECRET'),
-  jwtAccessTtlSeconds: seconds('JWT_ACCESS_TTL_SECONDS', 15 * 60),
-  jwtRefreshTtlSeconds: seconds('JWT_REFRESH_TTL_SECONDS', 30 * 24 * 60 * 60),
+  jwtSecret: required(process.env.JWT_SECRET, 'JWT_SECRET'),
+  jwtAccessTtlSeconds: seconds(process.env.JWT_ACCESS_TTL_SECONDS, 'JWT_ACCESS_TTL_SECONDS', 15 * 60),
+  jwtRefreshTtlSeconds: seconds(process.env.JWT_REFRESH_TTL_SECONDS, 'JWT_REFRESH_TTL_SECONDS', 30 * 24 * 60 * 60),
 };

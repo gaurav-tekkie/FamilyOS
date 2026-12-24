@@ -135,8 +135,6 @@ function relationshipLabel(member: FamilyMemberRecord): string {
       return 'Parent';
     case 'SIBLING':
       return 'Sibling';
-    case 'SELF':
-      return 'You';
     default:
       return 'Other';
   }

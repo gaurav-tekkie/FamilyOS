@@ -5,6 +5,8 @@ export type EmergencyContactResponse = {
   contactName: string | null;
   phone: string | null;
   email: string | null;
+  contactType: string | null;
+  address: string | null;
   priorityOrder: number | null;
   isExternal: boolean;
   isDeleted: boolean;
@@ -17,6 +19,8 @@ export type EmergencyContactWrite = {
   contactName?: string | null;
   phone?: string | null;
   email?: string | null;
+  contactType?: string | null;
+  address?: string | null;
   priorityOrder?: number | null;
   isExternal?: boolean;
 };

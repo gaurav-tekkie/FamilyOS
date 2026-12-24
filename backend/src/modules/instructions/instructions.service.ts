@@ -81,7 +81,7 @@ export class InstructionService {
   async remove(familyId: string, instructionId: string, actorId: string): Promise<void> {
     const current = await this.requireInstruction(familyId, instructionId);
     await this.families.authorizeHouseholdProfile(familyId, actorId);
-    await this.instructions.update(current.id, { isDeleted: true, updatedAt: new Date() });
+    await this.instructions.update(current.id, { isDeleted: true, archivedAt: new Date(), updatedAt: new Date() });
     await recordActivity({
       familyId,
       actorId,
@@ -97,7 +97,7 @@ export class InstructionService {
     await this.families.authorizeHouseholdProfile(familyId, actorId);
     const current = await this.instructions.findAnyInFamily(familyId, instructionId);
     if (!current) throw new AppError(404, 'Not Found', 'Instruction not found');
-    const saved = toInstruction(await this.instructions.update(current.id, { isDeleted: false, updatedAt: new Date() }));
+    const saved = toInstruction(await this.instructions.update(current.id, { isDeleted: false, archivedAt: null, updatedAt: new Date() }));
     await recordActivity({
       familyId,
       actorId,
@@ -216,7 +216,7 @@ export class InstructionService {
   async removeConfidential(familyId: string, instructionId: string, actorId: string): Promise<void> {
     const current = await this.requireConfidential(familyId, instructionId, actorId);
     await this.assertInstructionDelete(familyId, actorId, current.createdByUserId);
-    await this.instructions.updateConfidential(current.id, { isDeleted: true, updatedAt: new Date() });
+    await this.instructions.updateConfidential(current.id, { isDeleted: true, archivedAt: new Date(), updatedAt: new Date() });
     await this.instructions.addAudit({
       instructionId: current.id,
       performedByUserId: actorId,
@@ -239,7 +239,7 @@ export class InstructionService {
     const current = await this.instructions.findAnyConfidential(familyId, instructionId);
     if (!current) throw new AppError(404, 'Not Found', 'Instruction not found');
     await this.assertInstructionDelete(familyId, actorId, current.createdByUserId);
-    const instruction = await this.instructions.updateConfidential(current.id, { isDeleted: false, updatedAt: new Date() });
+    const instruction = await this.instructions.updateConfidential(current.id, { isDeleted: false, archivedAt: null, updatedAt: new Date() });
     await this.instructions.addAudit({
       instructionId: instruction.id,
       performedByUserId: actorId,

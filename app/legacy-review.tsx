@@ -178,7 +178,7 @@ export default function LegacyReviewScreen() {
         {archivedSecrets.map((secret) => (
           <View key={secret.id} style={styles.card}>
             <Text style={styles.cardTitle}>{secret.instructionTitle}</Text>
-            <Text style={styles.body}>Archived. It stays private until you unarchive it.</Text>
+            <Text style={styles.body}>Archived. It stays private until you unarchive it. Archived items are deleted after 15 days.</Text>
             <View style={styles.actions}>
               <Action label="Unarchive" onPress={() => void confidentialApi.restoreConfidential(secret.id).then(load).catch((cause) => setError(authErrorMessage(cause, 'Could not unarchive this instruction')))} />
             </View>
@@ -206,7 +206,7 @@ export default function LegacyReviewScreen() {
         {archivedGuides.map((guide) => (
           <View key={guide.id} style={styles.card}>
             <Text style={styles.cardTitle}>{guide.title}</Text>
-            <Text style={styles.body}>Archived. Unarchive it to show it to your household again.</Text>
+            <Text style={styles.body}>Archived. Unarchive it to show it to your household again. Archived items are deleted after 15 days.</Text>
             <View style={styles.actions}>
               <Action label="Unarchive" onPress={() => void instructionApi.restoreInstruction(guide.id).then(load).catch((cause) => setError(authErrorMessage(cause, 'Could not unarchive this guidance')))} />
             </View>

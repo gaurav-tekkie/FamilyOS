@@ -39,8 +39,8 @@ export function forgotPassword(input: Identifier): Promise<ForgotPasswordRespons
   return api<ForgotPasswordResponse>('/auth/forgot-password', { method: 'POST', body: input, auth: false });
 }
 
-export function resetPassword(token: string, password: string): Promise<void> {
-  return api<void>('/auth/reset-password', { method: 'POST', body: { token, password }, auth: false });
+export function resetPassword(input: Identifier & { code: string; password: string }): Promise<void> {
+  return api<void>('/auth/reset-password', { method: 'POST', body: input, auth: false });
 }
 
 export function currentUser(): Promise<AuthUser> {

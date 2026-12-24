@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
@@ -14,7 +14,7 @@ type LegacyPlanBannerProps = {
 };
 
 export function LegacyPlanBanner({ armed, hasRule, inactivityDays, lastCheckInAt, busy, onCheckIn }: LegacyPlanBannerProps) {
-  const pulse = useRef(new Animated.Value(1)).current;
+  const [pulse] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     const loop = Animated.loop(

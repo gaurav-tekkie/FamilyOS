@@ -20,6 +20,8 @@ export type AssetResponse = {
   visibility: 'PRIVATE' | 'SHARED' | 'HOUSEHOLD' | 'LEGACY';
   sharedWith: { userId: string; canEdit: boolean }[];
   notes: string | null;
+  policyNumber: string | null;
+  helpline: string | null;
   lastReviewedAt: string | null;
   isDeleted: boolean;
   isCritical: boolean;
@@ -43,6 +45,8 @@ export type AssetWrite = {
   sharedWithUserIds?: string[];
   sharedEditorIds?: string[];
   notes?: string | null;
+  policyNumber?: string | null;
+  helpline?: string | null;
   lastReviewedAt?: string | null;
   isCritical?: boolean;
   completenessPercentage?: number;

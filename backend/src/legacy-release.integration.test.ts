@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
 import { app } from './app.js';
 import { prisma } from './config/prisma.js';
 import { cancelVerification, confirmOwnerCheckIn, evaluateLegacyReleases, respondToRequest } from './modules/legacy/legacy-release.service.js';
+import { applyTestMigrations } from './test/migrate.js';
 import { simulateConfirmedOwnerContact } from './test/owner-contact.js';
 
 const password = 'password1';
@@ -20,7 +20,7 @@ type Member = { id: string; userId: string | null };
 type Doc = { id: string; fileName: string };
 type Asset = { id: string; assetName: string };
 type Note = { id: string; instructionText: string | null; instructionTitle: string };
-type Citation = { title: string; detail: string | null };
+type Citation = { title: string; detail: string | null; entityId: string };
 
 before(async () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -36,7 +36,7 @@ before(async () => {
   await testDb.connect();
   await testDb.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
   await testDb.end();
-  execSync('npx prisma db push --skip-generate --accept-data-loss', { stdio: 'inherit', env: process.env });
+  applyTestMigrations();
   const constrained = new pg.Client({ connectionString: databaseUrl });
   await constrained.connect();
   await constrained.query(`

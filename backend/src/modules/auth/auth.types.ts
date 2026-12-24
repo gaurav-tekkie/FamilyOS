@@ -44,13 +44,14 @@ export type ForgotPasswordInput = {
 };
 
 export type ResetPasswordInput = {
-  token: string;
+  email?: string | null;
+  mobile?: string | null;
+  code: string;
   password: string;
 };
 
 export type ForgotPasswordResult = {
   message: string;
-  resetToken?: string;
 };
 
 export type UpdateUserInput = {

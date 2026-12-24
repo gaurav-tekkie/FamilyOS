@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" fill="none" role="img" aria-label="Illustration of a family list">
+  <rect width="640" height="360" rx="28" fill="#F6F3EE"/>
+  <rect x="48" y="36" width="544" height="72" rx="18" fill="#FFFFFF"/>
+  <rect x="48" y="124" width="544" height="72" rx="18" fill="#FFFFFF"/>
+  <rect x="48" y="212" width="544" height="72" rx="18" fill="#0C1C33"/>
+  <circle cx="92" cy="72" r="16" fill="#14A37F"/>
+  <circle cx="92" cy="160" r="16" fill="#1E446C"/>
+  <circle cx="92" cy="248" r="16" fill="#3EC9A0"/>
+  <text x="124" y="78" fill="#0C1C33" font-family="Georgia" font-size="20">Household members</text>
+  <text x="124" y="166" fill="#0C1C33" font-family="Georgia" font-size="20">Invitations</text>
+  <text x="124" y="254" fill="#F6F3EE" font-family="Georgia" font-size="20">Shared continuity</text>
+</svg>

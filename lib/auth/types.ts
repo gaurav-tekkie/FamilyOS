@@ -17,7 +17,6 @@ export type AuthResponse = {
 
 export type ForgotPasswordResponse = {
   message: string;
-  resetToken?: string;
 };
 
 export type RegisterOtpResponse = {

@@ -17,6 +17,7 @@
   "exclude": [
     "src",
     "backend",
+    "website",
     "node_modules",
     "**/*.test.ts"
   ]

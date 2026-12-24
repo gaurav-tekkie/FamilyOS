@@ -6,7 +6,19 @@ import { stitchFontFamily } from '@/constants/stitch';
 
 const TEAL = '#0B4D47';
 
-export function ReadinessCard({ pending, score, onReview }: { pending: number; score: number | null; onReview?: () => void }) {
+export function ReadinessCard({
+  pending,
+  score,
+  busy,
+  onReview,
+  onRecalculate,
+}: {
+  pending: number;
+  score: number | null;
+  busy?: boolean;
+  onReview?: () => void;
+  onRecalculate?: () => void;
+}) {
   return (
     <View style={styles.card}>
       <View style={styles.copy}>
@@ -21,7 +33,15 @@ export function ReadinessCard({ pending, score, onReview }: { pending: number; s
           <Text style={styles.buttonLabel}>Review Readiness</Text>
         </Pressable>
       </View>
-      <ReadinessRing score={score} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Recalculate readiness"
+        disabled={busy}
+        onPress={onRecalculate}
+        style={({ pressed }) => [styles.ringButton, pressed && styles.ringPressed, busy && styles.ringBusy]}>
+        <ReadinessRing score={score} />
+        <Text style={styles.ringHint}>{busy ? 'Updating...' : 'Tap to update'}</Text>
+      </Pressable>
     </View>
   );
 }
@@ -82,5 +102,28 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  ringButton: {
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 6,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: TEAL,
+    backgroundColor: '#FFFFFF',
+  },
+  ringPressed: {
+    opacity: 0.75,
+  },
+  ringBusy: {
+    opacity: 0.6,
+  },
+  ringHint: {
+    fontFamily: stitchFontFamily,
+    fontSize: 11,
+    fontWeight: '700',
+    color: TEAL,
   },
 });

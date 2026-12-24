@@ -240,7 +240,7 @@ export default function VaultArchiveScreen() {
       <FlowHeader fallback="/vault" />
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.pageTitle}>Unarchive vault records</Text>
-        <Text style={styles.pageDetail}>Restore archived vault records, or remove them permanently.</Text>
+        <Text style={styles.pageDetail}>Restore archived vault records, or remove them permanently. Archived records are deleted after 15 days.</Text>
         {loading ? <ActivityIndicator color={flow.teal} /> : null}
         {empty ? <Text style={styles.empty}>Nothing is archived.</Text> : null}
         <ArchiveBulkBar

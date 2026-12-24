@@ -49,6 +49,7 @@ export type DocumentPatch = {
   expiryDate?: string | null;
   isSharedWithFamily?: boolean;
   ownerMemberId?: string | null;
+  lastReviewedAt?: string | null;
 };
 
 export type PickedFile = {

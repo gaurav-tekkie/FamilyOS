@@ -63,6 +63,8 @@ export class AssetService {
       familyAccessible: sharesWithHousehold(visibility),
       visibility,
       notes: clean(input.notes),
+      policyNumber: clean(input.policyNumber),
+      helpline: clean(input.helpline),
       isCritical: input.isCritical ?? false,
       isDeleted: false,
     });
@@ -102,7 +104,7 @@ export class AssetService {
     const sharingChanged = nextVisibility !== undefined && nextVisibility !== current.visibility;
     const sharesChanged = input.sharedWithUserIds !== undefined || input.sharedEditorIds !== undefined;
     const ownerChanged = input.ownerMemberId !== undefined && input.ownerMemberId !== current.ownerMemberId;
-    if ((sharingChanged || sharesChanged || ownerChanged) && !canManageDocumentAccess(actorId, current.createdByUserId)) {
+    if ((sharingChanged || sharesChanged || ownerChanged || input.lastReviewedAt !== undefined) && !canManageDocumentAccess(actorId, current.createdByUserId)) {
       throw new AppError(403, 'Forbidden', 'Only the person who created this record can change who can see it');
     }
     if (!canEditDocument(recordAccess(scope, actorId, current))) {
@@ -123,7 +125,9 @@ export class AssetService {
       documentAvailable: input.documentAvailable,
       ...(nextVisibility ? { familyAccessible: sharesWithHousehold(nextVisibility), visibility: nextVisibility } : {}),
       notes: input.notes === undefined ? undefined : clean(input.notes),
-      lastReviewedAt: input.lastReviewedAt === undefined ? undefined : input.lastReviewedAt ? new Date(input.lastReviewedAt) : null,
+      policyNumber: input.policyNumber === undefined ? undefined : clean(input.policyNumber),
+      helpline: input.helpline === undefined ? undefined : clean(input.helpline),
+      lastReviewedAt: sharingChanged ? new Date() : input.lastReviewedAt === undefined ? undefined : input.lastReviewedAt ? new Date(input.lastReviewedAt) : null,
       isCritical: input.isCritical,
       completenessPercentage: input.completenessPercentage,
       updatedAt: new Date(),
@@ -430,6 +434,8 @@ function toAsset(asset: FinancialAsset, createdByName: string | null = null, sha
     visibility: asset.visibility,
     sharedWith,
     notes: asset.notes,
+    policyNumber: asset.policyNumber,
+    helpline: asset.helpline,
     lastReviewedAt: iso(asset.lastReviewedAt),
     isDeleted: asset.isDeleted ?? false,
     isCritical: asset.isCritical ?? false,

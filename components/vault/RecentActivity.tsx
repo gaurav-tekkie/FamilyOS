@@ -66,17 +66,17 @@ export const VAULT_ENTRIES: VaultEntry[] = [
 
 const FILTER_BADGE: Record<ReadinessFilter, { label: string; background: string; color: string }> = {
   all: {
-    label: 'Showing: All documents',
+    label: 'Showing: Accounts and files',
     background: stitchColors.surfaceContainerHigh,
     color: stitchColors.onSurface,
   },
   documented: {
-    label: 'Filter: Fully Documented',
+    label: 'Filter: Accounts and files',
     background: stitchColors.tertiaryFixed,
     color: stitchColors.onTertiaryFixed,
   },
   attention: {
-    label: 'Filter: Needs Attention',
+    label: 'Filter: Accounts and files needing attention',
     background: stitchColors.secondaryFixed,
     color: stitchColors.onSecondaryFixed,
   },

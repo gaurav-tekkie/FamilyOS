@@ -164,12 +164,13 @@ function fixture(): FamilySnapshot {
       { id: 'ins-pet', category: 'OTHER', title: 'Feed the dog', instructionText: 'Feed the pet twice a day.' },
     ],
     contacts: [
-      { id: 'contact-1', familyMemberId: null, contactName: 'Neighbor', phone: '9000000003', email: null, isDeleted: false },
-      { id: 'contact-vet', familyMemberId: null, contactName: 'Vet Clinic', phone: '9000000004', email: null, isDeleted: false },
+      { id: 'contact-1', familyMemberId: null, contactName: 'Neighbor', phone: '9000000003', email: null, contactType: null, address: null, priorityOrder: null, isDeleted: false },
+      { id: 'contact-vet', familyMemberId: null, contactName: 'Vet Clinic', phone: '9000000004', email: null, contactType: null, address: null, priorityOrder: null, isDeleted: false },
     ],
     archivedMemberIds: [],
     confidential: [],
     legacy: { id: 'legacy-1', status: 'ACTIVE' },
+    nominees: [],
   };
 }
 
@@ -187,6 +188,9 @@ function asset(
     assetName,
     institutionName,
     notes: null,
+    policyNumber: null,
+    helpline: null,
+    renewalDate: null,
     familyAccessible,
     visibility,
     ownerMemberId: null,
@@ -202,6 +206,7 @@ function member(
 ): FamilySnapshot['members'][number] {
   return {
     id,
+    userId: extra.userId ?? null,
     fullName,
     nickname: null,
     mobile: extra.mobile ?? null,

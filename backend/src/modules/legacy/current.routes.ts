@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../../middleware/authenticate.js';
 import { validateBody, validateParams } from '../../middleware/validate.js';
-import { requireUserId } from '../../utils/http.js';
+import { param, requireUserId } from '../../utils/http.js';
 import { familyService } from '../families/index.js';
 import { LegacyController } from './legacy.controller.js';
 import { legacyService } from './index.js';
@@ -76,7 +76,7 @@ currentLegacyRouter.post('/verification/requests/:requestId', validateParams(req
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    await respondToRequest(family.id, actorId, req.params.requestId ?? '', req.body.decision, req.body.password);
+    await respondToRequest(family.id, actorId, param(req, 'requestId'), req.body.decision, req.body.password);
     res.status(200).json(await verificationStatus(family.id, actorId));
   } catch (error) {
     next(error);

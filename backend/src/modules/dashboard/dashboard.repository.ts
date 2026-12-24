@@ -48,6 +48,18 @@ export class DashboardRepository {
     });
   }
 
+  openActionFindings(familyId: string) {
+    return this.db.readinessFinding.findMany({
+      where: {
+        familyId,
+        status: 'OPEN',
+        NOT: { isActionRequired: false },
+        ...active,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   upcomingAssets(familyId: string, until: Date): Promise<FinancialAsset[]> {
     return this.db.financialAsset.findMany({
       where: {
@@ -176,6 +188,27 @@ export class DashboardRepository {
     return this.db.document.findMany({
       where: { familyId, AND: [active, liveParent] },
       select: { id: true, assetId: true, documentType: true, expiryDate: true, storageUrl: true, isSharedWithFamily: true, visibility: true, uploadedById: true, createdByUserId: true, ownerMemberId: true },
+    });
+  }
+
+  vaultMembers(familyId: string) {
+    return this.db.familyMember.findMany({
+      where: { familyId, isDeleted: false },
+      select: { id: true, userId: true, user: { select: { isDeleted: true } } },
+    });
+  }
+
+  vaultAssetShares(familyId: string) {
+    return this.db.assetShare.findMany({
+      where: { asset: { familyId } },
+      select: { assetId: true, sharedWithUserId: true },
+    });
+  }
+
+  vaultDocumentShares(familyId: string) {
+    return this.db.documentShare.findMany({
+      where: { document: { familyId } },
+      select: { documentId: true, sharedWithUserId: true },
     });
   }
 

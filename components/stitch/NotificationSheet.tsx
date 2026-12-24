@@ -8,6 +8,7 @@ import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
 import * as notificationApi from '@/lib/notifications/api';
 import type { AppNotification } from '@/lib/notifications/api';
+import { showAlert } from '@/lib/ui/alert';
 
 type NotificationSheetProps = {
   visible: boolean;
@@ -52,11 +53,8 @@ export function NotificationSheet({ visible, onClose, onChanged }: NotificationS
     if (!item.isRead) {
       try {
         const updated = await notificationApi.markNotificationRead(item.id);
-        setItems((current) => {
-          const next = current.map((note) => (note.id === updated.id ? updated : note));
-          onChanged?.(next);
-          return next;
-        });
+        setItems((current) => current.map((note) => (note.id === updated.id ? updated : note)));
+        onChanged?.(items.map((note) => (note.id === updated.id ? updated : note)));
       } catch (cause) {
         setError(cause instanceof ApiError ? cause.message : 'Could not update the notification');
         return;
@@ -70,13 +68,28 @@ export function NotificationSheet({ visible, onClose, onChanged }: NotificationS
   async function markAllRead() {
     try {
       await notificationApi.markAllNotificationsRead();
-      setItems((current) => {
-        const next = current.map((note) => ({ ...note, isRead: true }));
-        onChanged?.(next);
-        return next;
-      });
+      const next = items.map((note) => ({ ...note, isRead: true }));
+      setItems(next);
+      onChanged?.(next);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not update the notifications');
+    }
+  }
+
+  function confirmClearAll() {
+    showAlert('Clear all notifications', 'Remove every notification from this list?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Clear all', style: 'destructive', onPress: () => void clearAll() },
+    ]);
+  }
+
+  async function clearAll() {
+    try {
+      await notificationApi.clearAllNotifications();
+      setItems([]);
+      onChanged?.([]);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not clear the notifications');
     }
   }
 
@@ -89,8 +102,8 @@ export function NotificationSheet({ visible, onClose, onChanged }: NotificationS
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16), marginTop: Math.max(insets.top, 12) }]}>
           <View style={styles.header}>
             <View style={styles.heading}>
-              <MaterialSymbol ios="bell" android="notifications" size={20} color="#C45C26" />
-              <Text style={styles.title}>Notifications</Text>
+              <MaterialSymbol ios="bell" android="notifications" size={18} color="#C45C26" />
+              <Text style={styles.title} numberOfLines={1}>Notifications</Text>
             </View>
             <View style={styles.headerActions}>
               {unread > 0 ? (
@@ -98,8 +111,13 @@ export function NotificationSheet({ visible, onClose, onChanged }: NotificationS
                   <Text style={styles.markAll}>Mark as read</Text>
                 </Pressable>
               ) : null}
-              <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} hitSlop={8} style={styles.close}>
-                <MaterialSymbol ios="xmark" android="close" size={22} color={stitchColors.onSurfaceVariant} />
+              {items.length > 0 ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear all notifications" onPress={confirmClearAll}>
+                  <Text style={styles.markAll}>Clear all</Text>
+                </Pressable>
+              ) : null}
+              <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.close}>
+                <MaterialSymbol ios="xmark" android="close" size={20} color={stitchColors.onSurfaceVariant} />
               </Pressable>
             </View>
           </View>
@@ -150,7 +168,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
     elevation: 2,
     gap: 12,
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     paddingTop: 16,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
@@ -160,37 +178,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    flexWrap: 'nowrap',
+    gap: 6,
   },
   heading: {
-    flex: 1,
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
+    gap: 6,
   },
   title: {
+    flexShrink: 0,
     fontFamily: stitchFontFamily,
-    fontSize: 20,
-    lineHeight: 26,
+    fontSize: 18,
+    lineHeight: 24,
     fontWeight: '700',
     color: stitchColors.onSurface,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
+    flexWrap: 'nowrap',
     gap: 8,
   },
   markAll: {
     fontFamily: stitchFontFamily,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',
     color: '#C45C26',
   },
   close: {
-    width: 44,
-    height: 44,
+    width: 32,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,7 +1,7 @@
 import type { EmergencyContact } from '@prisma/client';
 import { clean, iso } from '../../utils/http.js';
 import { AppError } from '../../utils/app-error.js';
-import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
+import { MOBILE_MESSAGE, nationalMobile, serviceNumber } from '../../utils/phone.js';
 import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import { recordActivity } from '../notifications/activity.js';
@@ -27,9 +27,11 @@ export class EmergencyContactService {
       familyId,
       familyMemberId: input.familyMemberId ?? null,
       contactName: clean(input.contactName),
-      phone: contactPhone(input.phone),
+      phone: contactPhone(input.phone, input.contactType),
       email: normalizeEmail(input.email),
-      priorityOrder: input.priorityOrder ?? null,
+      contactType: normalizeType(input.contactType),
+      address: clean(input.address),
+      priorityOrder: input.priorityOrder ?? priorityFor(input.contactType),
       isExternal: input.isExternal ?? false,
       isDeleted: false,
     }));
@@ -54,9 +56,11 @@ export class EmergencyContactService {
     const saved = toContact(await this.contacts.update(current.id, {
       familyMemberId: input.familyMemberId,
       contactName: input.contactName === undefined ? undefined : clean(input.contactName),
-      phone: input.phone === undefined ? undefined : contactPhone(input.phone),
+      phone: input.phone === undefined ? undefined : contactPhone(input.phone, input.contactType ?? current.contactType),
       email: input.email === undefined ? undefined : normalizeEmail(input.email),
-      priorityOrder: input.priorityOrder,
+      contactType: input.contactType === undefined ? undefined : normalizeType(input.contactType),
+      address: input.address === undefined ? undefined : clean(input.address),
+      priorityOrder: input.priorityOrder === undefined ? (input.contactType === undefined ? undefined : priorityFor(input.contactType)) : input.priorityOrder,
       isExternal: input.isExternal,
       updatedAt: new Date(),
     }));
@@ -87,7 +91,7 @@ export class EmergencyContactService {
   async remove(familyId: string, contactId: string, actorId: string): Promise<void> {
     await this.families.authorizeHouseholdProfile(familyId, actorId);
     const contact = await this.requireContact(familyId, contactId);
-    await this.contacts.update(contact.id, { isDeleted: true, updatedAt: new Date() });
+    await this.contacts.update(contact.id, { isDeleted: true, archivedAt: new Date(), updatedAt: new Date() });
     await recordActivity({
       familyId,
       actorId,
@@ -108,7 +112,7 @@ export class EmergencyContactService {
     if (!contact.isDeleted) {
       return toContact(contact);
     }
-    const saved = toContact(await this.contacts.update(contact.id, { isDeleted: false, updatedAt: new Date() }));
+    const saved = toContact(await this.contacts.update(contact.id, { isDeleted: false, archivedAt: null, updatedAt: new Date() }));
     await recordActivity({
       familyId,
       actorId,
@@ -148,6 +152,8 @@ function toContact(contact: EmergencyContact): EmergencyContactResponse {
     contactName: contact.contactName,
     phone: contact.phone,
     email: contact.email,
+    contactType: contact.contactType,
+    address: contact.address,
     priorityOrder: contact.priorityOrder,
     isExternal: contact.isExternal ?? false,
     isDeleted: contact.isDeleted ?? false,
@@ -156,10 +162,29 @@ function toContact(contact: EmergencyContact): EmergencyContactResponse {
   };
 }
 
-function contactPhone(value: string | null | undefined): string {
+function contactPhone(value: string | null | undefined, contactType?: string | null): string {
   const mobile = nationalMobile(value);
-  if (!mobile) throw new AppError(400, 'Bad Request', MOBILE_MESSAGE);
-  return mobile;
+  if (mobile) return mobile;
+  if (contactType === 'DOCTOR' || contactType === 'HOSPITAL') {
+    const service = serviceNumber(value);
+    if (service) return service;
+    const digits = value?.replace(/\D/g, '') ?? '';
+    if (digits.length >= 6 && digits.length <= 15) return digits;
+  }
+  throw new AppError(400, 'Bad Request', contactType === 'DOCTOR' || contactType === 'HOSPITAL'
+    ? 'Enter a phone number for this contact'
+    : MOBILE_MESSAGE);
+}
+
+function normalizeType(value: string | null | undefined): string | null {
+  const type = value?.trim().toUpperCase();
+  return type === 'PRIMARY' || type === 'SECONDARY' || type === 'DOCTOR' || type === 'HOSPITAL' || type === 'OTHER' ? type : null;
+}
+
+function priorityFor(value: string | null | undefined): number | null {
+  if (value === 'PRIMARY') return 1;
+  if (value === 'SECONDARY') return 2;
+  return null;
 }
 
 function normalizeEmail(email: string | null | undefined): string | null {

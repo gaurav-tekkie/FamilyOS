@@ -56,7 +56,7 @@ export class AiService {
 
   async emergency(familyId: string, actorId: string): Promise<EmergencyBrief> {
     const scope = await this.visibleScope(familyId, actorId);
-    return buildEmergencyBrief(visibleSnapshot(await this.ai.snapshot(familyId), scope, actorId));
+    return buildEmergencyBrief(visibleSnapshot(await this.ai.snapshot(familyId), scope, actorId), actorId);
   }
 
   private async visibleScope(familyId: string, actorId: string) {
@@ -92,6 +92,7 @@ function visibleSnapshot(snapshot: FamilySnapshot, scope: VaultScope, actorId: s
         legacyGrant: document.assetId ? false : scope.legacyDocumentIds.has(document.id),
       })
     )),
+    nominees: (snapshot.nominees ?? []).filter((nominee) => visibleAssetIds.has(nominee.assetId)),
   };
 }
 

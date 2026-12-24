@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import pg from 'pg';
 import { app } from './app.js';
 import { prisma } from './config/prisma.js';
+import { applyTestMigrations } from './test/migrate.js';
 
 const password = 'password1';
 let base = '';
@@ -30,7 +30,7 @@ before(async () => {
   await testDb.connect();
   await testDb.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
   await testDb.end();
-  execSync('npx prisma db push --skip-generate --accept-data-loss', { stdio: 'inherit', env: process.env });
+  applyTestMigrations();
   server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   const address = server.address() as AddressInfo;

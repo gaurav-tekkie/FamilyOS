@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MaterialSymbol } from '@/components/stitch/MaterialSymbol';
+import { AccessReviewAction } from '@/components/vault/AccessReviewAction';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { captureDocumentPhoto } from '@/lib/documents/capture-photo';
@@ -21,14 +22,15 @@ export type DocumentDraft = {
 type DocumentSheetProps = {
   visible: boolean;
   documentType: DocumentCategory;
-  initial?: { fileName: string; documentType: DocumentCategory; isSharedWithFamily: boolean; expiryDate?: string | null } | null;
+  initial?: { fileName: string; documentType: DocumentCategory; isSharedWithFamily: boolean; expiryDate?: string | null; lastReviewedAt?: string | null } | null;
   busy?: boolean;
   error?: string | null;
   onClose: () => void;
   onSave: (draft: DocumentDraft) => void;
+  onReviewAccess?: () => void;
 };
 
-export function DocumentSheet({ visible, documentType, initial, busy, error, onClose, onSave }: DocumentSheetProps) {
+export function DocumentSheet({ visible, documentType, initial, busy, error, onClose, onSave, onReviewAccess }: DocumentSheetProps) {
   const insets = useSafeAreaInsets();
   const [fileName, setFileName] = useState('');
   const [category, setCategory] = useState<DocumentCategory>(documentType);
@@ -36,16 +38,22 @@ export function DocumentSheet({ visible, documentType, initial, busy, error, onC
   const [file, setFile] = useState<PickedFile | null>(null);
   const [expiryDate, setExpiryDate] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+  const [opened, setOpened] = useState(false);
+  const draftKey = [documentType, initial?.fileName ?? '', initial?.documentType ?? '', initial?.isSharedWithFamily ?? '', initial?.expiryDate ?? ''].join(':');
+  const [loadedKey, setLoadedKey] = useState(draftKey);
 
-  useEffect(() => {
-    if (!visible) return;
+  if (visible && (!opened || loadedKey !== draftKey)) {
+    setOpened(true);
+    setLoadedKey(draftKey);
     setFileName(initial?.fileName ?? '');
     setCategory(initial?.documentType ?? documentType);
     setShared(initial?.isSharedWithFamily ?? false);
     setExpiryDate(initial?.expiryDate ?? '');
     setFile(null);
     setLocalError(null);
-  }, [visible, documentType, initial?.fileName, initial?.documentType, initial?.isSharedWithFamily, initial?.expiryDate]);
+  } else if (!visible && opened) {
+    setOpened(false);
+  }
 
   async function pickFile() {
     setLocalError(null);
@@ -115,6 +123,9 @@ export function DocumentSheet({ visible, documentType, initial, busy, error, onC
               <Text style={styles.label}>Visible to the whole household</Text>
               <Switch value={shared} onValueChange={setShared} />
             </View>
+            {initial && !shared && onReviewAccess ? (
+              <AccessReviewAction reviewed={Boolean(initial.lastReviewedAt)} busy={busy} onReview={onReviewAccess} />
+            ) : null}
             <View style={styles.fileActions}>
               <Pressable accessibilityRole="button" onPress={() => void pickFile()} style={styles.fileButton}>
                 <MaterialSymbol ios="paperclip" android="attach_file" size={18} color={stitchColors.secondary} />

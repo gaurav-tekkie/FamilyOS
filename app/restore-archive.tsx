@@ -219,7 +219,7 @@ export default function RestoreArchiveScreen() {
       <FlowHeader fallback="/family" />
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.pageTitle}>Restore from archive</Text>
-        <Text style={styles.pageDetail}>Bring archived family members and emergency contacts back, or remove them permanently.</Text>
+        <Text style={styles.pageDetail}>Bring archived family members and emergency contacts back, or remove them permanently. Archived items are deleted after 15 days.</Text>
         {loading ? <ActivityIndicator color={flow.teal} /> : null}
         {empty ? <Text style={styles.empty}>Nothing is archived.</Text> : null}
         <ArchiveBulkBar

@@ -1041,7 +1041,7 @@ async function assertPassword(userId: string, password: string | undefined, buck
   assertRate(userId, bucket);
   if (!password) throw new AppError(401, 'Unauthorized', 'Enter your password to continue');
   const user = await userRepository.findActiveById(userId);
-  if (!user) throw new AppError(401, 'Unauthorized', 'Sign in again');
+  if (!user?.passwordHash) throw new AppError(401, 'Unauthorized', 'Sign in again');
   const matches = await bcrypt.compare(password, user.passwordHash);
   if (!matches) throw new AppError(401, 'Unauthorized', 'Password does not match');
 }

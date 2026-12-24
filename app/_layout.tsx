@@ -45,6 +45,7 @@ function RootNavigator() {
         <Stack.Screen name="legacy-setup" />
         <Stack.Screen name="legacy-review" />
         <Stack.Screen name="readiness" />
+        <Stack.Screen name="finding-archive" />
       </Stack>
       <DocumentViewer />
     </>

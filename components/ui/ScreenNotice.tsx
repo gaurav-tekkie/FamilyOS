@@ -15,7 +15,9 @@ type ScreenNoticeProps = {
 export function ScreenNotice({ message, onDismiss, bottom = 24, safe = false }: ScreenNoticeProps) {
   const dismiss = useRef(onDismiss);
   const insets = useSafeAreaInsets();
-  dismiss.current = onDismiss;
+  useEffect(() => {
+    dismiss.current = onDismiss;
+  }, [onDismiss]);
   useEffect(() => {
     const timeout = setTimeout(() => dismiss.current(), 8000);
     return () => clearTimeout(timeout);

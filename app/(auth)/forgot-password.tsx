@@ -26,11 +26,8 @@ export default function ForgotPasswordScreen() {
     }
     try {
       const result = await authApi.forgotPassword(splitIdentifier(identifier));
-      if (result.resetToken) {
-        router.push({ pathname: '/(auth)/reset-password', params: { token: result.resetToken } });
-        return;
-      }
       setMessage(result.message);
+      router.push({ pathname: '/(auth)/reset-password', params: { identifier: identifier.trim() } });
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not request a reset'));
     } finally {
@@ -39,11 +36,14 @@ export default function ForgotPasswordScreen() {
   }
 
   return (
-    <AuthScreen title="Reset Password" subtitle="Enter the email or mobile number for your account. We'll send reset instructions so you can create a new password." illustration="reset">
+    <AuthScreen title="Reset Password" subtitle="Enter the email or mobile number for your account. A 6-digit reset code is required to create a new password." illustration="reset">
       <AuthField label="Email or mobile" value={identifier} onChangeText={setIdentifier} placeholder="Email or mobile number" ios="envelope" android="mail" />
       <AuthError message={error} />
       {message ? <Text style={styles.message}>{message}</Text> : null}
       <AuthButton label="Send Reset Instructions" onPress={() => void submit()} busy={busy} />
+      <Link href="/(auth)/reset-password" style={styles.link}>
+        I already have a reset code
+      </Link>
       <Link href="/(auth)/login" style={styles.link}>
         Back to Sign In
       </Link>

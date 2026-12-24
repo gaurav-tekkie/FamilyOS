@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none" role="img" aria-label="Illustration of vault categories">
+  <rect width="640" height="400" rx="28" fill="#0C1C33"/>
+  <rect x="40" y="48" width="170" height="90" rx="18" fill="#14304F"/>
+  <rect x="235" y="48" width="170" height="90" rx="18" fill="#14A37F"/>
+  <rect x="430" y="48" width="170" height="90" rx="18" fill="#14304F"/>
+  <rect x="40" y="164" width="170" height="90" rx="18" fill="#14304F"/>
+  <rect x="235" y="164" width="170" height="90" rx="18" fill="#14304F"/>
+  <rect x="430" y="164" width="170" height="90" rx="18" fill="#14304F"/>
+  <text x="56" y="100" fill="#F6F3EE" font-family="Georgia" font-size="18">Banking</text>
+  <text x="251" y="100" fill="#07111F" font-family="Georgia" font-size="18">Insurance</text>
+  <text x="446" y="100" fill="#F6F3EE" font-family="Georgia" font-size="18">Property</text>
+  <text x="56" y="216" fill="#F6F3EE" font-family="Georgia" font-size="18">Medical</text>
+  <text x="251" y="216" fill="#F6F3EE" font-family="Georgia" font-size="18">Identity</text>
+  <text x="446" y="216" fill="#F6F3EE" font-family="Georgia" font-size="18">Legal</text>
+</svg>

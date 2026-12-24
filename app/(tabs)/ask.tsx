@@ -1,35 +1,23 @@
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { useFocusEffect } from 'expo-router';
-import type { AndroidSymbol, SFSymbol } from 'expo-symbols';
 
 import { AnswerCard } from '@/components/ask/AnswerCard';
+import { AskTopicChips } from '@/components/ask/AskTopicChips';
 import { EmergencyButton } from '@/components/ask/EmergencyButton';
 import { FamilyRecords } from '@/components/ask/FamilyRecords';
 import { QueryCard } from '@/components/ask/QueryCard';
 import { RelatedQuestions } from '@/components/ask/RelatedQuestions';
 import { StitchHeader } from '@/components/stitch/StitchHeader';
 import { ScreenNotice } from '@/components/ui/ScreenNotice';
-import { TopicChip } from '@/components/stitch/TopicChip';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { askFamily, type AskCitation, type AskResult } from '@/lib/ai/api';
-import { ASK_TOPICS, vaultGroupForTopic, type AskTopicId } from '@/lib/ai/topics';
+import { vaultGroupForTopic, type AskTopicId } from '@/lib/ai/topics';
 import { openVaultGroup } from '@/lib/ai/open-citation';
 import { authErrorMessage } from '@/lib/auth/errors';
 import * as dashboardApi from '@/lib/dashboard/api';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
-
-const TOPIC_LOOK: Record<AskTopicId, { ios: SFSymbol; android: AndroidSymbol; color: string }> = {
-  emergency: { ios: 'light.beacon.max', android: 'emergency', color: '#C45C26' },
-  insurance: { ios: 'checkmark.shield', android: 'verified_user', color: '#C45C26' },
-  will: { ios: 'doc.text', android: 'description', color: '#8A6A2F' },
-  property: { ios: 'house', android: 'home', color: '#1F7A6B' },
-  banking: { ios: 'building.columns', android: 'account_balance', color: '#1F7A6B' },
-  school: { ios: 'graduationcap', android: 'school', color: '#C45C26' },
-  pets: { ios: 'pawprint', android: 'pets', color: '#8A6A2F' },
-  travel: { ios: 'airplane', android: 'flight', color: '#3D5A80' },
-};
 
 export default function AskScreen() {
   useFonts({
@@ -109,27 +97,13 @@ export default function AskScreen() {
         <View style={styles.inset}>
           <QueryCard value={query} busy={busy} onChangeText={setQuery} onSubmit={() => void submit()} />
         </View>
-        <View style={styles.topicsBlock}>
-          <View style={styles.topicsHeading}>
-            <Text style={styles.sectionTitle}>Browse by Topic</Text>
-          </View>
-          <View style={styles.topics}>
-            {ASK_TOPICS.map((topic) => (
-              <TopicChip
-                key={topic.id}
-                ios={TOPIC_LOOK[topic.id].ios}
-                android={TOPIC_LOOK[topic.id].android}
-                color={TOPIC_LOOK[topic.id].color}
-                label={topic.label}
-                active={topic.id === activeTopic}
-                onPress={() => {
-                  setActiveTopic(topic.id);
-                  void submit(topic.prompt, topic.id);
-                }}
-              />
-            ))}
-          </View>
-        </View>
+        <AskTopicChips
+          activeId={activeTopic}
+          onSelect={(topic) => {
+            setActiveTopic(topic.id);
+            void submit(topic.prompt, topic.id);
+          }}
+        />
         {result ? (
           <View style={styles.inset}>
             <AnswerCard
@@ -206,26 +180,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     fontFamily: stitchFontFamily,
     color: stitchColors.secondary,
-  },
-  topicsBlock: {
-    gap: 10,
-  },
-  topicsHeading: {
-    paddingHorizontal: 20,
-  },
-  sectionTitle: {
-    fontFamily: stitchFontFamily,
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '700',
-    color: '#1B1C1A',
-  },
-  topics: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 4,
-    gap: 8,
   },
 });

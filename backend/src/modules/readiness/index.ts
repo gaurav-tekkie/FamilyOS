@@ -27,5 +27,7 @@ readinessRouter.post('/:familyId/readiness/findings', validateParams(familyParam
 readinessRouter.post('/:familyId/readiness/findings/:findingId/resolve', validateParams(findingParamsSchema), controller.resolveFinding);
 readinessRouter.patch('/:familyId/readiness/findings/:findingId', validateParams(findingParamsSchema), validateBody(updateFindingSchema), controller.updateFinding);
 readinessRouter.delete('/:familyId/readiness/findings/:findingId', validateParams(findingParamsSchema), controller.removeFinding);
+readinessRouter.post('/:familyId/readiness/findings/:findingId/restore', validateParams(findingParamsSchema), controller.restoreFinding);
+readinessRouter.post('/:familyId/readiness/findings/:findingId/purge', validateParams(findingParamsSchema), controller.purgeFinding);
 readinessRouter.get('/:familyId/onboarding', validateParams(familyParamsSchema), controller.getOnboarding);
 readinessRouter.put('/:familyId/onboarding', validateParams(familyParamsSchema), validateBody(onboardingSchema), controller.saveOnboarding);

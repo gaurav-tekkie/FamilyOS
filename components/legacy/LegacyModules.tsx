@@ -424,50 +424,6 @@ function SecretsPanel({
   );
 }
 
-function SecretRow({
-  ios,
-  android,
-  title,
-  detail,
-  status,
-  actionIos,
-  actionAndroid,
-  actionLabel,
-}: {
-  ios: SFSymbol;
-  android: AndroidSymbol;
-  title: string;
-  detail: string;
-  status: string;
-  actionIos: SFSymbol;
-  actionAndroid: AndroidSymbol;
-  actionLabel: string;
-}) {
-  return (
-    <View style={styles.person}>
-      <View style={styles.personCopy}>
-        <View style={styles.avatarWarm}>
-          <MaterialSymbol ios={ios} android={android} size={18} color={stitchColors.secondary} />
-        </View>
-        <View style={styles.personText}>
-          <Text style={styles.personName} numberOfLines={1}>
-            {title}
-          </Text>
-          <Text style={styles.personDetail} numberOfLines={1}>
-            {detail}
-          </Text>
-        </View>
-      </View>
-      <View style={styles.personActions}>
-        <Text style={styles.statusWarm}>{status}</Text>
-        <Pressable accessibilityLabel={actionLabel} accessibilityRole="button" style={styles.iconButton}>
-          <MaterialSymbol ios={actionIos} android={actionAndroid} size={16} color={stitchColors.onSurfaceVariant} />
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 function BeneficiariesPanel({ beneficiaries, onAdd }: { beneficiaries: LegacyBeneficiary[]; onAdd: () => void }) {
   return (
     <View style={styles.card}>

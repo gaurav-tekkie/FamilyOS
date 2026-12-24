@@ -6,7 +6,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { AddMemberSheet } from '@/components/family/AddMemberSheet';
 import { ContactSheet, type ContactDraft } from '@/components/family/ContactSheet';
 import { pickPhonebookContact, singleName } from '@/lib/family/phonebook';
-import { MOBILE_MESSAGE, nationalMobile } from '@/lib/phone/national';
+import { MOBILE_MESSAGE, nationalMobile, serviceNumber } from '@/lib/phone/national';
 import { EmergencyContacts } from '@/components/family/EmergencyContacts';
 import { FamilyCircle, type FamilyMember } from '@/components/family/FamilyCircle';
 import { FamilyHero } from '@/components/family/FamilyHero';
@@ -65,6 +65,7 @@ export default function FamilyScreen() {
   const [joinToken, setJoinToken] = useState('');
   const [joinOpen, setJoinOpen] = useState(false);
   const requestId = useRef(0);
+  const openedMemberIntent = useRef<string | null>(null);
   const pendingArchive = useRef<{ id: string } | null>(null);
   const archiveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { ref: scrollRef, onScroll } = useTabScroll('family');
@@ -215,9 +216,10 @@ export default function FamilyScreen() {
     setBusy(true);
     setFormError(null);
     try {
-      const phone = nationalMobile(draft.phone);
+      const place = draft.contactType === 'DOCTOR' || draft.contactType === 'HOSPITAL';
+      const phone = nationalMobile(draft.phone) ?? (place ? serviceNumber(draft.phone) ?? draft.phone.replace(/\D/g, '') : null);
       if (!phone) {
-        setFormError(MOBILE_MESSAGE);
+        setFormError(place ? 'Enter a phone number for this contact' : MOBILE_MESSAGE);
         setBusy(false);
         return false;
       }
@@ -225,6 +227,8 @@ export default function FamilyScreen() {
         contactName: singleName(draft.contactName),
         phone: phone || null,
         email: draft.email || null,
+        contactType: draft.contactType || 'OTHER',
+        address: draft.address || null,
         isExternal: true,
       };
       if (existingId?.startsWith('member:')) {
@@ -494,10 +498,15 @@ export default function FamilyScreen() {
   }, [createIntent, family]);
 
   useEffect(() => {
-    if (!memberIntent || !family) return;
+    if (!memberIntent) {
+      openedMemberIntent.current = null;
+      return;
+    }
+    if (!family || openedMemberIntent.current === memberIntent) return;
     const record = records.find((item) => item.id === memberIntent && !item.isDeleted);
     if (!record) return;
     const timeout = setTimeout(() => {
+      openedMemberIntent.current = memberIntent;
       setEditing(record);
       setFormError(null);
       setAddOpen(true);
@@ -525,7 +534,7 @@ export default function FamilyScreen() {
   );
   const contactDraft = useMemo(
     () => editingContact
-      ? { contactName: editingContact.contactName ?? '', phone: editingContact.phone ?? '', email: editingContact.email ?? '' }
+      ? { contactName: editingContact.contactName ?? '', phone: editingContact.phone ?? '', email: editingContact.email ?? '', contactType: (editingContact.contactType as 'PRIMARY' | 'SECONDARY' | 'DOCTOR' | 'HOSPITAL' | 'OTHER' | undefined) ?? 'OTHER', address: editingContact.address ?? '' }
       : pickedDraft,
     [editingContact, pickedDraft],
   );
@@ -542,6 +551,13 @@ export default function FamilyScreen() {
     canArchive: member.userId !== user?.id,
   });
   const circleMembers = visibleRecords.map(toCircle);
+  function openMemberDetails(memberId: string) {
+    const record = records.find((item) => item.id === memberId && !item.isDeleted);
+    if (!record) return;
+    setEditing(record);
+    setFormError(null);
+    setAddOpen(true);
+  }
   const joinForm = joinOpen ? (
     <View style={styles.joinForm}>
       <Text style={styles.transferDetail}>Paste the Invite Link from the Owner or a Full Access member. A recent membership can be restored.</Text>
@@ -605,6 +621,7 @@ export default function FamilyScreen() {
                 setRenaming(true);
               }}
               onPulse={() => void pulse()}
+              onOpenMember={openMemberDetails}
             />
             {renaming ? (
               <View style={styles.rename}>
@@ -667,13 +684,7 @@ export default function FamilyScreen() {
             <FamilyCircle
               members={circleMembers}
               onArchive={(member) => void archiveMember(member)}
-              onEdit={(member) => {
-                const record = records.find((item) => item.id === member.id);
-                if (!record) return;
-                setEditing(record);
-                setFormError(null);
-                setAddOpen(true);
-              }}
+              onEdit={(member) => openMemberDetails(member.id)}
             />
           </>
         ) : null}

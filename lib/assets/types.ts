@@ -30,6 +30,8 @@ export type FinancialAsset = {
   documentAvailable: boolean;
   familyAccessible: boolean;
   notes: string | null;
+  policyNumber: string | null;
+  helpline: string | null;
   lastReviewedAt: string | null;
   isDeleted: boolean;
   isCritical: boolean;
@@ -48,11 +50,16 @@ export type AssetInput = {
   familyAccessible?: boolean;
   documentAvailable?: boolean;
   notes?: string | null;
+  policyNumber?: string | null;
+  helpline?: string | null;
   isCritical?: boolean;
+  ownerMemberId?: string | null;
+  visibility?: FinancialAsset['visibility'];
 };
 
 export type AssetPatch = Partial<AssetInput> & {
   assetStatus?: AssetStatus | null;
   maturityDate?: string | null;
   renewalDate?: string | null;
+  lastReviewedAt?: string | null;
 };

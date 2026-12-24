@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --ring: #0e8f6e;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply bg-paper text-ink antialiased dark:bg-navy-950 dark:text-navy-50;
+  background-image:
+    radial-gradient(1200px 500px at 90% -10%, rgba(20, 163, 127, 0.14), transparent 55%),
+    radial-gradient(900px 420px at -10% 0%, rgba(20, 68, 120, 0.08), transparent 50%);
+}
+
+.dark body,
+.dark {
+  background-image:
+    radial-gradient(1000px 480px at 100% -10%, rgba(62, 201, 160, 0.12), transparent 50%),
+    radial-gradient(800px 400px at 0% 0%, rgba(30, 68, 108, 0.35), transparent 46%);
+}
+
+::selection {
+  background: #b7eadb;
+  color: #0c1c33;
+}
+
+.eyebrow {
+  @apply text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400;
+}
+
+.prose-legal h2 {
+  @apply mt-10 font-serif text-2xl text-navy-900 dark:text-white;
+}
+
+.prose-legal p {
+  @apply mt-3 text-base leading-7 text-ink/75 dark:text-navy-100/80;
+}
+
+.prose-legal ul {
+  @apply mt-3 list-disc space-y-2 pl-5 text-ink/75 dark:text-navy-100/80;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

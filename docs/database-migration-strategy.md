@@ -73,7 +73,7 @@ npx prisma migrate deploy
 
 `migrate deploy` runs only folders that are not yet recorded. It does not rebuild tables that already exist.
 
-Do not use `prisma db push` for the live database. `db push` compares the schema directly and can drop objects that are not represented in `schema.prisma`. The integration tests still call `db push` against `familyos_test` only, through `src/test/preload.ts`. That is a test-harness shortcut, not the deployment procedure.
+Do not use `prisma db push` for the live database. `db push` compares the schema directly and can drop objects that are not represented in `schema.prisma`. Integration tests apply the same version-controlled migrations with `prisma migrate deploy` against `familyos_test` only, through `src/test/preload.ts` and `src/test/migrate.ts`.
 
 ## Create a fresh database
 

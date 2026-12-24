@@ -373,6 +373,7 @@ model FamilyMember {
   profileCompletionPct       Decimal?         @default(0) @map("profile_completion_pct") @db.Decimal(5, 2)
   lastReviewedAt             DateTime?        @map("last_reviewed_at") @db.Timestamp(6)
   isDeleted                  Boolean          @default(false) @map("is_deleted")
+  archivedAt                 DateTime?        @map("archived_at") @db.Timestamp(6)
   createdAt                  DateTime         @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt                  DateTime         @default(now()) @map("updated_at") @db.Timestamp(6)
 
@@ -411,8 +412,11 @@ model FinancialAsset {
   familyAccessible       Boolean?     @default(false) @map("family_accessible")
   visibility             RecordVisibility @default(PRIVATE)
   notes                  String?
+  policyNumber           String?      @map("policy_number") @db.VarChar(80)
+  helpline               String?      @db.VarChar(30)
   lastReviewedAt         DateTime?    @map("last_reviewed_at") @db.Timestamp(6)
   isDeleted              Boolean?     @default(false) @map("is_deleted")
+  archivedAt             DateTime?    @map("archived_at") @db.Timestamp(6)
   isCritical             Boolean?     @default(false) @map("is_critical")
   completenessPercentage Decimal?     @default(0) @map("completeness_percentage") @db.Decimal(5, 2)
   createdAt              DateTime?    @default(now()) @map("created_at") @db.Timestamp(6)
@@ -460,6 +464,7 @@ model FamilyInstruction {
   priorityOrder   Int?                @default(1) @map("priority_order")
   isActive        Boolean?            @default(true) @map("is_active")
   isDeleted       Boolean?            @default(false) @map("is_deleted")
+  archivedAt      DateTime?           @map("archived_at") @db.Timestamp(6)
   createdAt       DateTime?           @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt       DateTime?           @default(now()) @map("updated_at") @db.Timestamp(6)
 
@@ -488,6 +493,7 @@ model Document {
   isSharedWithFamily   Boolean?          @default(false) @map("is_shared_with_family")
   visibility           RecordVisibility  @default(PRIVATE)
   isDeleted            Boolean?          @default(false) @map("is_deleted")
+  archivedAt           DateTime?         @map("archived_at") @db.Timestamp(6)
   lastReviewedAt       DateTime?         @map("last_reviewed_at") @db.Timestamp(6)
   createdAt            DateTime?         @default(now()) @map("created_at") @db.Timestamp(6)
   uploadedAt           DateTime?         @default(now()) @map("uploaded_at") @db.Timestamp(6)
@@ -544,9 +550,12 @@ model EmergencyContact {
   contactName    String?   @map("contact_name") @db.VarChar(200)
   phone          String?   @db.VarChar(20)
   email          String?   @db.VarChar(255)
+  contactType    String?   @map("contact_type") @db.VarChar(20)
+  address        String?   @db.VarChar(255)
   priorityOrder  Int?      @map("priority_order")
   isExternal     Boolean?  @default(false) @map("is_external")
   isDeleted      Boolean?  @default(false) @map("is_deleted")
+  archivedAt     DateTime? @map("archived_at") @db.Timestamp(6)
   createdAt      DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt      DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
 
@@ -566,6 +575,12 @@ model ReadinessAssessment {
   documentationScore    Decimal?  @map("documentation_score") @db.Decimal(5, 2)
   continuityScore       Decimal?  @map("continuity_score") @db.Decimal(5, 2)
   financialHygieneScore Decimal?  @map("financial_hygiene_score") @db.Decimal(5, 2)
+  scoringVersion        Int       @default(1) @map("scoring_version")
+  assessmentComplete    Boolean   @default(true) @map("assessment_complete")
+  partialScore          Decimal?  @map("partial_score") @db.Decimal(5, 2)
+  dimensionStatus       Json?     @map("dimension_status")
+  coverage              Json?     @map("coverage")
+  criticalGaps          Json?     @map("critical_gaps")
   calculatedAt          DateTime? @default(now()) @map("calculated_at") @db.Timestamp(6)
   createdAt             DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
 
@@ -587,6 +602,7 @@ model ReadinessFinding {
   relatedEntityId    String?         @map("related_entity_id") @db.Uuid
   isActionRequired   Boolean?        @default(true) @map("is_action_required")
   isDeleted          Boolean?        @default(false) @map("is_deleted")
+  archivedAt         DateTime?       @map("archived_at") @db.Timestamp(6)
   createdAt          DateTime?       @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt          DateTime?       @default(now()) @map("updated_at") @db.Timestamp(6)
   resolvedAt         DateTime?       @map("resolved_at") @db.Timestamp(6)
@@ -631,12 +647,14 @@ model OnboardingProgress {
 model ReadinessScoreHistory {
   id                    String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   familyId              String   @map("family_id") @db.Uuid
-  overallScore          Decimal  @map("overall_score") @db.Decimal(5, 2)
-  visibilityScore       Decimal  @map("visibility_score") @db.Decimal(5, 2)
-  familyAccessScore     Decimal  @map("family_access_score") @db.Decimal(5, 2)
-  documentationScore    Decimal  @map("documentation_score") @db.Decimal(5, 2)
-  continuityScore       Decimal  @map("continuity_score") @db.Decimal(5, 2)
-  financialHygieneScore Decimal  @map("financial_hygiene_score") @db.Decimal(5, 2)
+  overallScore          Decimal? @map("overall_score") @db.Decimal(5, 2)
+  visibilityScore       Decimal? @map("visibility_score") @db.Decimal(5, 2)
+  familyAccessScore     Decimal? @map("family_access_score") @db.Decimal(5, 2)
+  documentationScore    Decimal? @map("documentation_score") @db.Decimal(5, 2)
+  continuityScore       Decimal? @map("continuity_score") @db.Decimal(5, 2)
+  financialHygieneScore Decimal? @map("financial_hygiene_score") @db.Decimal(5, 2)
+  scoringVersion        Int      @default(1) @map("scoring_version")
+  assessmentComplete    Boolean  @default(true) @map("assessment_complete")
   calculatedAt          DateTime @default(now()) @map("calculated_at") @db.Timestamp(6)
 
   family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -661,6 +679,7 @@ model ConfidentialInstruction {
   isActive             Boolean                  @default(true) @map("is_active")
   isReleased           Boolean                  @default(false) @map("is_released")
   isDeleted            Boolean                  @default(false) @map("is_deleted")
+  archivedAt           DateTime?                @map("archived_at") @db.Timestamp(6)
   releasedAt           DateTime?                @map("released_at") @db.Timestamp(6)
   createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt            DateTime                 @default(now()) @map("updated_at") @db.Timestamp(6)
@@ -941,6 +960,7 @@ model PasswordResetToken {
   id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   userId    String    @map("user_id") @db.Uuid
   tokenHash String    @map("token_hash")
+  attempts  Int       @default(0)
   expiresAt DateTime  @map("expires_at") @db.Timestamp(6)
   usedAt    DateTime? @map("used_at") @db.Timestamp(6)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
