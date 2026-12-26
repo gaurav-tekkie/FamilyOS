@@ -116,6 +116,16 @@ enum LegacyRequestStatus {
   @@map("legacy_request_status")
 }
 
+enum LegacyDisputeCorrectionStatus {
+  MISTAKE_REPORTED
+  UNDER_REVIEW
+  MISTAKE_ACKNOWLEDGED
+  CONCERN_UNRESOLVED
+  REVIEW_CLOSED
+
+  @@map("legacy_dispute_correction_status")
+}
+
 enum ConfidentialityLevel {
   LOW
   MEDIUM
@@ -239,6 +249,8 @@ model User {
   legacyHelperRequests          LegacyVerificationRequest[]
   legacyReleaseGrants           LegacyReleaseGrant[]
   legacyReleaseEvents           LegacyReleaseEvent[]
+  legacyDisputeCorrections      LegacyDisputeCorrection[] @relation("DisputeCorrectionHelper")
+  legacyDisputeReviews          LegacyDisputeCorrection[] @relation("DisputeCorrectionReviewer")
   legacyPlanSetups              LegacyPlanSetup[]
   legacyItemExclusions          LegacyItemExclusion[]
   legacyReleaseRules            LegacyReleaseRule[]
@@ -279,6 +291,10 @@ model Family {
   legacyItemRecipients     LegacyItemRecipient[]
   legacyPlanSetups         LegacyPlanSetup[]
   legacyItemExclusions     LegacyItemExclusion[]
+  legacySimulationHousehold LegacySimulationHousehold?
+  legacySimulationEvents   LegacySimulationEvent[]
+  legacySimulationContacts LegacySimulationContact[]
+  legacyDisputeCorrections LegacyDisputeCorrection[]
 
   @@map("families")
 }
@@ -776,6 +792,7 @@ model LegacyVerificationCase {
   grants   LegacyReleaseGrant[]
   events   LegacyReleaseEvent[]
   contactAttempts LegacyNotificationAttempt[]
+  disputeCorrections LegacyDisputeCorrection[]
 
   @@index([familyId, state], map: "idx_legacy_verification_cases_family_state")
   @@index([ruleId, createdAt], map: "idx_legacy_verification_cases_rule")
@@ -796,6 +813,7 @@ model LegacyVerificationRequest {
   case         LegacyVerificationCase @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   helperMember FamilyMember           @relation(fields: [helperMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   helperUser   User                   @relation(fields: [helperUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  disputeCorrection LegacyDisputeCorrection?
 
   @@unique([caseId, helperUserId])
   @@index([helperUserId], map: "idx_legacy_verification_requests_helper")
@@ -870,6 +888,34 @@ model LegacyReleaseEvent {
 
   @@index([caseId], map: "idx_legacy_release_events_case")
   @@map("legacy_release_events")
+}
+
+model LegacyDisputeCorrection {
+  id               String                         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId         String                         @map("family_id") @db.Uuid
+  caseId           String                         @map("case_id") @db.Uuid
+  requestId        String                         @unique @map("request_id") @db.Uuid
+  helperUserId     String                         @map("helper_user_id") @db.Uuid
+  disputedAt       DateTime                       @map("disputed_at") @db.Timestamp(6)
+  reportedAt       DateTime                       @default(now()) @map("reported_at") @db.Timestamp(6)
+  status           LegacyDisputeCorrectionStatus  @default(MISTAKE_REPORTED)
+  reviewerUserId   String?                        @map("reviewer_user_id") @db.Uuid
+  reviewedAt       DateTime?                      @map("reviewed_at") @db.Timestamp(6)
+  reviewOutcome    String?                        @map("review_outcome") @db.VarChar(80)
+  resolutionReason String?                        @map("resolution_reason") @db.VarChar(300)
+  createdAt        DateTime                       @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt        DateTime                       @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family   Family                     @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  case     LegacyVerificationCase     @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  request  LegacyVerificationRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  helper   User                       @relation("DisputeCorrectionHelper", fields: [helperUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewer User?                      @relation("DisputeCorrectionReviewer", fields: [reviewerUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([familyId], map: "idx_legacy_dispute_corrections_family")
+  @@index([caseId], map: "idx_legacy_dispute_corrections_case")
+  @@index([helperUserId], map: "idx_legacy_dispute_corrections_helper")
+  @@map("legacy_dispute_corrections")
 }
 
 enum LegacyContactStatus {
@@ -1034,4 +1080,43 @@ model DeviceLoginToken {
   @@index([tokenHash], map: "idx_device_login_tokens_token_hash")
   @@index([enrollmentId], map: "idx_device_login_tokens_enrollment_id")
   @@map("device_login_tokens")
+}
+
+model LegacySimulationHousehold {
+  familyId   String   @id @map("family_id") @db.Uuid
+  virtualNow DateTime @map("virtual_now") @db.Timestamp(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("legacy_simulation_households")
+}
+
+model LegacySimulationEvent {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId  String   @map("family_id") @db.Uuid
+  eventType String   @map("event_type") @db.VarChar(80)
+  message   String   @db.VarChar(300)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([familyId, createdAt], map: "idx_legacy_simulation_events_family")
+  @@map("legacy_simulation_events")
+}
+
+model LegacySimulationContact {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  familyId  String   @map("family_id") @db.Uuid
+  caseId    String   @map("case_id") @db.Uuid
+  purpose   String   @db.VarChar(40)
+  channel   String   @db.VarChar(20)
+  status    String   @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([caseId, purpose, status], map: "idx_legacy_simulation_contacts_case")
+  @@map("legacy_simulation_contacts")
 }

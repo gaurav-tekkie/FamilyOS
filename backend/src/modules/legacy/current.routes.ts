@@ -6,7 +6,9 @@ import { param, requireUserId } from '../../utils/http.js';
 import { familyService } from '../families/index.js';
 import { LegacyController } from './legacy.controller.js';
 import { legacyService } from './index.js';
-import { cancelVerification, confirmOwnerCheckIn, deleteLegacyPlan, recipientCatalog, replaceRecipients, respondToRequest, verificationStatus } from './legacy-release.service.js';
+import { cancelVerification, confirmOwnerCheckIn, deleteLegacyPlan, recipientCatalog, rejectUnauthorizedDisputeReview, replaceRecipients, reportAccidentalDispute, respondToRequest, verificationStatus } from './legacy-release.service.js';
+import { legacyActionNow } from './legacy-simulation.guard.js';
+import { recordLegacySimulationAudit } from './legacy-simulation.service.js';
 import { activatePlanSetup, confirmPlanSetup, readPlanSetup, saveExclusions, savePlanHelpers, savePlanSetup } from './legacy-setup.service.js';
 import { legacyRuleSchema, updateLegacyRuleSchema } from './legacy.validation.js';
 
@@ -28,6 +30,7 @@ const recipientSchema = z.object({
   password: z.string().min(1).max(200),
 });
 const requestParams = z.object({ requestId: z.string().uuid() });
+const correctionParams = z.object({ correctionId: z.string().uuid() });
 const selectedItemSchema = z.object({
   subjectType: z.enum(['DOCUMENT', 'ASSET', 'CONFIDENTIAL']),
   subjectId: z.string().uuid(),
@@ -47,7 +50,7 @@ currentLegacyRouter.use(authenticate);
 currentLegacyRouter.get('/verification', async (req, res, next) => {
   try {
     const family = await familyService.currentFamily(requireUserId(req));
-    res.status(200).json(await verificationStatus(family.id, requireUserId(req)));
+    res.status(200).json(await verificationStatus(family.id, requireUserId(req), await legacyActionNow(family.id)));
   } catch (error) {
     next(error);
   }
@@ -56,8 +59,13 @@ currentLegacyRouter.post('/verification/check-in', validateBody(passwordSchema),
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    await confirmOwnerCheckIn(family.id, actorId, req.body.password);
-    res.status(200).json(await verificationStatus(family.id, actorId));
+    const now = await legacyActionNow(family.id);
+    const before = await verificationStatus(family.id, actorId, now);
+    await confirmOwnerCheckIn(family.id, actorId, req.body.password, now);
+    if (before.state) {
+      await recordLegacySimulationAudit(family.id, 'CASE_CANCELLED', 'Simulated owner check-in cancelled verification. Nothing was shared.');
+    }
+    res.status(200).json(await verificationStatus(family.id, actorId, now));
   } catch (error) {
     next(error);
   }
@@ -66,8 +74,10 @@ currentLegacyRouter.post('/verification/cancel', validateBody(passwordSchema), a
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    await cancelVerification(family.id, actorId, req.body.password);
-    res.status(200).json(await verificationStatus(family.id, actorId));
+    const now = await legacyActionNow(family.id);
+    await cancelVerification(family.id, actorId, req.body.password, now);
+    await recordLegacySimulationAudit(family.id, 'CASE_CANCELLED', 'Simulated owner cancellation ended verification. Nothing was shared.');
+    res.status(200).json(await verificationStatus(family.id, actorId, now));
   } catch (error) {
     next(error);
   }
@@ -76,8 +86,35 @@ currentLegacyRouter.post('/verification/requests/:requestId', validateParams(req
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    await respondToRequest(family.id, actorId, param(req, 'requestId'), req.body.decision, req.body.password);
-    res.status(200).json(await verificationStatus(family.id, actorId));
+    const now = await legacyActionNow(family.id);
+    await respondToRequest(family.id, actorId, param(req, 'requestId'), req.body.decision, req.body.password, now);
+    await recordLegacySimulationAudit(
+      family.id,
+      req.body.decision === 'DISPUTE' ? 'HELPER_DISPUTED' : 'HELPER_APPROVED',
+      req.body.decision === 'DISPUTE' ? 'Simulated helper dispute recorded through the normal approval API.' : 'Simulated helper approval recorded through the normal approval API.',
+    );
+    res.status(200).json(await verificationStatus(family.id, actorId, now));
+  } catch (error) {
+    next(error);
+  }
+});
+currentLegacyRouter.post('/verification/requests/:requestId/mistake', validateParams(requestParams), validateBody(requiredPasswordSchema), async (req, res, next) => {
+  try {
+    const actorId = requireUserId(req);
+    const family = await familyService.currentFamily(actorId);
+    const now = await legacyActionNow(family.id);
+    const correction = await reportAccidentalDispute(family.id, actorId, param(req, 'requestId'), req.body.password, now);
+    await recordLegacySimulationAudit(family.id, 'DISPUTE_MISTAKE_REPORTED', 'Simulated helper reported an accidental dispute. The verification remains paused.');
+    res.status(200).json(correction);
+  } catch (error) {
+    next(error);
+  }
+});
+currentLegacyRouter.post('/verification/corrections/:correctionId/review', validateParams(correctionParams), validateBody(requiredPasswordSchema), async (req, res, next) => {
+  try {
+    const actorId = requireUserId(req);
+    const family = await familyService.currentFamily(actorId);
+    await rejectUnauthorizedDisputeReview(family.id, actorId, param(req, 'correctionId'), req.body.password);
   } catch (error) {
     next(error);
   }
@@ -160,7 +197,9 @@ currentLegacyRouter.post('/setup/activate', validateBody(requiredPasswordSchema)
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    res.status(200).json(await activatePlanSetup(family.id, actorId, req.body.password));
+    const setup = await activatePlanSetup(family.id, actorId, req.body.password);
+    await recordLegacySimulationAudit(family.id, 'PLAN_ACTIVATED', 'Simulated Legacy plan activated. Nothing was shared.');
+    res.status(200).json(setup);
   } catch (error) {
     next(error);
   }

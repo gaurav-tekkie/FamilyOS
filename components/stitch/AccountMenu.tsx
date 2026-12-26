@@ -8,6 +8,7 @@ import { flow } from '@/constants/flow';
 import { stitchFontFamily } from '@/constants/stitch';
 import { ApiError } from '@/lib/api/client';
 import * as authApi from '@/lib/auth/api';
+import { simulationStatus } from '@/lib/legacy/simulation';
 import {
   biometricAvailable,
   biometricLabel,
@@ -48,6 +49,7 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
   const [biometricReady, setBiometricReady] = useState(false);
   const [biometricOn, setBiometricOn] = useState(false);
   const [biometricName, setBiometricName] = useState('biometrics');
+  const [simulationReady, setSimulationReady] = useState(false);
   const savedPhoto = useProfilePhoto(user);
   const name = user?.fullName?.trim() || 'Your account';
   const contact = user?.email || user?.mobile || 'Signed in on this device';
@@ -77,6 +79,10 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
       setBiometricOn(enabled);
       setBiometricName(label);
     })();
+    if (!__DEV__) return;
+    void simulationStatus()
+      .then((status) => setSimulationReady(Boolean(status.enabled && (status.authorized || status.canCreate))))
+      .catch(() => setSimulationReady(false));
   }, [visible]);
 
   function confirmSignOut() {
@@ -344,6 +350,17 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                   <View style={styles.choiceText}>
                     <Text style={styles.choiceLabel}>{`Turn off ${biometricName} on all devices`}</Text>
                     <Text style={styles.choiceDetail}>Every device will need a password to sign in</Text>
+                  </View>
+                </Pressable>
+              ) : null}
+              {simulationReady ? (
+                <Pressable accessibilityRole="button" onPress={() => { onClose(); router.push('/legacy-simulation'); }} style={styles.choice}>
+                  <View style={styles.choiceIcon}>
+                    <MaterialSymbol ios="flask" android="science" size={20} color={flow.teal} />
+                  </View>
+                  <View style={styles.choiceText}>
+                    <Text style={styles.choiceLabel}>Developer Tools</Text>
+                    <Text style={styles.choiceDetail}>Legacy Simulation · Test data only</Text>
                   </View>
                 </Pressable>
               ) : null}

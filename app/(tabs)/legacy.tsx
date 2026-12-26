@@ -9,6 +9,7 @@ import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
 import { authErrorMessage } from '@/lib/auth/errors';
 import * as legacyApi from '@/lib/legacy/api';
+import { simulationStatus } from '@/lib/legacy/simulation';
 import type { LegacyPlanSetup, LegacyVerification, RecipientCatalog } from '@/lib/legacy/api';
 
 const TEAL = '#0B4D47';
@@ -33,7 +34,10 @@ export default function LegacyScreen() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingConcern, setPendingConcern] = useState<'dispute' | 'mistake' | null>(null);
+  const [responding, setResponding] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [simulationOn, setSimulationOn] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const loadId = useRef(0);
 
@@ -47,6 +51,10 @@ export default function LegacyScreen() {
         legacyApi.recipientCatalog().catch(() => null),
       ]);
       if (current !== loadId.current) return;
+      if (__DEV__) {
+        const simulation = await simulationStatus().catch(() => null);
+        if (current === loadId.current) setSimulationOn(Boolean(simulation?.enabled && simulation.authorized));
+      }
       setSetup(nextSetup);
       setVerification(nextVerification);
       setCatalog(nextCatalog);
@@ -128,20 +136,65 @@ export default function LegacyScreen() {
     }
   }
 
-  async function respond(decision: 'APPROVE' | 'DISPUTE') {
-    const requestId = decision === 'DISPUTE' ? verification?.disputeRequestId ?? verification?.requestId : verification?.requestId;
-    if (!requestId) return;
+  function startConcern(kind: 'dispute' | 'mistake') {
     if (password.trim() === '') {
       setNotice('Enter your password to respond.');
       return;
     }
+    setPendingConcern(kind);
+  }
+
+  async function raiseConcern() {
+    const requestId = verification?.disputeRequestId ?? verification?.requestId;
+    if (!requestId || responding) return;
+    setResponding(true);
     try {
-      await legacyApi.respondToVerification(requestId, decision, password);
+      await legacyApi.respondToVerification(requestId, 'DISPUTE', password);
+      setPassword('');
+      setPendingConcern(null);
+      await load();
+      setNotice('Concern recorded. The Legacy process has been paused.');
+    } catch (cause) {
+      setNotice(authErrorMessage(cause, 'Could not record the concern'));
+    } finally {
+      setResponding(false);
+    }
+  }
+
+  async function reportMistake() {
+    const requestId = verification?.ownDisputedRequestId;
+    if (!requestId || responding) return;
+    setResponding(true);
+    try {
+      await legacyApi.reportDisputeMistake(requestId, password);
+      setPassword('');
+      setPendingConcern(null);
+      await load();
+      setNotice('Mistake reported. Your report has been saved. The Legacy process remains paused.');
+    } catch (cause) {
+      setNotice(authErrorMessage(cause, 'Could not save the mistake report'));
+    } finally {
+      setResponding(false);
+    }
+  }
+
+  async function approveRequest() {
+    const requestId = verification?.requestId;
+    if (!requestId || responding) return;
+    if (password.trim() === '') {
+      setNotice('Enter your password to respond.');
+      return;
+    }
+    setResponding(true);
+    try {
+      await legacyApi.respondToVerification(requestId, 'APPROVE', password);
       setPassword('');
       await load();
-      setNotice(decision === 'APPROVE' ? 'Confirmation saved. Nothing was shared yet.' : 'This release attempt is stopped. Nothing was shared.');
+      setNotice('Approval saved. Nothing was shared yet.');
     } catch (cause) {
       setNotice(authErrorMessage(cause, 'Could not save the response'));
+    } finally {
+      setResponding(false);
     }
   }
 
@@ -154,6 +207,12 @@ export default function LegacyScreen() {
         scrollEventThrottle={16}
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} tintColor={TEAL} />}>
+        {simulationOn ? (
+          <View style={styles.simulationBanner}>
+            <Text style={styles.simulationTitle}>Legacy Simulation</Text>
+            <Text style={styles.body}>Test data only. No real information will be released.</Text>
+          </View>
+        ) : null}
         {loading ? <Text style={styles.body}>Loading your Legacy plan...</Text> : null}
         {!loading && !canManage ? (
           <View style={styles.welcomeCard}>
@@ -368,10 +427,13 @@ export default function LegacyScreen() {
             ) : null}
           </>
         ) : null}
-        {verification?.requestId || verification?.disputeRequestId ? (
+        {verification?.requestId || verification?.disputeRequestId || verification?.ownDisputedRequestId ? (
           <View style={styles.welcomeCard}>
             <Text style={styles.cardTitle}>A Legacy check-in needs your response</Text>
             <Text style={styles.body}>Nothing is shared from this message.</Text>
+            {verification.disputeCorrection ? (
+              <Text style={styles.body}>Mistake reported. The Legacy process remains paused.</Text>
+            ) : null}
             <TextInput
               accessibilityLabel="Password to respond to the Legacy check-in"
               secureTextEntry
@@ -381,14 +443,43 @@ export default function LegacyScreen() {
               placeholderTextColor={stitchColors.onSurfaceVariant}
               style={styles.input}
             />
-            {verification.requestId ? (
-              <Pressable accessibilityRole="button" style={styles.primary} onPress={() => void respond('APPROVE')}>
-                <Text style={styles.primaryLabel}>Confirm</Text>
-              </Pressable>
-            ) : null}
-            <Pressable accessibilityRole="button" style={styles.secondarySolo} onPress={() => void respond('DISPUTE')}>
-              <Text style={styles.secondaryLabel}>This does not seem right</Text>
-            </Pressable>
+            {pendingConcern === 'dispute' ? (
+              <ConcernDialog
+                title="Raise a concern?"
+                message="This will pause the Legacy verification process. No information will be released while the concern is being reviewed."
+                confirmLabel={responding ? 'Raising concern...' : 'Raise Concern'}
+                busy={responding}
+                onBack={() => { if (!responding) setPendingConcern(null); }}
+                onConfirm={() => void raiseConcern()}
+              />
+            ) : pendingConcern === 'mistake' ? (
+              <ConcernDialog
+                title="Report a mistake?"
+                message="You can tell Family OS that your concern was submitted accidentally. The Legacy process will remain paused until the concern is safely reviewed."
+                confirmLabel={responding ? 'Reporting...' : 'Report Mistake'}
+                busy={responding}
+                onBack={() => { if (!responding) setPendingConcern(null); }}
+                onConfirm={() => void reportMistake()}
+              />
+            ) : (
+              <>
+                {verification.requestId ? (
+                  <Pressable accessibilityRole="button" disabled={responding} style={styles.primary} onPress={() => void approveRequest()}>
+                    <Text style={styles.primaryLabel}>{responding ? 'Saving...' : 'Approve'}</Text>
+                  </Pressable>
+                ) : null}
+                {verification.disputeRequestId || verification.requestId ? (
+                  <Pressable accessibilityRole="button" disabled={responding} style={styles.secondarySolo} onPress={() => startConcern('dispute')}>
+                    <Text style={styles.secondaryLabel}>Dispute</Text>
+                  </Pressable>
+                ) : null}
+                {verification.ownDisputedRequestId && !verification.disputeCorrection ? (
+                  <Pressable accessibilityRole="button" disabled={responding} style={styles.secondarySolo} onPress={() => startConcern('mistake')}>
+                    <Text style={styles.secondaryLabel}>I raised this concern by mistake</Text>
+                  </Pressable>
+                ) : null}
+              </>
+            )}
           </View>
         ) : null}
       </ScrollView>
@@ -428,6 +519,35 @@ function planStatus(verification: LegacyVerification | null, setup: LegacyPlanSe
 function formatCheckIn(value: string | null): string {
   if (!value) return 'Not yet';
   return new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function ConcernDialog({
+  title,
+  message,
+  confirmLabel,
+  busy,
+  onBack,
+  onConfirm,
+}: {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  busy: boolean;
+  onBack: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <View style={styles.welcomeCard}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      <Text style={styles.body}>{message}</Text>
+      <Pressable accessibilityRole="button" disabled={busy} style={styles.secondarySolo} onPress={onBack}>
+        <Text style={styles.secondaryLabel}>Go Back</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" disabled={busy} style={styles.primary} onPress={onConfirm}>
+        <Text style={styles.primaryLabel}>{confirmLabel}</Text>
+      </Pressable>
+    </View>
+  );
 }
 
 function Benefit({ title, detail }: { title: string; detail: string }) {
@@ -518,6 +638,8 @@ const styles = StyleSheet.create({
   cardTitle: { color: stitchColors.onSurface, fontFamily: stitchFontFamily, fontSize: 17, fontWeight: '700' },
   body: { color: stitchColors.onSurfaceVariant, fontFamily: stitchFontFamily, fontSize: 15, lineHeight: 22 },
   kicker: { color: TEAL, fontFamily: stitchFontFamily, fontSize: 13, fontWeight: '700' },
+  simulationBanner: { backgroundColor: '#FFF6E4', borderRadius: 16, padding: 14, gap: 4, borderWidth: 1, borderColor: '#E7C98A' },
+  simulationTitle: { color: '#B45309', fontFamily: stitchFontFamily, fontSize: 15, fontWeight: '700' },
   benefit: { gap: 2, paddingTop: 4 },
   primary: { backgroundColor: TEAL, borderRadius: 14, minHeight: 48, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
   primaryLabel: { color: '#FFFFFF', fontFamily: stitchFontFamily, fontSize: 16, fontWeight: '700' },

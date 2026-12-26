@@ -4,6 +4,7 @@ import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
 import { userRepository } from '../auth/user.repository.js';
 import { assertPlanAuthor, canPrepareLegacyPlan, planRuleKey } from './plan-author.js';
+import { legacyActionNow, simulatedOwnerContactConfirmed } from './legacy-simulation.guard.js';
 
 const OPEN_STATES = ['GRACE_PERIOD', 'AWAITING_HELPER_APPROVAL', 'FINAL_NOTICE', 'ON_HOLD'] as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -57,7 +58,8 @@ export async function evaluateLegacyReleases(now = new Date(), options?: { enabl
   return rules.length;
 }
 
-export async function recordOwnerCheckIn(familyId: string, actorId: string, now = new Date()): Promise<void> {
+export async function recordOwnerCheckIn(familyId: string, actorId: string, now?: Date): Promise<void> {
+  const at = now ?? await legacyActionNow(familyId);
   if (!(await canPrepareLegacyPlan(familyId, actorId))) return;
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_KEY})`;
@@ -67,7 +69,7 @@ export async function recordOwnerCheckIn(familyId: string, actorId: string, now 
     if (open) return;
     await tx.legacyReleaseRule.update({
       where: { id: rule.id },
-      data: { lastOwnerCheckInAt: now, updatedAt: now },
+      data: { lastOwnerCheckInAt: at, updatedAt: at },
     });
   });
 }
@@ -164,6 +166,98 @@ export async function respondToRequest(
     });
     await notifyOnce(tx, current.id, familyId, current.rule.ownerUserId, 'APPROVAL', `legacy-approval:${actorId}`, 'A trusted helper confirmed the Legacy check-in. Nothing has been shared yet.', actorId, now);
   });
+}
+
+export type DisputeCorrectionView = {
+  id: string;
+  caseId: string;
+  requestId: string;
+  status: string;
+  reportedAt: string;
+  reviewOutcome: string | null;
+  caseState: string;
+  caseResumed: false;
+  grantsCreated: false;
+};
+
+export async function reportAccidentalDispute(
+  familyId: string,
+  actorId: string,
+  requestId: string,
+  password: string | undefined,
+  now = new Date(),
+): Promise<DisputeCorrectionView> {
+  await assertPassword(actorId, password, 'legacy-dispute-correction');
+  const request = await prisma.legacyVerificationRequest.findFirst({
+    where: { id: requestId, case: { familyId } },
+    include: { case: { select: { id: true, state: true, familyId: true } } },
+  });
+  if (!request || request.helperUserId !== actorId) throw new AppError(404, 'Not Found', 'Verification request not found');
+  if (request.status !== 'DISPUTED') throw new AppError(409, 'Conflict', 'Only the recorded dispute can be reported as a mistake');
+  const existing = await prisma.legacyDisputeCorrection.findUnique({ where: { requestId } });
+  if (existing) {
+    if (existing.helperUserId !== actorId) throw new AppError(403, 'Forbidden', 'Only the helper who raised the concern can report a mistake');
+    return correctionView(existing, request.case.state);
+  }
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_KEY})`;
+    const current = await tx.legacyVerificationRequest.findFirst({
+      where: { id: requestId, helperUserId: actorId, status: 'DISPUTED', case: { familyId } },
+      include: { case: { select: { id: true, state: true } } },
+    });
+    if (!current) throw new AppError(409, 'Conflict', 'This dispute is no longer available');
+    const saved = await tx.legacyDisputeCorrection.create({
+      data: {
+        familyId,
+        caseId: current.caseId,
+        requestId,
+        helperUserId: actorId,
+        disputedAt: current.respondedAt ?? current.createdAt,
+        reportedAt: now,
+        status: 'MISTAKE_REPORTED',
+        updatedAt: now,
+      },
+    });
+    await tx.legacyReleaseEvent.create({
+      data: {
+        caseId: current.caseId,
+        familyId,
+        actorUserId: actorId,
+        eventType: 'DISPUTE_MISTAKE_REPORTED',
+        message: 'A trusted helper reported that the concern may have been accidental. The verification remains paused.',
+        dedupeKey: `${current.caseId}:dispute-mistake:${requestId}`,
+      },
+    });
+    return { saved, state: current.case.state };
+  });
+  return correctionView(created.saved, created.state);
+}
+
+export async function rejectUnauthorizedDisputeReview(
+  familyId: string,
+  actorId: string,
+  correctionId: string,
+  password: string | undefined,
+): Promise<never> {
+  await assertPassword(actorId, password, 'legacy-dispute-review');
+  const correction = await prisma.legacyDisputeCorrection.findFirst({
+    where: { id: correctionId, familyId },
+    select: { id: true, caseId: true, status: true },
+  });
+  if (!correction) throw new AppError(404, 'Not Found', 'Dispute correction not found');
+  const membership = await prisma.familyMembership.findFirst({ where: { familyId, userId: actorId }, select: { id: true } });
+  if (!membership) throw new AppError(404, 'Not Found', 'Dispute correction not found');
+  await prisma.legacyReleaseEvent.create({
+    data: {
+      caseId: correction.caseId,
+      familyId,
+      actorUserId: actorId,
+      eventType: 'DISPUTE_REVIEW_REJECTED',
+      message: 'An unauthorized dispute review was rejected. The verification remains paused.',
+      dedupeKey: `${correction.caseId}:dispute-review-rejected:${actorId}:${correction.id}:${Date.now()}`,
+    },
+  });
+  throw new AppError(403, 'Forbidden', 'Dispute review is not authorized');
 }
 
 export async function replaceRecipients(
@@ -577,6 +671,8 @@ export async function verificationStatus(familyId: string, actorId: string, now 
   }) ?? null;
   const designated = isPlanAuthor && rule ? await designatedSummary(familyId, actorId) : [];
   const eligibleHelperCount = isPlanAuthor ? (await listHelpers(prisma, familyId, actorId)).length : 0;
+  const disputed = requestSource?.requests.find((request) => request.helperUserId === actorId && request.status === 'DISPUTED') ?? null;
+  const correction = disputed ? await prisma.legacyDisputeCorrection.findUnique({ where: { requestId: disputed.id } }) : null;
   return {
     automationEnabled: legacyAutomationEnabled(),
     explanation: 'Missing a check-in starts a verification process. Your private information is not shared automatically.',
@@ -592,6 +688,10 @@ export async function verificationStatus(familyId: string, actorId: string, now 
     needsPassword: isPlanAuthor && open != null,
     requestId: ownRequest?.id ?? null,
     disputeRequestId: disputeRequest?.id ?? null,
+    ownDisputedRequestId: disputed?.id ?? null,
+    disputeCorrection: correction
+      ? { id: correction.id, status: correction.status, reportedAt: correction.reportedAt.toISOString() }
+      : null,
     eligibleHelperCount,
     ...helperPlanCopy(eligibleHelperCount),
     automaticReleaseActive: Boolean(isPlanAuthor && legacyAutomationEnabled() && (await planReadyForVerifiedRelease(familyId, actorId, rule))),
@@ -1271,6 +1371,23 @@ function assertRate(userId: string, bucket: string): void {
   attempts.set(key, recent);
 }
 
+function correctionView(
+  row: { id: string; caseId: string; requestId: string; status: string; reportedAt: Date; reviewOutcome: string | null },
+  caseState: string,
+): DisputeCorrectionView {
+  return {
+    id: row.id,
+    caseId: row.caseId,
+    requestId: row.requestId,
+    status: row.status,
+    reportedAt: row.reportedAt.toISOString(),
+    reviewOutcome: row.reviewOutcome,
+    caseState,
+    caseResumed: false,
+    grantsCreated: false,
+  };
+}
+
 async function disputeRequest(
   tx: Tx,
   current: { id: string; state: string },
@@ -1314,7 +1431,8 @@ async function disputeRequest(
 
 async function ownerContactConfirmed(tx: Tx, caseId: string, purpose: 'GRACE_OWNER' | 'FINAL_OWNER'): Promise<boolean> {
   const confirmed = await tx.legacyNotificationAttempt.count({ where: { caseId, purpose, status: 'DELIVERED' } });
-  return confirmed > 0;
+  if (confirmed > 0) return true;
+  return simulatedOwnerContactConfirmed(caseId, purpose);
 }
 
 async function holdForUnconfirmedOwnerContact(

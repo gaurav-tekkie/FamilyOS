@@ -6,7 +6,9 @@ const config = getDefaultConfig(__dirname);
 
 // The phone can reach Metro. Port 3000 is often blocked on a Public Wi-Fi profile,
 // so dev API calls stay on the Metro port and are forwarded to the local API.
-const apiPort = Number(process.env.PORT) || 3000;
+// FAMILYOS_API_PORT is an explicit Metro override for the isolated test API.
+// The normal development default stays on port 3000.
+const apiPort = Number(process.env.FAMILYOS_API_PORT) || Number(process.env.PORT) || 3000;
 
 config.server ??= {};
 config.server.enhanceMiddleware = (metroMiddleware) => {

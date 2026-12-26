@@ -48,6 +48,8 @@ export type LegacyVerification = {
   needsPassword: boolean;
   requestId: string | null;
   disputeRequestId?: string | null;
+  ownDisputedRequestId?: string | null;
+  disputeCorrection?: { id: string; status: string; reportedAt: string } | null;
   eligibleHelperCount?: number;
   helperPlanStatus?: string;
   helperPlanMessage?: string;
@@ -161,6 +163,13 @@ export function respondToVerification(requestId: string, decision: 'APPROVE' | '
   return api<LegacyVerification>(`/legacy-release-rules/verification/requests/${requestId}`, {
     method: 'POST',
     body: { decision, password },
+  });
+}
+
+export function reportDisputeMistake(requestId: string, password: string): Promise<{ id: string; status: string; caseState: string }> {
+  return api(`/legacy-release-rules/verification/requests/${requestId}/mistake`, {
+    method: 'POST',
+    body: { password },
   });
 }
 

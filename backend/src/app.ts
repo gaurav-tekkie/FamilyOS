@@ -19,6 +19,7 @@ import { currentConfidentialRouter } from './modules/instructions/confidential.r
 import { currentInstructionsRouter } from './modules/instructions/current.routes.js';
 import { instructionsRouter } from './modules/instructions/index.js';
 import { currentLegacyRouter } from './modules/legacy/current.routes.js';
+import { legacySimulationRouter } from './modules/legacy/legacy-simulation.routes.js';
 import { legacyRouter } from './modules/legacy/index.js';
 import { currentNotificationsRouter } from './modules/notifications/current.routes.js';
 import { notificationsRouter } from './modules/notifications/index.js';
@@ -40,6 +41,7 @@ app.use('/api/v1/documents', currentDocumentsRouter);
 app.use('/api/v1/financial-assets', currentAssetsRouter);
 app.use('/api/v1/instructions', currentInstructionsRouter);
 app.use('/api/v1/legacy-release-rules', currentLegacyRouter);
+app.use('/api/v1/legacy-simulation', legacySimulationRouter);
 app.use('/api/v1/readiness-assessment', currentReadinessRouter);
 app.use('/api/v1/notifications', currentNotificationsRouter);
 app.use('/api/v1/emergency-contacts', currentEmergencyContactsRouter);

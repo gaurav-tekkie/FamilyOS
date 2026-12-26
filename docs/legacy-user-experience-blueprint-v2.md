@@ -21,3 +21,9 @@ A recipient must be an active household member with their own login, other than 
 If automated release is inactive, the dashboard says the plan is saved and that automated release is not active. It does not say the plan is ready for release.
 
 Ready for verification means two eligible helpers and two required approvals are in place. It does not mean automatic release is on. `LEGACY_RELEASE_AUTOMATION` stays unset.
+
+## Dispute confirmation
+
+The helper buttons are Approve and Dispute. Dispute does not submit immediately. The screen asks "Raise a concern?" with "This will pause the Legacy verification process. No information will be released while the concern is being reviewed." Go Back closes that question and submits nothing. Raise Concern requires the password and then pauses the verification. The success notice is "Concern recorded" and "The Legacy process has been paused."
+
+After that, only the helper who disputed sees "I raised this concern by mistake". The screen asks "Report a mistake?" Go Back submits nothing. Report Mistake saves the report and shows "Mistake reported" and "Your report has been saved. The Legacy process remains paused." Reporting the mistake keeps the process paused. It does not approve the request or release anything.

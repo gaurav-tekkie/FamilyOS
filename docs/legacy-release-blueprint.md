@@ -124,3 +124,15 @@ Saving, replacing, or removing recipients requires the account password. Check-i
 3. Leave `LEGACY_RELEASE_AUTOMATION` unset.
 
 Do not set `LEGACY_RELEASE_AUTOMATION=true` until a verified owner-contact channel exists, failed delivery has been tested on that channel, disputes during the final window have been retested, and the release tests still pass. Until then, no missed check-in shares anything.
+
+## Accidental dispute reports
+
+A helper still raises a concern through the existing dispute API. That dispute immediately sets the case `ON_HOLD`. The helper screen asks for confirmation before that API is called. Going back submits nothing.
+
+After the dispute is recorded, only the helper who disputed can report that the concern was accidental. The report is stored in `legacy_dispute_corrections`. The original request stays `DISPUTED`. The case stays `ON_HOLD`. No grant is written. A repeated report by the same helper returns the existing correction. Another helper cannot file it.
+
+No reviewer role is authorized yet. The household owner, another helper, and any other member cannot review, acknowledge, or close the correction. A review attempt is rejected and audited. Review statuses beyond `MISTAKE_REPORTED` are reserved and are not applied by the API.
+
+Acknowledging a mistake, if that review is later authorized, must not resume the original case. The owner can still cancel the held case by checking in with a password. A later release needs a new missed check-in, fresh owner-contact confirmation, and fresh helper responses. The restart is not automatic. `LEGACY_RELEASE_AUTOMATION` stays unset.
+
+Proposed reviewer, not enabled: a person outside the disputing helper and outside the plan author, with an explicit product decision, could later move a correction from `MISTAKE_REPORTED` to `UNDER_REVIEW` and then to `MISTAKE_ACKNOWLEDGED`, `CONCERN_UNRESOLVED`, or `REVIEW_CLOSED`. That review would still leave the original case blocked.
