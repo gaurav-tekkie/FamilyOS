@@ -7,6 +7,8 @@ import type {
   DeviceLoginDisableInput,
   DeviceLoginEnableInput,
   DeviceLoginInput,
+  EmailChangeInput,
+  EmailVerifyInput,
   ForgotPasswordInput,
   LoginInput,
   RefreshInput,
@@ -144,6 +146,33 @@ export class AuthController {
   updateMe = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const user = await this.authService.updateCurrentUser(requireUserId(req), req.body as UpdateUserInput);
+      res.status(200).json(user);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  requestEmailVerification = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.authService.requestEmailVerification(requireUserId(req));
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  verifyEmail = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = await this.authService.verifyEmail(requireUserId(req), req.body as EmailVerifyInput);
+      res.status(200).json(user);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  changeEmail = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = await this.authService.changeEmail(requireUserId(req), req.body as EmailChangeInput);
       res.status(200).json(user);
     } catch (error) {
       next(error);

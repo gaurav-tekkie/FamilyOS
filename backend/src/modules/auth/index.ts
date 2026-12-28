@@ -9,6 +9,8 @@ import {
   deviceLoginDisableSchema,
   deviceLoginEnableSchema,
   deviceLoginSchema,
+  emailChangeSchema,
+  emailVerifySchema,
   forgotPasswordSchema,
   loginSchema,
   refreshSchema,
@@ -18,6 +20,7 @@ import {
   updateUserSchema,
   validateBody,
 } from './auth.validation.js';
+import { emailVerificationRepository } from './email-verification.repository.js';
 import { deviceLoginRepository } from './device-login.repository.js';
 import { jwtService } from './jwt.service.js';
 import { passwordResetRepository } from './password-reset.repository.js';
@@ -34,6 +37,7 @@ const authService = new AuthService(
   registerOtpRepository,
   deviceLoginRepository,
   revokedAccessRepository,
+  emailVerificationRepository,
 );
 const authController = new AuthController(authService);
 
@@ -64,6 +68,9 @@ authRouter.post('/forgot-password', rateLimit('forgot-password', 5, 15 * 60 * 10
 authRouter.post('/reset-password', rateLimit('reset-password', 10, 15 * 60 * 1000), validateBody(resetPasswordSchema), authController.resetPassword);
 authRouter.get('/me', authenticate, authController.me);
 authRouter.patch('/me', authenticate, validateBody(updateUserSchema), authController.updateMe);
+authRouter.post('/email/resend', authenticate, rateLimit('email-verify-resend', 5, 15 * 60 * 1000), authController.requestEmailVerification);
+authRouter.post('/email/verify', authenticate, rateLimit('email-verify', 10, 15 * 60 * 1000), validateBody(emailVerifySchema), authController.verifyEmail);
+authRouter.post('/email/change', authenticate, rateLimit('email-change', 5, 15 * 60 * 1000), validateBody(emailChangeSchema), authController.changeEmail);
 authRouter.post('/me/photo', authenticate, rateLimit('upload', 30, 15 * 60 * 1000), photoUpload, authController.setPhoto);
 authRouter.get('/me/photo', authenticate, authController.photo);
 authRouter.delete('/me', authenticate, authController.deleteMe);

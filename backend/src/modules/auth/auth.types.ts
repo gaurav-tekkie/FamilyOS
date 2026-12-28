@@ -69,11 +69,29 @@ export type ForgotPasswordResult = {
 export type UpdateUserInput = {
   email?: string | null;
   fullName?: string;
+  password?: string;
+};
+
+export type EmailVerifyInput = {
+  code: string;
+};
+
+export type EmailChangeInput = {
+  email: string;
+  password: string;
+};
+
+export type EmailVerificationResult = {
+  message: string;
+  expiresAt: string;
+  delivered: boolean;
+  otp?: string;
 };
 
 export type AuthUser = {
   id: string;
   email: string | null;
+  emailVerifiedAt: string | null;
   mobile: string | null;
   fullName: string;
   photoUrl: string | null;

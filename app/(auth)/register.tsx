@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 
@@ -7,7 +7,7 @@ import { stitchFontFamily } from '@/constants/stitch';
 import * as authApi from '@/lib/auth/api';
 import { offerBiometricAfterSignIn } from '@/lib/auth/biometric';
 import { authErrorMessage } from '@/lib/auth/errors';
-import { identifierIssue, splitIdentifier } from '@/lib/auth/identifier';
+import { registrationIssue } from '@/lib/auth/identifier';
 // OTP helpers stay unused until the commented block below is restored.
 // import { REGISTER_OTP_ENABLED, registerOtpIssue } from '@/lib/auth/register-otp';
 import { useAuth } from '@/lib/auth/session';
@@ -15,7 +15,8 @@ import { useAuth } from '@/lib/auth/session';
 export default function RegisterScreen() {
   const { signIn } = useAuth();
   const [fullName, setFullName] = useState('');
-  const [identifier, setIdentifier] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -27,12 +28,7 @@ export default function RegisterScreen() {
   async function submit() {
     setBusy(true);
     setError(null);
-    if (password !== confirmPassword) {
-      setError('Passwords do not match');
-      setBusy(false);
-      return;
-    }
-    const issue = identifierIssue(identifier);
+    const issue = registrationIssue({ fullName, mobile, email, password, confirmPassword });
     if (issue) {
       setError(issue);
       setBusy(false);
@@ -44,7 +40,8 @@ export default function RegisterScreen() {
       //   const sent = await authApi.requestRegisterOtp({
       //     fullName,
       //     password,
-      //     ...splitIdentifier(identifier),
+      //     mobile,
+      //     email,
       //   });
       //   setOtpSent(true);
       //   setOtpHint(sent.otp ? `Development code: ${sent.otp}` : sent.message);
@@ -60,10 +57,15 @@ export default function RegisterScreen() {
       const response = await authApi.register({
         fullName,
         password,
-        ...splitIdentifier(identifier),
+        mobile,
+        email,
         // ...(REGISTER_OTP_ENABLED ? { otp } : {}),
       });
       await signIn(response);
+      if (!response.user.emailVerifiedAt) {
+        router.replace('/verify-email');
+        return;
+      }
       await offerBiometricAfterSignIn();
     } catch (cause) {
       setError(authErrorMessage(cause, 'Could not create the account'));
@@ -75,7 +77,8 @@ export default function RegisterScreen() {
   return (
     <AuthScreen title="Create your account" subtitle="Get started with Family OS to keep your family's important information safe and organized." illustration="register">
       <AuthField label="Full name" value={fullName} onChangeText={setFullName} autoCapitalize="words" placeholder="Full name" ios="person" android="person" />
-      <AuthField label="Email or mobile" value={identifier} onChangeText={setIdentifier} placeholder="Email or mobile number" ios="envelope" android="mail" />
+      <AuthField label="Mobile Number" value={mobile} onChangeText={setMobile} keyboardType="phone-pad" placeholder="Mobile number" ios="phone" android="call" />
+      <AuthField label="Email Address" value={email} onChangeText={setEmail} keyboardType="email-address" placeholder="Email address" ios="envelope" android="mail" />
       <AuthField label="Password" value={password} onChangeText={setPassword} secureTextEntry placeholder="Password (at least 8 characters)" ios="lock" android="lock" />
       <AuthField label="Confirm password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry placeholder="Confirm password" ios="lock" android="lock" />
       {/* OTP field stays commented until a messaging plan is purchased.

@@ -46,12 +46,12 @@ describe('registration without OTP', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Otp Off', mobile, password }),
+      body: JSON.stringify({ fullName: 'Otp Off', mobile, email: `${mobile}@example.test`, password }),
     });
     assert.ok(created.accessToken);
     const otp = await call(null, '/api/v1/auth/register/otp', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Otp Off', mobile: nextPhone(), password }),
+      body: JSON.stringify({ fullName: 'Otp Off', mobile: nextPhone(), email: `${Date.now()}-${Math.floor(Math.random() * 1000)}@example.test`, password }),
     });
     assert.equal(otp.status, 404);
   });
@@ -63,25 +63,25 @@ describe('registration OTP', () => {
     const mobile = nextPhone();
     const blocked = await call(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Otp On', mobile, password }),
+      body: JSON.stringify({ fullName: 'Otp On', mobile, email: `${mobile}@example.test`, password }),
     });
     assert.equal(blocked.status, 400);
 
     const sent = await ok<OtpResult>(null, '/api/v1/auth/register/otp', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Otp On', mobile, password }),
+      body: JSON.stringify({ fullName: 'Otp On', mobile, email: `${mobile}@example.test`, password }),
     });
     assert.equal(sent.otp?.length, 6);
 
     const wrong = await call(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Otp On', mobile, password, otp: '000000' }),
+      body: JSON.stringify({ fullName: 'Otp On', mobile, email: `${mobile}@example.test`, password, otp: '000000' }),
     });
     assert.equal(wrong.status, 400);
 
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Otp On', mobile, password, otp: sent.otp }),
+      body: JSON.stringify({ fullName: 'Otp On', mobile, email: `${mobile}@example.test`, password, otp: sent.otp }),
     });
     assert.ok(created.user.id);
     delete process.env.REGISTER_OTP_ENABLED;
@@ -94,7 +94,7 @@ describe('biometric device login', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Bio User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Bio User', mobile, email: `${mobile}@example.test`, password }),
     });
     const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', { method: 'POST' });
     const secondSession = await ok<Auth>(null, '/api/v1/auth/login', {
@@ -134,7 +134,7 @@ describe('biometric device login', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Reset Bio', mobile, password }),
+      body: JSON.stringify({ fullName: 'Reset Bio', mobile, email: `${mobile}@example.test`, password }),
     });
     const enabled = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', { method: 'POST' });
     const { clearTestRecoveryDeliveries, takeTestRecoveryDelivery } = await import('./modules/auth/password-reset.delivery.js');
@@ -168,7 +168,7 @@ describe('biometric device login', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Reenroll User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Reenroll User', mobile, email: `${mobile}@example.test`, password }),
     });
     const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
       method: 'POST',
@@ -215,7 +215,7 @@ describe('biometric device login', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Forge User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Forge User', mobile, email: `${mobile}@example.test`, password }),
     });
     const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
       method: 'POST',
@@ -263,7 +263,7 @@ describe('biometric device login', () => {
     const strangerMobile = nextPhone();
     const stranger = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Other Account', mobile: strangerMobile, password }),
+      body: JSON.stringify({ fullName: 'Other Account', mobile: strangerMobile, email: `${strangerMobile}@example.test`, password }),
     });
     const crossAccount = await call(stranger, '/api/v1/auth/device-login/enable', {
       method: 'POST',
@@ -281,7 +281,7 @@ describe('biometric device login', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Concurrent User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Concurrent User', mobile, email: `${mobile}@example.test`, password }),
     });
     const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
       method: 'POST',
@@ -317,7 +317,7 @@ describe('biometric device login', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Reenroll Revoke', mobile, password }),
+      body: JSON.stringify({ fullName: 'Reenroll Revoke', mobile, email: `${mobile}@example.test`, password }),
     });
     const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
       method: 'POST',
@@ -386,7 +386,7 @@ describe('biometric device login', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Disable One', mobile, password }),
+      body: JSON.stringify({ fullName: 'Disable One', mobile, email: `${mobile}@example.test`, password }),
     });
     const first = await ok<DeviceEnable>(created, '/api/v1/auth/device-login/enable', {
       method: 'POST',
@@ -429,16 +429,16 @@ describe('registration recovery privacy', () => {
     const mobile = nextPhone();
     const sent = await ok<OtpResult>(null, '/api/v1/auth/register/otp', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Existing', mobile, password }),
+      body: JSON.stringify({ fullName: 'Existing', mobile, email: `${mobile}@example.test`, password }),
     });
     await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Existing', mobile, password, otp: sent.otp }),
+      body: JSON.stringify({ fullName: 'Existing', mobile, email: `${mobile}@example.test`, password, otp: sent.otp }),
     });
 
     const duplicate = await call(null, '/api/v1/auth/register/otp', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Existing', mobile, password }),
+      body: JSON.stringify({ fullName: 'Existing', mobile, email: `${mobile}@example.test`, password }),
     });
     assert.equal(duplicate.status, 200);
     assert.equal((duplicate.body as OtpResult).otp, undefined);
@@ -449,7 +449,7 @@ describe('registration recovery privacy', () => {
     process.env.REGISTER_OTP_DELIVERY_URL = 'http://127.0.0.1:9/unused';
     const production = await call(null, '/api/v1/auth/register/otp', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Prod User', mobile: nextPhone(), password }),
+      body: JSON.stringify({ fullName: 'Prod User', mobile: nextPhone(), email: `${Date.now()}-${Math.floor(Math.random() * 1000)}@example.test`, password }),
     });
     process.env.NODE_ENV = previousEnv;
     delete process.env.REGISTER_OTP_DELIVERY_URL;

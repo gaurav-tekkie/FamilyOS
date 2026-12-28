@@ -306,7 +306,7 @@ async function seesAsset(auth: Auth, id: string): Promise<boolean> {
 }
 
 async function register(fullName: string, mobile = nextPhone()): Promise<Auth> {
-  return ok<Auth>(null, '/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ fullName, mobile, password }) });
+  return ok<Auth>(null, '/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ fullName, mobile, email: `${mobile}@example.test`, password }) });
 }
 
 async function addMember(auth: Auth, fullName: string, relationship: string, mobile: string): Promise<Member> {

@@ -322,7 +322,7 @@ async function grantCount(familyId: string): Promise<number> {
 async function register(fullName: string): Promise<Auth> {
   phones += 1;
   const mobile = `6${String(Date.now()).slice(-8)}${phones % 10}`;
-  return ok<Auth>(null, '/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ fullName, mobile, password: 'password1' }) });
+  return ok<Auth>(null, '/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ fullName, mobile, email: `${mobile}@example.test`, password: 'password1' }) });
 }
 
 async function login(email: string): Promise<Auth> {

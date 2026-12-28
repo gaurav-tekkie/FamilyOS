@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { AuthResponse, AuthUser, DeviceLoginEnableResponse, ForgotPasswordResponse, RegisterOtpResponse } from '@/lib/auth/types';
+import type { AuthResponse, AuthUser, DeviceLoginEnableResponse, EmailVerificationResponse, ForgotPasswordResponse, RegisterOtpResponse } from '@/lib/auth/types';
 
 export type Identifier = {
   email?: string;
@@ -53,8 +53,21 @@ export function currentUser(): Promise<AuthUser> {
 export function updateProfile(input: {
   fullName?: string;
   email?: string | null;
+  password?: string;
 }): Promise<AuthUser> {
   return api<AuthUser>('/auth/me', { method: 'PATCH', body: input });
+}
+
+export function resendEmailVerification(): Promise<EmailVerificationResponse> {
+  return api<EmailVerificationResponse>('/auth/email/resend', { method: 'POST' });
+}
+
+export function verifyEmail(code: string): Promise<AuthUser> {
+  return api<AuthUser>('/auth/email/verify', { method: 'POST', body: { code } });
+}
+
+export function changeEmail(input: { email: string; password: string }): Promise<AuthUser> {
+  return api<AuthUser>('/auth/email/change', { method: 'POST', body: input });
 }
 
 export function deleteAccount(): Promise<void> {

@@ -83,7 +83,7 @@ describe('vault record document archive', () => {
 async function register(fullName: string): Promise<Auth> {
   return ok<Auth>(null, '/api/v1/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ fullName, mobile: nextPhone(), password }),
+    body: JSON.stringify({ fullName, mobile: nextPhone(), email: `${Date.now()}-${Math.floor(Math.random() * 1000)}@example.test`, password }),
   });
 }
 

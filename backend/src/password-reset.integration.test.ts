@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { app } from './app.js';
 import { prisma } from './config/prisma.js';
+import { clearTestEmailDeliveries, takeTestEmailDelivery } from './modules/auth/email.delivery.js';
 import { clearTestRecoveryDeliveries, takeTestRecoveryDelivery } from './modules/auth/password-reset.delivery.js';
 import { applyTestMigrations } from './test/migrate.js';
 
@@ -33,7 +34,7 @@ describe('password recovery', () => {
     const mobile = nextPhone();
     const registered = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Reset User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Reset User', mobile, email: `${mobile}@example.test`, password }),
     });
 
     const unknown = await ok<{ message: string }>(null, '/api/v1/auth/forgot-password', {
@@ -48,6 +49,7 @@ describe('password recovery', () => {
     assert.equal(/\b\d{6}\b/.test(JSON.stringify(known)), false);
     const delivered = takeTestRecoveryDelivery();
     assert.ok(delivered?.code);
+    assert.equal(delivered.channel, 'mobile');
     assert.equal(delivered.destination, mobile);
 
     assert.equal((await call(null, '/api/v1/auth/reset-password', {
@@ -103,10 +105,18 @@ describe('password recovery', () => {
 
     clearTestRecoveryDeliveries();
     const email = `reset-${Date.now()}@example.test`;
-    await ok(null, '/api/v1/auth/register', {
+    clearTestEmailDeliveries();
+    const emailAccount = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
       body: JSON.stringify({ fullName: 'Email Reset', email, mobile: nextPhone(), password }),
     });
+    const verification = takeTestEmailDelivery();
+    assert.equal(verification?.purpose, 'email-verification');
+    await ok(emailAccount, '/api/v1/auth/email/verify', {
+      method: 'POST',
+      body: JSON.stringify({ code: verification?.code }),
+    });
+    clearTestRecoveryDeliveries();
     const unknownEmail = await ok<{ message: string }>(null, '/api/v1/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email: `missing-${Date.now()}@example.test` }),

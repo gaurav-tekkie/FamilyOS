@@ -71,7 +71,7 @@ describe('vault visibility', () => {
 });
 
 async function register(fullName: string, mobile = nextPhone()): Promise<Auth> {
-  return ok<Auth>(null, '/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ fullName, mobile, password }) });
+  return ok<Auth>(null, '/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ fullName, mobile, email: `${mobile}@example.test`, password }) });
 }
 
 async function createDocument(auth: Auth, fileName: string, visibility: 'PRIVATE' | 'HOUSEHOLD'): Promise<Doc> {

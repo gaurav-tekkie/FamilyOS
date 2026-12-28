@@ -39,6 +39,7 @@ function RootNavigator() {
           contentStyle: { backgroundColor: stitchColors.surface },
         }}>
         <Stack.Screen name="(auth)" />
+        <Stack.Screen name="verify-email" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="restore-archive" />
         <Stack.Screen name="legacy-recipients" />

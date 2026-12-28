@@ -33,7 +33,7 @@ describe('authentication and API protection', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Logout User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Logout User', mobile, email: `${mobile}@example.test`, password }),
     });
     assert.equal((await call(created, '/api/v1/auth/me')).status, 200);
     assert.equal((await call(created, '/api/v1/auth/logout', {
@@ -51,7 +51,7 @@ describe('authentication and API protection', () => {
     const mobile = nextPhone();
     const first = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Device One', mobile, password }),
+      body: JSON.stringify({ fullName: 'Device One', mobile, email: `${mobile}@example.test`, password }),
     });
     const second = await ok<Auth>(null, '/api/v1/auth/login', {
       method: 'POST',
@@ -73,7 +73,7 @@ describe('authentication and API protection', () => {
     const mobile = nextPhone();
     const created = await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Deleted User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Deleted User', mobile, email: `${mobile}@example.test`, password }),
     });
     assert.equal((await call(created, '/api/v1/auth/me', { method: 'DELETE' })).status, 204);
     const deleted = await call(null, '/api/v1/auth/login', {
@@ -94,7 +94,7 @@ describe('authentication and API protection', () => {
     const login = await fetch(`${base}/api/v1/auth/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-familyos-client': 'web' },
-      body: JSON.stringify({ fullName: 'Web User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Web User', mobile, email: `${mobile}@example.test`, password }),
     });
     assert.equal(login.status, 201);
     const body = await login.json() as { accessToken?: string; refreshToken?: string };
@@ -171,7 +171,7 @@ describe('authentication and API protection', () => {
     const mobile = nextPhone();
     await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Limit User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Limit User', mobile, email: `${mobile}@example.test`, password }),
     });
     let limited = 0;
     for (let attempt = 0; attempt < 11; attempt += 1) {
@@ -192,7 +192,7 @@ describe('authentication and API protection', () => {
     const mobile = nextPhone();
     await ok<Auth>(null, '/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ fullName: 'Proxy User', mobile, password }),
+      body: JSON.stringify({ fullName: 'Proxy User', mobile, email: `${mobile}@example.test`, password }),
     });
     let limited = 0;
     for (let attempt = 0; attempt < 11; attempt += 1) {

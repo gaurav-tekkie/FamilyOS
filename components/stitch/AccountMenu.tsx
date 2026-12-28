@@ -43,6 +43,7 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
   const [confirmation, setConfirmation] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [photo, setPhoto] = useState<PickedFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +65,7 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
     setConfirmation('');
     setFullName(user?.fullName ?? '');
     setEmail(user?.email ?? '');
+    setPassword('');
     setPhoto(null);
     setBusy(false);
     setError(null);
@@ -196,6 +198,10 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
 
     const nameChanged = nextName !== (user?.fullName ?? '');
     const emailChanged = (nextEmail || null) !== (user?.email ?? null);
+    if (emailChanged && !password) {
+      setError('Enter your password to change this email.');
+      return;
+    }
     if (!photo && !nameChanged && !emailChanged) {
       setEditing(false);
       return;
@@ -211,12 +217,17 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
       if (nameChanged || emailChanged) {
         updated = await authApi.updateProfile({
           ...(nameChanged ? { fullName: nextName } : {}),
-          ...(emailChanged ? { email: nextEmail || null } : {}),
+          ...(emailChanged ? { email: nextEmail || null, password } : {}),
         });
       }
       if (updated) replaceUser(updated);
       setPhoto(null);
+      setPassword('');
       setEditing(false);
+      if (emailChanged && updated?.email && !updated.emailVerifiedAt) {
+        onClose();
+        router.push('/verify-email');
+      }
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not update your profile.');
     } finally {
@@ -309,6 +320,12 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
               </Pressable>
               <Field label="Name" value={fullName} onChangeText={setFullName} autoCapitalize="words" />
               <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
+              {(email.trim() || null) !== (user?.email ?? null) ? (
+                <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry />
+              ) : null}
+              {user?.email && !user.emailVerifiedAt ? (
+                <Text style={styles.choiceDetail}>This email is not verified yet.</Text>
+              ) : null}
               <View style={styles.field}>
                 <Text style={styles.fieldLabel}>Phone</Text>
                 <Text style={styles.locked}>{user?.mobile || 'No phone on this account'}</Text>
@@ -329,6 +346,23 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                   <Text style={styles.choiceDetail}>Change your name, email, or phone</Text>
                 </View>
               </Pressable>
+              {user?.email && !user.emailVerifiedAt ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    onClose();
+                    router.push('/verify-email');
+                  }}
+                  style={styles.choice}>
+                  <View style={styles.choiceIcon}>
+                    <MaterialSymbol ios="envelope" android="mail" size={20} color={flow.teal} />
+                  </View>
+                  <View style={styles.choiceText}>
+                    <Text style={styles.choiceLabel}>Verify email</Text>
+                    <Text style={styles.choiceDetail}>Confirm that you own this email address</Text>
+                  </View>
+                </Pressable>
+              ) : null}
               {biometricReady ? (
                 <Pressable accessibilityRole="button" disabled={busy} onPress={() => void toggleBiometric()} style={styles.choice}>
                   <View style={styles.choiceIcon}>
@@ -414,12 +448,14 @@ function Field({
   onChangeText,
   keyboardType,
   autoCapitalize,
+  secureTextEntry,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   keyboardType?: 'default' | 'email-address' | 'phone-pad';
   autoCapitalize?: 'none' | 'words';
+  secureTextEntry?: boolean;
 }) {
   return (
     <View style={styles.field}>
@@ -431,6 +467,7 @@ function Field({
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}
         autoCorrect={false}
+        secureTextEntry={secureTextEntry}
         style={styles.input}
         placeholderTextColor={flow.muted}
       />

@@ -11,6 +11,9 @@ import type {
   DeviceLoginEnableInput,
   DeviceLoginEnableResult,
   DeviceLoginInput,
+  EmailChangeInput,
+  EmailVerificationResult,
+  EmailVerifyInput,
   ForgotPasswordInput,
   ForgotPasswordResult,
   LoginInput,
@@ -26,11 +29,13 @@ import type { RevokedAccessRepository } from './revoked-access.repository.js';
 import type { JwtService } from './jwt.service.js';
 import type { PasswordResetRepository } from './password-reset.repository.js';
 import type { RefreshTokenRepository } from './refresh-token.repository.js';
+import { deliverEmail } from './email.delivery.js';
+import type { EmailVerificationRepository } from './email-verification.repository.js';
 import { deliverPasswordResetCode } from './password-reset.delivery.js';
 import { deliverRegisterOtp, registerOtpEnabled } from './register-otp.delivery.js';
 import type { RegisterOtpRepository } from './register-otp.repository.js';
 import { familyService } from '../families/index.js';
-import type { UserRepository } from './user.repository.js';
+import type { UpdateUserData, UserRepository } from './user.repository.js';
 
 const BCRYPT_ROUNDS = 12;
 
@@ -45,6 +50,7 @@ export class AuthService {
     private readonly registerOtps: RegisterOtpRepository,
     private readonly deviceLogins: DeviceLoginRepository,
     private readonly revokedAccess: RevokedAccessRepository,
+    private readonly emailVerifications: EmailVerificationRepository,
   ) {}
 
   async requestRegisterOtp(input: RegisterOtpInput): Promise<RegisterOtpResult> {
@@ -56,9 +62,10 @@ export class AuthService {
     }
     const email = normalizeEmail(input.email);
     const mobile = normalizeMobile(input.mobile);
-    assertIdentifier(email, mobile);
-    const existing = email ? await this.users.findActiveByEmail(email) : await this.users.findActiveByMobile(mobile as string);
-    if (existing) {
+    assertRegistration(email, mobile);
+    const emailTaken = await this.users.findActiveByEmail(email as string);
+    const mobileTaken = await this.users.findActiveByMobile(mobile as string);
+    if (emailTaken || mobileTaken) {
       return {
         message: 'Enter the 6-digit code sent to your email or mobile.',
         expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
@@ -85,7 +92,7 @@ export class AuthService {
   async register(input: RegisterInput): Promise<AuthResponse> {
     const email = normalizeEmail(input.email);
     const mobile = normalizeMobile(input.mobile);
-    assertIdentifier(email, mobile);
+    assertRegistration(email, mobile);
 
     // Registration OTP stays off until REGISTER_OTP_ENABLED=true and the register-screen OTP block is uncommented.
     if (registerOtpEnabled()) {
@@ -148,9 +155,14 @@ export class AuthService {
     if (!user) {
       return { message };
     }
-    if (!(await this.passwordResets.recentlyIssued(user.id))) {
+    const verifiedEmail = Boolean(email && user.email === email && user.emailVerifiedAt);
+    const mobileChannel = Boolean(!email && user.mobile);
+    if ((verifiedEmail || mobileChannel) && !(await this.passwordResets.recentlyIssued(user.id))) {
       const issued = await this.passwordResets.issue(user.id);
-      await deliverPasswordResetCode({ email: user.email, mobile: user.mobile }, issued.code);
+      await deliverPasswordResetCode(
+        verifiedEmail ? { email: user.email, mobile: null } : { email: null, mobile: user.mobile },
+        issued.code,
+      );
     }
     return { message };
   }
@@ -162,7 +174,11 @@ export class AuthService {
     const user = email
       ? await this.users.findActiveByEmail(email)
       : await this.users.findActiveByMobile(mobile as string);
-    const accepted = user ? await this.passwordResets.consume(user.id, input.code) : false;
+    const trustedEmail = Boolean(email && user?.emailVerifiedAt);
+    const trustedMobile = Boolean(!email && user?.mobile);
+    const accepted = user && (trustedEmail || trustedMobile)
+      ? await this.passwordResets.consume(user.id, input.code)
+      : false;
     if (!user || !accepted) {
       throw new AppError(400, 'Bad Request', 'Reset code is invalid or expired');
     }
@@ -245,16 +261,30 @@ export class AuthService {
       throw new AppError(401, 'Unauthorized', 'Invalid token');
     }
 
-    const data: UpdateUserInput = {};
+    const data: UpdateUserData = {};
     if (input.fullName !== undefined) {
       data.fullName = input.fullName.trim();
     }
     if (input.email !== undefined) {
-      data.email = normalizeEmail(input.email);
+      const email = normalizeEmail(input.email);
+      if (!email && !existing.mobile) {
+        throw new AppError(400, 'Bad Request', 'Keep an email so you can sign in');
+      }
+      if (email !== existing.email) {
+        await this.assertPassword(existing, input.password);
+      }
+      data.email = email;
     }
 
     try {
-      const user = await this.users.update(userId, data);
+      const emailChanged = input.email !== undefined && normalizeEmail(input.email) !== existing.email;
+      const user = await this.users.update(userId, {
+        ...data,
+        ...(emailChanged ? { emailVerifiedAt: null } : {}),
+      });
+      if (emailChanged && user.email) {
+        await this.issueEmailVerification(user.id, user.email);
+      }
       return toAuthUser(user);
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -262,6 +292,47 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  async requestEmailVerification(userId: string): Promise<EmailVerificationResult> {
+    const user = await this.users.findActiveById(userId);
+    if (!user) {
+      throw new AppError(401, 'Unauthorized', 'Invalid token');
+    }
+    if (!user.email) {
+      throw new AppError(400, 'Bad Request', 'Add an email address first');
+    }
+    if (user.emailVerifiedAt) {
+      return {
+        message: 'This email is already verified.',
+        expiresAt: user.emailVerifiedAt.toISOString(),
+        delivered: true,
+      };
+    }
+    return this.issueEmailVerification(user.id, user.email);
+  }
+
+  async verifyEmail(userId: string, input: EmailVerifyInput): Promise<AuthUser> {
+    const user = await this.users.findActiveById(userId);
+    if (!user) {
+      throw new AppError(401, 'Unauthorized', 'Invalid token');
+    }
+    if (!user.email) {
+      throw new AppError(400, 'Bad Request', 'Add an email address first');
+    }
+    if (user.emailVerifiedAt) {
+      return toAuthUser(user);
+    }
+    const accepted = await this.emailVerifications.consume(user.id, user.email, input.code);
+    if (!accepted) {
+      throw new AppError(400, 'Bad Request', 'Verification code is invalid or expired');
+    }
+    const verified = await this.users.update(user.id, { emailVerifiedAt: new Date() });
+    return toAuthUser(verified);
+  }
+
+  async changeEmail(userId: string, input: EmailChangeInput): Promise<AuthUser> {
+    return this.updateCurrentUser(userId, { email: input.email, password: input.password });
   }
 
   async setPhoto(userId: string, bytes: Buffer, mimeType: string): Promise<AuthUser> {
@@ -292,7 +363,7 @@ export class AuthService {
     if (!existing) {
       throw new AppError(401, 'Unauthorized', 'Invalid token');
     }
-    await this.users.update(userId, { isDeleted: true, email: null, mobile: null });
+    await this.users.update(userId, { isDeleted: true, email: null, emailVerifiedAt: null, mobile: null });
     await this.deviceLogins.revokeAllForUser(userId);
     await this.invalidateSessions(userId);
     void accessTokenId;
@@ -318,6 +389,9 @@ export class AuthService {
         passwordHash,
       });
       await familyService.prepareHousehold(user.id);
+      if (user.email) {
+        await this.issueEmailVerification(user.id, user.email);
+      }
       return await this.tokensFor(user);
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -348,12 +422,46 @@ export class AuthService {
     this.dummyHash ??= bcrypt.hash('not-a-user', BCRYPT_ROUNDS);
     return this.dummyHash;
   }
+
+  private async assertPassword(user: User, password: string | undefined): Promise<void> {
+    if (!password) {
+      throw new AppError(400, 'Bad Request', 'Enter your password to change this email');
+    }
+    const matches = user.passwordHash ? await bcrypt.compare(password, user.passwordHash) : false;
+    if (!matches) {
+      throw new AppError(401, 'Unauthorized', 'Password is incorrect');
+    }
+  }
+
+  private async issueEmailVerification(userId: string, email: string): Promise<EmailVerificationResult> {
+    const message = 'We sent a verification code to your email address.';
+    if (await this.emailVerifications.recentlyIssued(userId, email)) {
+      return {
+        message,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        delivered: true,
+      };
+    }
+    const issued = await this.emailVerifications.issue(userId, email);
+    const delivery = await deliverEmail({ purpose: 'email-verification', destination: email, code: issued.code });
+    await this.emailVerifications.recordDelivery(issued.id, delivery.status);
+    const result: EmailVerificationResult = {
+      message: delivery.delivered ? message : 'We could not send the verification email. Try again in a moment.',
+      expiresAt: issued.expiresAt.toISOString(),
+      delivered: delivery.delivered,
+    };
+    if (process.env.FAMILYOS_TEST_DB === '1' && process.env.NODE_ENV !== 'production' && delivery.delivered) {
+      result.otp = issued.code;
+    }
+    return result;
+  }
 }
 
 function toAuthUser(user: User): AuthUser {
   return {
     id: user.id,
     email: user.email,
+    emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
     mobile: user.mobile,
     fullName: user.fullName,
     photoUrl: user.photoUrl,
@@ -378,6 +486,12 @@ function normalizeMobile(mobile: string | null | undefined): string | null {
 function assertIdentifier(email: string | null, mobile: string | null): void {
   if (!email && !mobile) {
     throw new AppError(400, 'Bad Request', 'Email or mobile is required');
+  }
+}
+
+function assertRegistration(email: string | null, mobile: string | null): void {
+  if (!email || !mobile) {
+    throw new AppError(400, 'Bad Request', 'Email and mobile are required');
   }
 }
 

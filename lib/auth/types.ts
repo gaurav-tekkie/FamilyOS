@@ -1,12 +1,20 @@
 export type AuthUser = {
   id: string;
   email: string | null;
+  emailVerifiedAt: string | null;
   mobile: string | null;
   fullName: string;
   photoUrl: string | null;
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+export type EmailVerificationResponse = {
+  message: string;
+  expiresAt: string;
+  delivered: boolean;
+  otp?: string;
 };
 
 export type AuthResponse = {

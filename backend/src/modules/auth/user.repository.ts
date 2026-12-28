@@ -13,6 +13,7 @@ export type CreateUserData = {
 
 export type UpdateUserData = {
   email?: string | null;
+  emailVerifiedAt?: Date | null;
   mobile?: string | null;
   fullName?: string;
   photoUrl?: string | null;

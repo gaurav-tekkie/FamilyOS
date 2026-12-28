@@ -1,3 +1,5 @@
+import { deliverEmail } from './email.delivery.js';
+
 export type RecoveryDelivery = {
   channel: 'email' | 'mobile';
   destination: string;
@@ -26,16 +28,25 @@ export async function deliverPasswordResetCode(target: { email: string | null; m
   const channel: RecoveryDelivery['channel'] = target.email ? 'email' : 'mobile';
 
   if (process.env.FAMILYOS_TEST_DB === '1') {
+    if (channel === 'email') {
+      const result = await deliverEmail({ purpose: 'password-reset', destination, code });
+      if (result.delivered) {
+        testInbox.push({ channel, destination, code });
+      }
+      return { delivered: result.delivered, provider: result.provider };
+    }
     testInbox.push({ channel, destination, code });
     return { delivered: true, provider: 'test' };
+  }
+
+  if (channel === 'email') {
+    const result = await deliverEmail({ purpose: 'password-reset', destination, code });
+    return { delivered: result.delivered, provider: result.provider };
   }
 
   const webhook = process.env.RECOVERY_DELIVERY_URL?.trim();
   if (!webhook) {
     console.error('Password reset delivery is not configured');
-    if (process.env.NODE_ENV === 'production') {
-      return { delivered: false, provider: 'unconfigured' };
-    }
     return { delivered: false, provider: 'unconfigured' };
   }
 

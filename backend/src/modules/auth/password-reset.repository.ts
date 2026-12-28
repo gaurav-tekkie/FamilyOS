@@ -1,6 +1,6 @@
-import { createHash, randomInt } from 'crypto';
 import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { createOtpCode, hashOtp, otpMatches } from './otp-hash.js';
 
 const RESET_TTL_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -19,7 +19,7 @@ export class PasswordResetRepository {
   }
 
   async issue(userId: string): Promise<{ code: string; expiresAt: Date }> {
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const code = createOtpCode();
     const expiresAt = new Date(Date.now() + RESET_TTL_MS);
     await this.db.passwordResetToken.updateMany({
       where: { userId, usedAt: null },
@@ -28,8 +28,9 @@ export class PasswordResetRepository {
     await this.db.passwordResetToken.create({
       data: {
         userId,
-        tokenHash: hashCode(code),
+        tokenHash: hashOtp(code),
         expiresAt,
+        createdAt: new Date(),
       },
     });
     return { code, expiresAt };
@@ -54,7 +55,7 @@ export class PasswordResetRepository {
       });
       return false;
     }
-    if (row.tokenHash !== hashCode(code)) {
+    if (!otpMatches(code, row.tokenHash)) {
       const attempts = row.attempts + 1;
       await this.db.passwordResetToken.update({
         where: { id: row.id },
@@ -71,10 +72,6 @@ export class PasswordResetRepository {
     });
     return true;
   }
-}
-
-function hashCode(code: string): string {
-  return createHash('sha256').update(code).digest('hex');
 }
 
 export const passwordResetRepository = new PasswordResetRepository(prisma);

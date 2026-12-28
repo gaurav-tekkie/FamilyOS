@@ -127,7 +127,7 @@ describe('member removal preserves personal records', () => {
 });
 
 async function register(fullName: string, mobile = nextPhone()): Promise<Auth> {
-  return ok<Auth>(null, '/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ fullName, mobile, password }) });
+  return ok<Auth>(null, '/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ fullName, mobile, email: `${mobile}@example.test`, password }) });
 }
 
 async function addMember(auth: Auth, fullName: string, mobile?: string, isGuardian = false): Promise<Member> {

@@ -134,7 +134,7 @@ describe('member document archive', () => {
 async function register(fullName: string, mobile = nextPhone()): Promise<Auth> {
   return ok<Auth>(null, '/api/v1/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ fullName, mobile, password }),
+    body: JSON.stringify({ fullName, mobile, email: `${mobile}@example.test`, password }),
   });
 }
 

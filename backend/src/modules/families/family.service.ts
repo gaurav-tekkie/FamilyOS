@@ -268,9 +268,9 @@ export class FamilyService {
   private async claimLinkedHouseholds(userId: string): Promise<void> {
     const user = await this.users.findActiveById(userId);
     if (!user) return;
-    const email = user.email?.trim().toLowerCase() || null;
     const mobileKey = phoneKey(user.mobile);
-    const profiles = await this.families.findProfilesForClaim(email, mobileKey);
+    // An entered email is not verified, so it cannot join a household by itself.
+    const profiles = await this.families.findProfilesForClaim(null, mobileKey);
     let linked = false;
     for (const profile of profiles) {
       if (profile.userId && profile.userId !== userId) continue;
