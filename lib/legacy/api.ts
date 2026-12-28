@@ -139,16 +139,21 @@ export function saveLegacyHelpers(memberIds: string[]): Promise<LegacyPlanSetup>
   return api<LegacyPlanSetup>('/legacy-release-rules/setup/helpers', { method: 'PUT', body: { memberIds } });
 }
 
-export function confirmLegacySetup(): Promise<LegacyPlanSetup> {
-  return api<LegacyPlanSetup>('/legacy-release-rules/setup/confirm', { method: 'POST' });
+export type LegacyConfirmation = {
+  password?: string;
+  deviceToken?: string;
+};
+
+export function confirmLegacySetup(confirmation: LegacyConfirmation): Promise<LegacyPlanSetup> {
+  return api<LegacyPlanSetup>('/legacy-release-rules/setup/confirm', { method: 'POST', body: confirmation });
 }
 
-export function activateLegacySetup(password: string): Promise<LegacyPlanSetup> {
-  return api<LegacyPlanSetup>('/legacy-release-rules/setup/activate', { method: 'POST', body: { password } });
+export function activateLegacySetup(confirmation: LegacyConfirmation | string): Promise<LegacyPlanSetup> {
+  return api<LegacyPlanSetup>('/legacy-release-rules/setup/activate', { method: 'POST', body: typeof confirmation === 'string' ? { password: confirmation } : confirmation });
 }
 
-export function deleteLegacyPlan(password: string): Promise<LegacyPlanSetup> {
-  return api<LegacyPlanSetup>('/legacy-release-rules/setup/delete', { method: 'POST', body: { password } });
+export function deleteLegacyPlan(confirmation: LegacyConfirmation | string): Promise<LegacyPlanSetup> {
+  return api<LegacyPlanSetup>('/legacy-release-rules/setup/delete', { method: 'POST', body: typeof confirmation === 'string' ? { password: confirmation } : confirmation });
 }
 
 export function recipientCatalog(): Promise<RecipientCatalog> {
@@ -157,6 +162,10 @@ export function recipientCatalog(): Promise<RecipientCatalog> {
 
 export function saveRecipients(input: { subjectType: LegacyCatalogItem['subjectType']; subjectId: string; memberIds: string[]; password: string }): Promise<RecipientCatalog> {
   return api<RecipientCatalog>('/legacy-release-rules/verification/recipients', { method: 'PUT', body: input });
+}
+
+export function saveRecipientBatch(input: { password: string; items: { subjectType: LegacyCatalogItem['subjectType']; subjectId: string; memberIds: string[] }[] }): Promise<RecipientCatalog> {
+  return api<RecipientCatalog>('/legacy-release-rules/verification/recipients/batch', { method: 'PUT', body: input });
 }
 
 export function respondToVerification(requestId: string, decision: 'APPROVE' | 'DISPUTE', password: string): Promise<LegacyVerification> {

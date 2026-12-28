@@ -140,7 +140,7 @@ describe('personal Legacy handoff', () => {
   it('excludes a departed author from readiness and skips their leftover active rule', async () => {
     const world = await household();
     await savePlan(world);
-    await ok(world.spouse, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    await ok(world.spouse, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     const before = await ok<Assessment>(world.owner, '/api/v1/readiness-assessment/calculate', { method: 'POST' });
     assert.equal(before.coverage.find((item) => item.key === 'continuity')?.state, 'recorded');
     assert.equal((await call(world.owner, `/api/v1/families/members/${world.spouseProfileId}`, { method: 'DELETE' })).status, 204);

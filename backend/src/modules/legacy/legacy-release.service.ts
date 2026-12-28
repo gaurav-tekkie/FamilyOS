@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { Prisma, type LegacyReleaseRule, type LegacySubjectType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
+import { deviceLoginRepository } from '../auth/device-login.repository.js';
 import { userRepository } from '../auth/user.repository.js';
 import { assertPlanAuthor, canPrepareLegacyPlan, planRuleKey } from './plan-author.js';
 import { legacyActionNow, simulatedOwnerContactConfirmed } from './legacy-simulation.guard.js';
@@ -85,9 +86,14 @@ export async function confirmOwnerCheckIn(familyId: string, actorId: string, pas
   });
 }
 
-export async function deleteLegacyPlan(familyId: string, actorId: string, password: string | undefined, now = new Date()): Promise<void> {
+export type LegacyConfirmation = {
+  password?: string;
+  deviceToken?: string;
+};
+
+export async function deleteLegacyPlan(familyId: string, actorId: string, confirmation: LegacyConfirmation | string | undefined, now = new Date()): Promise<void> {
   await assertPlanAuthor(familyId, actorId);
-  await assertPassword(actorId, password, 'legacy-delete-plan');
+  await assertLegacyConfirmation(actorId, confirmation, 'legacy-delete-plan');
   const setup = await prisma.legacyPlanSetup.findUnique({ where: { familyId_ownerUserId: { familyId, ownerUserId: actorId } } });
   const rule = await prisma.legacyReleaseRule.findUnique({ where: planRuleKey(familyId, actorId) });
   const recipientCount = await prisma.legacyItemRecipient.count({ where: { familyId, createdByUserId: actorId } });
@@ -268,17 +274,44 @@ export async function replaceRecipients(
   memberIds: string[],
   password: string | undefined,
 ): Promise<void> {
+  await replaceRecipientBatch(familyId, actorId, [{ subjectType, subjectId, memberIds }], password);
+}
+
+export async function replaceRecipientBatch(
+  familyId: string,
+  actorId: string,
+  items: { subjectType: LegacySubjectType; subjectId: string; memberIds: string[] }[],
+  password: string | undefined,
+): Promise<void> {
   await assertPlanAuthor(familyId, actorId);
   await assertPassword(actorId, password, 'legacy-recipients');
-  const unique = [...new Set(memberIds)];
-  const bundle = await recipientBundle(familyId, actorId, subjectType, subjectId);
-  await assertPreparableRecord(familyId, actorId, bundle.subjectType, bundle.subjectId);
+  if (items.length === 0) throw new AppError(400, 'Bad Request', 'Choose recipients for at least one item');
+  const prepared: { subjectType: LegacySubjectType; subjectId: string; memberIds: string[] }[] = [];
   const roster = await householdRoster(familyId);
-  for (const memberId of unique) {
-    const member = roster.find((person) => person.id === memberId);
-    const reason = member ? recipientBlock(member, actorId) : 'Each recipient must belong to this household';
-    if (reason) throw new AppError(400, 'Bad Request', reason);
+  for (const item of items) {
+    const unique = [...new Set(item.memberIds)];
+    const bundle = await recipientBundle(familyId, actorId, item.subjectType, item.subjectId);
+    await assertPreparableRecord(familyId, actorId, bundle.subjectType, bundle.subjectId);
+    for (const memberId of unique) {
+      const member = roster.find((person) => person.id === memberId);
+      const reason = member ? recipientBlock(member, actorId) : 'Each recipient must belong to this household';
+      if (reason) throw new AppError(400, 'Bad Request', reason);
+    }
+    prepared.push({ subjectType: bundle.subjectType, subjectId: bundle.subjectId, memberIds: unique });
   }
+  for (const item of prepared) {
+    await writeRecipients(familyId, actorId, item.subjectType, item.subjectId, item.memberIds);
+  }
+}
+
+async function writeRecipients(
+  familyId: string,
+  actorId: string,
+  subjectType: LegacySubjectType,
+  subjectId: string,
+  unique: string[],
+): Promise<void> {
+  const bundle = await recipientBundle(familyId, actorId, subjectType, subjectId);
   const now = new Date();
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_KEY})`;
@@ -404,10 +437,10 @@ export async function recipientCatalog(familyId: string, actorId: string) {
     attachedCounts.set(file.assetId, (attachedCounts.get(file.assetId) ?? 0) + 1);
   }
   const items = [
-    ...documents.map((row) => ({ ...catalogItem('DOCUMENT', row.id, row.fileName, 'Document', null, assignments, grants, latestCase, open), category: 'Important Documents', attachedCount: 0 })),
+    ...documents.map((row) => ({ ...catalogItem('DOCUMENT', row.id, row.fileName, 'Document', null, assignments, grants, latestCase, open), category: documentCategory(row.documentType), attachedCount: 0 })),
     ...assets.map((row) => ({
       ...catalogItem('ASSET', row.id, row.assetName, 'Account', attachedCounts.has(row.id) ? 'Includes its attached file' : null, assignments, grants, latestCase, open),
-      category: assetCategory(row.assetType),
+      category: assetCategory(row.assetType, row.assetName),
       attachedCount: attachedCounts.get(row.id) ?? 0,
     })),
     ...notes.map((row) => ({ ...catalogItem('CONFIDENTIAL', row.id, row.instructionTitle, 'Secure information', null, assignments, grants, latestCase, open), category: 'Secure Instructions', attachedCount: 0 })),
@@ -419,11 +452,25 @@ export async function recipientCatalog(familyId: string, actorId: string) {
   return { canManage: true, summary, items, people, unavailableItems };
 }
 
-function assetCategory(assetType: string): string {
+function documentCategory(documentType: string | null): string {
+  if (documentType === 'BANKING') return 'Bank Accounts';
+  if (documentType === 'INSURANCE') return 'Insurance Policies';
+  if (documentType === 'PROPERTY') return 'Property and Assets';
+  if (documentType === 'VEHICLE') return 'Vehicles';
+  if (documentType === 'IDENTITY') return 'Identity';
+  if (documentType === 'LEGAL') return 'Legal';
+  if (documentType === 'MEDICAL') return 'Medical';
+  if (documentType === 'EDUCATION') return 'Education';
+  return 'Important Documents';
+}
+
+function assetCategory(assetType: string, assetName: string): string {
   if (assetType === 'BANK_ACCOUNT') return 'Bank Accounts';
   if (assetType === 'INSURANCE') return 'Insurance Policies';
   if (assetType === 'LOAN') return 'Loans';
   if (assetType === 'PROPERTY' || assetType === 'GOLD' || assetType === 'INVESTMENT') return 'Property and Assets';
+  if (assetType === 'EMERGENCY_INFO' && assetName === 'Medical profile') return 'Medical';
+  if (assetType === 'EMERGENCY_INFO') return 'Keys and valuables';
   return 'Other eligible personal records';
 }
 
@@ -1353,8 +1400,27 @@ export async function assertLegacyPassword(userId: string, password: string | un
   await assertPassword(userId, password, bucket);
 }
 
+export async function assertLegacyConfirmation(userId: string, confirmation: LegacyConfirmation | string | undefined, bucket: string): Promise<void> {
+  const input = typeof confirmation === 'string' || confirmation == null ? { password: confirmation ?? undefined } : confirmation;
+  assertRate(userId, bucket);
+  if (input.password) {
+    await checkPassword(userId, input.password);
+    return;
+  }
+  if (input.deviceToken) {
+    const matches = await deviceLoginRepository.belongsTo(userId, input.deviceToken);
+    if (!matches) throw new AppError(401, 'Unauthorized', 'Biometric confirmation is no longer valid. Enter your password.');
+    return;
+  }
+  throw new AppError(401, 'Unauthorized', 'Enter your password or confirm with biometrics');
+}
+
 async function assertPassword(userId: string, password: string | undefined, bucket: string): Promise<void> {
   assertRate(userId, bucket);
+  await checkPassword(userId, password);
+}
+
+async function checkPassword(userId: string, password: string | undefined): Promise<void> {
   if (!password) throw new AppError(401, 'Unauthorized', 'Enter your password to continue');
   const user = await userRepository.findActiveById(userId);
   if (!user?.passwordHash) throw new AppError(401, 'Unauthorized', 'Sign in again');

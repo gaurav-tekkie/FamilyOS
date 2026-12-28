@@ -1,7 +1,7 @@
 import { Prisma, type LegacySubjectType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
-import { assertLegacyPassword, listPlanHelpers, recipientCatalog } from './legacy-release.service.js';
+import { assertLegacyConfirmation, listPlanHelpers, recipientCatalog, type LegacyConfirmation } from './legacy-release.service.js';
 import { assertPlanAuthor, planRuleKey } from './plan-author.js';
 
 type SelectedItem = { subjectType: LegacySubjectType; subjectId: string };
@@ -85,8 +85,9 @@ export async function savePlanHelpers(familyId: string, actorId: string, memberI
   return readPlanSetup(familyId, actorId);
 }
 
-export async function confirmPlanSetup(familyId: string, actorId: string) {
+export async function confirmPlanSetup(familyId: string, actorId: string, confirmation: LegacyConfirmation) {
   await assertPlanAuthor(familyId, actorId);
+  await assertLegacyConfirmation(actorId, confirmation, 'legacy-confirm');
   const rule = await prisma.legacyReleaseRule.findUnique({ where: planRuleKey(familyId, actorId) });
   if (!rule) {
     await prisma.legacyReleaseRule.create({
@@ -102,9 +103,9 @@ export async function confirmPlanSetup(familyId: string, actorId: string) {
   return readPlanSetup(familyId, actorId);
 }
 
-export async function activatePlanSetup(familyId: string, actorId: string, password: string | undefined) {
+export async function activatePlanSetup(familyId: string, actorId: string, confirmation: LegacyConfirmation) {
   await assertPlanAuthor(familyId, actorId);
-  await assertLegacyPassword(actorId, password, 'legacy-activate');
+  await assertLegacyConfirmation(actorId, confirmation, 'legacy-activate');
   const membership = await prisma.familyMembership.findFirst({ where: { familyId, userId: actorId }, select: { id: true } });
   if (!membership) throw new AppError(403, 'Forbidden', 'Only a current household member can activate a Legacy plan');
   const rule = await prisma.legacyReleaseRule.findUnique({ where: planRuleKey(familyId, actorId) });

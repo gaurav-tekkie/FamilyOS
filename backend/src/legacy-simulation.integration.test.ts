@@ -115,7 +115,7 @@ describe('legacy simulation isolation', () => {
       method: 'POST',
       body: JSON.stringify({ inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: true, status: 'PAUSED' }),
     });
-    await ok(owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    await ok(owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     await ok(owner, '/api/v1/legacy-release-rules/setup/activate', { method: 'POST', body: JSON.stringify({ password }) });
 
     await ok(owner, '/api/v1/legacy-simulation/clock', { method: 'POST', body: JSON.stringify({ step: 'MISSED_CHECK_IN' }) });
@@ -155,7 +155,7 @@ describe('legacy simulation isolation', () => {
       method: 'POST',
       body: JSON.stringify({ inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: true, status: 'PAUSED' }),
     });
-    await ok(ownerAgain, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    await ok(ownerAgain, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     await ok(ownerAgain, '/api/v1/legacy-release-rules/setup/activate', { method: 'POST', body: JSON.stringify({ password }) });
     await ok(ownerAgain, '/api/v1/legacy-simulation/clock', { method: 'POST', body: JSON.stringify({ step: 'MISSED_CHECK_IN' }) });
     await ok(ownerAgain, '/api/v1/legacy-simulation/owner-notice', {
@@ -307,7 +307,7 @@ async function preparePlan(owner: Auth): Promise<void> {
     method: 'POST',
     body: JSON.stringify({ inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: true, status: 'PAUSED' }),
   });
-  await ok(owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+  await ok(owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
   await ok(owner, '/api/v1/legacy-release-rules/setup/activate', { method: 'POST', body: JSON.stringify({ password }) });
 }
 

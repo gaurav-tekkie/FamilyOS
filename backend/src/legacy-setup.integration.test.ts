@@ -129,11 +129,29 @@ describe('legacy plan setup', () => {
     assert.equal(again.confirmedAt, null);
     assert.equal(again.completeness.remainingCount, 3);
     assert.equal(await grantCount(world.familyId), 0);
-    const confirmed = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    const confirmed = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     assert.ok(confirmed.confirmedAt);
     assert.equal(confirmed.hasExistingPlan, true);
     assert.equal(await grantCount(world.familyId), 0);
     assert.equal(await sees(world.parul, world.documentId), false);
+  });
+
+  it('accepts this device confirmation for saving and deleting a plan', async () => {
+    const world = await setup();
+    const enabled = await ok<{ deviceToken: string }>(world.owner, '/api/v1/auth/device-login/enable', { method: 'POST', body: JSON.stringify({}) });
+    assert.equal((await call(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({}) })).status, 400);
+    assert.equal((await call(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ deviceToken: 'not-this-device' }) })).status, 401);
+    assert.equal((await call(world.parul, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ deviceToken: enabled.deviceToken }) })).status, 401);
+    const confirmed = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ deviceToken: enabled.deviceToken }) });
+    assert.ok(confirmed.confirmedAt);
+    assert.equal(await sees(world.parul, world.documentId), false);
+    assert.equal((await call(world.owner, '/api/v1/legacy-release-rules/setup/activate', { method: 'POST', body: JSON.stringify({ deviceToken: 'not-this-device' }) })).status, 401);
+    assert.equal((await call(world.owner, '/api/v1/legacy-release-rules/setup/activate', { method: 'POST', body: JSON.stringify({ deviceToken: enabled.deviceToken }) })).status, 409);
+    assert.equal(await sees(world.parul, world.documentId), false);
+    const stillSignedIn = await ok<{ user: { id: string } }>(null, '/api/v1/auth/device-login', { method: 'POST', body: JSON.stringify({ deviceToken: enabled.deviceToken }) });
+    assert.equal(stillSignedIn.user.id, world.owner.user.id);
+    const cleared = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup/delete', { method: 'POST', body: JSON.stringify({ deviceToken: enabled.deviceToken }) });
+    assert.equal(cleared.hasExistingPlan, false);
   });
 
   it('deletes a saved plan and leaves the records in place', async () => {
@@ -142,7 +160,7 @@ describe('legacy plan setup', () => {
       method: 'PUT',
       body: JSON.stringify({ subjectType: 'CONFIDENTIAL', subjectId: world.noteId, memberIds: [world.parulProfileId], password }),
     });
-    const confirmed = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    const confirmed = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     assert.ok(confirmed.confirmedAt);
     const note = await ok<{ id: string; instructionText: string | null }>(world.owner, `/api/v1/confidential-instructions/${world.noteId}`);
     assert.equal(note.instructionText, 'Call the adviser.');
@@ -158,7 +176,7 @@ describe('legacy plan setup', () => {
     assert.equal(cleared.completeness.preparedCount, 0);
     const stillThere = await ok<{ instructionText: string | null }>(world.owner, `/api/v1/confidential-instructions/${world.noteId}`);
     assert.equal(stillThere.instructionText, 'Call the adviser.');
-    const again = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    const again = await ok<Setup>(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     assert.ok(again.confirmedAt);
     assert.equal(again.hasExistingPlan, true);
   });

@@ -9,6 +9,7 @@ import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { useTabScroll } from '@/lib/navigation/tab-scroll';
 import { authErrorMessage } from '@/lib/auth/errors';
 import * as legacyApi from '@/lib/legacy/api';
+import { confirmationForLegacyAction, legacyBiometricReady } from '@/lib/legacy/confirm';
 import { simulationStatus } from '@/lib/legacy/simulation';
 import type { LegacyPlanSetup, LegacyVerification, RecipientCatalog } from '@/lib/legacy/api';
 
@@ -39,6 +40,8 @@ export default function LegacyScreen() {
   const [loading, setLoading] = useState(true);
   const [simulationOn, setSimulationOn] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [biometricReady, setBiometricReady] = useState(false);
+  const [biometricName, setBiometricName] = useState('biometrics');
   const loadId = useRef(0);
 
   const load = useCallback(async (mode: 'initial' | 'refresh' = 'initial') => {
@@ -71,6 +74,10 @@ export default function LegacyScreen() {
 
   useFocusEffect(useCallback(() => {
     void load();
+    void legacyBiometricReady().then((status) => {
+      setBiometricReady(status.ready);
+      setBiometricName(status.label);
+    });
   }, [load]));
 
   const canManage = catalog?.canManage !== false;
@@ -99,13 +106,10 @@ export default function LegacyScreen() {
   }
 
   async function activatePlan() {
-    if (activatePassword.trim() === '') {
-      setNotice('Enter your password to activate plan checks.');
-      return;
-    }
     setActivating(true);
     try {
-      await legacyApi.activateLegacySetup(activatePassword);
+      const confirmation = await confirmationForLegacyAction('Activate plan checks', activatePassword);
+      await legacyApi.activateLegacySetup(confirmation);
       setActivatePassword('');
       await load();
       setNotice('Plan checks are on. Nothing has been shared.');
@@ -117,13 +121,10 @@ export default function LegacyScreen() {
   }
 
   async function removePlan() {
-    if (deletePassword.trim() === '') {
-      setNotice('Enter your password to delete this plan.');
-      return;
-    }
     setDeleting(true);
     try {
-      await legacyApi.deleteLegacyPlan(deletePassword);
+      const confirmation = await confirmationForLegacyAction('Delete this Legacy plan', deletePassword);
+      await legacyApi.deleteLegacyPlan(confirmation);
       setDeletePassword('');
       setDeleteOpen(false);
       setSettingsOpen(false);
@@ -285,6 +286,7 @@ export default function LegacyScreen() {
               <View style={styles.statusCard}>
                 <Text style={styles.statusTitle}>Your plan is saved and paused</Text>
                 <Text style={styles.statusDetail}>Nothing has been shared. Review your helpers and recipients, then activate plan checks when you are ready. Activation does not release any information.</Text>
+                <Text style={styles.statusDetail}>{biometricReady ? `Confirm with ${biometricName}, or enter your password.` : 'Enter your password to activate plan checks.'}</Text>
                 <TextInput
                   accessibilityLabel="Password to activate plan checks"
                   secureTextEntry
@@ -295,7 +297,7 @@ export default function LegacyScreen() {
                   style={styles.input}
                 />
                 <Pressable accessibilityRole="button" style={styles.primary} onPress={() => void activatePlan()} disabled={activating}>
-                  <Text style={styles.primaryLabel}>{activating ? 'Activating...' : 'Activate plan checks'}</Text>
+                  <Text style={styles.primaryLabel}>{activating ? 'Activating...' : biometricReady && activatePassword.trim() === '' ? `Activate with ${biometricName}` : 'Activate plan checks'}</Text>
                 </Pressable>
               </View>
             ) : null}
@@ -406,6 +408,7 @@ export default function LegacyScreen() {
                 ) : (
                   <View style={styles.deleteBox}>
                     <Text style={styles.body}>Delete this saved plan? Your records and instructions stay. People named on the plan lose the access it gave them. Copies they already downloaded stay with them.</Text>
+                    <Text style={styles.body}>{biometricReady ? `Confirm with ${biometricName}, or enter your password.` : 'Enter your password to delete this plan.'}</Text>
                     <TextInput
                       accessibilityLabel="Password to delete this Legacy plan"
                       secureTextEntry
@@ -416,7 +419,7 @@ export default function LegacyScreen() {
                       style={styles.input}
                     />
                     <Pressable accessibilityRole="button" disabled={deleting} style={styles.danger} onPress={() => void removePlan()}>
-                      <Text style={styles.dangerButtonLabel}>{deleting ? 'Deleting…' : 'Confirm delete'}</Text>
+                      <Text style={styles.dangerButtonLabel}>{deleting ? 'Deleting…' : biometricReady && deletePassword.trim() === '' ? `Delete with ${biometricName}` : 'Confirm delete'}</Text>
                     </Pressable>
                     <Pressable accessibilityRole="button" disabled={deleting} style={styles.secondarySolo} onPress={() => { setDeleteOpen(false); setDeletePassword(''); }}>
                       <Text style={styles.secondaryLabel}>Cancel</Text>

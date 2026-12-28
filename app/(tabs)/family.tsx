@@ -675,18 +675,18 @@ export default function FamilyScreen() {
                 <Text style={styles.inviteLabel}>Invite Link</Text>
               </Pressable>
             </View>
-            {hasArchived ? (
-              <Pressable accessibilityRole="button" onPress={() => router.push('/restore-archive')} style={styles.restore}>
-                <MaterialSymbol ios="arrow.uturn.backward" android="unarchive" size={18} color={stitchColors.secondary} />
-                <Text style={styles.restoreLabel}>Restore from archive</Text>
-              </Pressable>
-            ) : null}
             <FamilyCircle
               members={circleMembers}
               onArchive={(member) => void archiveMember(member)}
               onEdit={(member) => openMemberDetails(member.id)}
             />
           </>
+        ) : null}
+        {family && hasArchived ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push('/restore-archive')} style={styles.restore}>
+            <MaterialSymbol ios="arrow.uturn.backward" android="unarchive" size={18} color={stitchColors.secondary} />
+            <Text style={styles.restoreLabel}>Restore from archive</Text>
+          </Pressable>
         ) : null}
         {family ? (
           <EmergencyContacts

@@ -6,12 +6,14 @@ import { flow } from '@/constants/flow';
 import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import { authErrorMessage } from '@/lib/auth/errors';
 import { saveRecipients, recipientCatalog, type RecipientCatalog } from '@/lib/legacy/api';
+import { readRecipientDraft, writeRecipientDraft } from '@/lib/legacy/recipient-draft';
 
 export default function LegacyRecipientsScreen() {
-  const params = useLocalSearchParams<{ subjectType?: string; subjectId?: string; clear?: string }>();
+  const params = useLocalSearchParams<{ subjectType?: string; subjectId?: string; clear?: string; draft?: string }>();
   const subjectType = params.subjectType === 'ASSET' || params.subjectType === 'CONFIDENTIAL' ? params.subjectType : 'DOCUMENT';
   const subjectId = typeof params.subjectId === 'string' ? params.subjectId : '';
   const clear = params.clear === '1';
+  const draft = params.draft === '1';
   const [catalog, setCatalog] = useState<RecipientCatalog | null>(null);
   const [selected, setSelected] = useState<string[] | null>(null);
   const [password, setPassword] = useState('');
@@ -24,10 +26,12 @@ export default function LegacyRecipientsScreen() {
     setSelected((current) => {
       if (current) return current;
       if (clear) return [];
+      const savedDraft = draft ? readRecipientDraft(subjectType, subjectId) : null;
+      if (savedDraft) return savedDraft;
       const item = next.items.find((row) => row.subjectType === subjectType && row.subjectId === subjectId);
       return item?.recipients.map((recipient) => recipient.memberId) ?? [];
     });
-  }, [clear, subjectId, subjectType]);
+  }, [clear, draft, subjectId, subjectType]);
 
   useFocusEffect(useCallback(() => {
     void load().catch((cause) => setError(authErrorMessage(cause, 'Could not load recipients')));
@@ -43,7 +47,16 @@ export default function LegacyRecipientsScreen() {
     });
   }
 
+  function keepDraft() {
+    writeRecipientDraft(subjectType, subjectId, chosen);
+    goBackOr('/legacy-setup');
+  }
+
   async function save() {
+    if (draft) {
+      keepDraft();
+      return;
+    }
     if (password.trim() === '') {
       setError('Enter your password to save recipients.');
       return;
@@ -66,7 +79,7 @@ export default function LegacyRecipientsScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={styles.heading}>{item?.title ?? 'Choose Recipients'}</Text>
         <Text style={styles.support}>These people can access this item only after your Legacy plan is verified.</Text>
-        <Text style={styles.support}>Choosing recipients does not share this item now.</Text>
+        <Text style={styles.support}>{draft ? 'This choice stays on this screen until you confirm every item with one password.' : 'Choosing recipients does not share this item now.'}</Text>
         {!catalog ? <ActivityIndicator color={flow.teal} /> : null}
         {catalog?.people.map((person) => {
           const on = chosen.includes(person.memberId);
@@ -87,19 +100,23 @@ export default function LegacyRecipientsScreen() {
             </Pressable>
           );
         })}
-        <Text style={styles.label}>Password</Text>
-        <TextInput
-          accessibilityLabel="Password to save recipients"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-          placeholder="Password"
-          placeholderTextColor={flow.muted}
-          style={styles.input}
-        />
+        {draft ? null : (
+          <>
+            <Text style={styles.label}>Password</Text>
+            <TextInput
+              accessibilityLabel="Password to save recipients"
+              secureTextEntry
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Password"
+              placeholderTextColor={flow.muted}
+              style={styles.input}
+            />
+          </>
+        )}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel="Save recipients" disabled={busy} onPress={() => void save()} style={styles.save}>
-          <Text style={styles.saveLabel}>{busy ? 'Saving...' : 'Save recipients'}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={draft ? 'Save selection' : 'Save recipients'} disabled={busy} onPress={() => void save()} style={styles.save}>
+          <Text style={styles.saveLabel}>{busy ? 'Saving...' : draft ? 'Save selection' : 'Save recipients'}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => goBackOr('/legacy-review')}>
           <Text style={styles.cancel}>Cancel</Text>

@@ -15,6 +15,7 @@ import type { LegacyBeneficiary } from '@/lib/dashboard/types';
 import * as instructionApi from '@/lib/instructions/api';
 import type { FamilyInstruction } from '@/lib/instructions/api';
 import * as legacyApi from '@/lib/legacy/api';
+import { confirmationForLegacyAction, legacyBiometricReady } from '@/lib/legacy/confirm';
 import type { LegacyReleaseRule, RecipientCatalog } from '@/lib/legacy/api';
 
 export default function LegacyReviewScreen() {
@@ -36,6 +37,8 @@ export default function LegacyReviewScreen() {
   const [error, setError] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<{ kind: 'secret' | 'guide'; id: string; title: string } | null>(null);
+  const [biometricReady, setBiometricReady] = useState(false);
+  const [biometricName, setBiometricName] = useState('biometrics');
 
   const load = useCallback(async () => {
     const [nextCatalog, nextGuides, nextSecrets, roles, rules] = await Promise.all([
@@ -56,6 +59,10 @@ export default function LegacyReviewScreen() {
 
   useFocusEffect(useCallback(() => {
     void load().catch((cause) => setError(authErrorMessage(cause, 'Could not load your plan')));
+    void legacyBiometricReady().then((status) => {
+      setBiometricReady(status.ready);
+      setBiometricName(status.label);
+    });
   }, [load]));
 
   async function saveGuide(draft: InstructionDraft) {
@@ -120,12 +127,9 @@ export default function LegacyReviewScreen() {
   }
 
   async function activatePlan() {
-    if (activatePassword.trim() === '') {
-      setError('Enter your password to activate plan checks.');
-      return;
-    }
     try {
-      await legacyApi.activateLegacySetup(activatePassword);
+      const confirmation = await confirmationForLegacyAction('Activate plan checks', activatePassword);
+      await legacyApi.activateLegacySetup(confirmation);
       setActivatePassword('');
       setActivateOpen(false);
       await load();
@@ -259,6 +263,7 @@ export default function LegacyReviewScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Activate plan checks</Text>
             <Text style={styles.body}>Your plan stays private. Activation starts check-in monitoring and does not share anything now.</Text>
+            <Text style={styles.body}>{biometricReady ? `Confirm with ${biometricName}, or enter your password.` : 'Enter your password to activate plan checks.'}</Text>
             <TextInput
               accessibilityLabel="Password to activate plan checks"
               secureTextEntry
@@ -268,7 +273,7 @@ export default function LegacyReviewScreen() {
               style={styles.input}
             />
             <Pressable style={styles.card} onPress={() => void activatePlan()}>
-              <Text style={styles.link}>Confirm activation</Text>
+              <Text style={styles.link}>{biometricReady && activatePassword.trim() === '' ? `Activate with ${biometricName}` : 'Confirm activation'}</Text>
             </Pressable>
           </View>
         ) : null}

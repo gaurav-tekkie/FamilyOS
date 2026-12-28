@@ -40,6 +40,19 @@ export class DeviceLoginRepository {
     return { token, enrollmentSecret, expiresAt };
   }
 
+  async belongsTo(userId: string, token: string): Promise<boolean> {
+    const row = await this.db.deviceLoginToken.findFirst({
+      where: {
+        userId,
+        tokenHash: hashToken(token),
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+
   async consume(token: string): Promise<string | null> {
     const row = await this.db.deviceLoginToken.findFirst({
       where: {

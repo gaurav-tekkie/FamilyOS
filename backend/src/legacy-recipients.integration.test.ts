@@ -39,6 +39,37 @@ after(async () => {
 });
 
 describe('legacy recipient management', () => {
+  it('saves recipients for several items with one password and grants nothing', async () => {
+    const world = await setup();
+    const before = await prisma.legacyItemRecipient.count({ where: { familyId: world.familyId } });
+    const wrong = await call(world.owner, '/api/v1/legacy-release-rules/verification/recipients/batch', {
+      method: 'PUT',
+      body: JSON.stringify({
+        password: 'not-the-password',
+        items: [
+          { subjectType: 'DOCUMENT', subjectId: world.documentId, memberIds: [world.parulProfileId] },
+          { subjectType: 'CONFIDENTIAL', subjectId: world.noteId, memberIds: [world.strangerProfileId] },
+        ],
+      }),
+    });
+    assert.equal(wrong.status, 401);
+    assert.equal(await prisma.legacyItemRecipient.count({ where: { familyId: world.familyId } }), before);
+    await ok(world.owner, '/api/v1/legacy-release-rules/verification/recipients/batch', {
+      method: 'PUT',
+      body: JSON.stringify({
+        password,
+        items: [
+          { subjectType: 'DOCUMENT', subjectId: world.documentId, memberIds: [world.parulProfileId] },
+          { subjectType: 'CONFIDENTIAL', subjectId: world.noteId, memberIds: [world.strangerProfileId] },
+        ],
+      }),
+    });
+    const rows = await prisma.legacyItemRecipient.findMany({ where: { familyId: world.familyId, subjectId: { in: [world.documentId, world.noteId] } } });
+    assert.equal(rows.length, 2);
+    assert.equal(await sees(world.parul, world.documentId), false);
+    assert.equal((await call(world.stranger, `/api/v1/confidential-instructions/${world.noteId}`)).status, 404);
+  });
+
   it('saves one recipient without granting access, and collapses duplicates', async () => {
     const world = await setup();
     await save(world.owner, 'DOCUMENT', world.documentId, [world.parulProfileId, world.parulProfileId]);

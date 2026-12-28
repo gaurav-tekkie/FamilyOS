@@ -101,12 +101,15 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   links: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    columnGap: 12,
+    rowGap: 8,
     paddingTop: 4,
   },
   link: {
+    flexShrink: 0,
     fontFamily: stitchFontFamily,
     fontSize: 14,
     fontWeight: '700',

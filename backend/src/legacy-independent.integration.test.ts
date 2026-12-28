@@ -110,8 +110,8 @@ describe('independent Legacy plans', () => {
       method: 'POST',
       body: JSON.stringify({ inactivityDays: 30, requiredApprovals: 2, ownerReleaseEnabled: true, status: 'ACTIVE' }),
     });
-    await ok(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
-    await ok(world.parul, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    await ok(world.owner, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
+    await ok(world.parul, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     await activateLegacyPlan(base, world.owner, password);
     await activateLegacyPlan(base, world.parul, password);
 

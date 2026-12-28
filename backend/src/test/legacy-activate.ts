@@ -20,7 +20,7 @@ export async function activateLegacyPlan(
       body: JSON.stringify({ items: exclusions }),
     });
   }
-  await request(base, auth, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+  await request(base, auth, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
   await request(base, auth, '/api/v1/legacy-release-rules/setup/activate', {
     method: 'POST',
     body: JSON.stringify({ password }),

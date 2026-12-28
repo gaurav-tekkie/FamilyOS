@@ -6,7 +6,7 @@ import { param, requireUserId } from '../../utils/http.js';
 import { familyService } from '../families/index.js';
 import { LegacyController } from './legacy.controller.js';
 import { legacyService } from './index.js';
-import { cancelVerification, confirmOwnerCheckIn, deleteLegacyPlan, recipientCatalog, rejectUnauthorizedDisputeReview, replaceRecipients, reportAccidentalDispute, respondToRequest, verificationStatus } from './legacy-release.service.js';
+import { cancelVerification, confirmOwnerCheckIn, deleteLegacyPlan, recipientCatalog, rejectUnauthorizedDisputeReview, replaceRecipientBatch, replaceRecipients, reportAccidentalDispute, respondToRequest, verificationStatus } from './legacy-release.service.js';
 import { legacyActionNow } from './legacy-simulation.guard.js';
 import { recordLegacySimulationAudit } from './legacy-simulation.service.js';
 import { activatePlanSetup, confirmPlanSetup, readPlanSetup, saveExclusions, savePlanHelpers, savePlanSetup } from './legacy-setup.service.js';
@@ -19,6 +19,10 @@ export const currentLegacyRouter = Router();
 
 const passwordSchema = z.object({ password: z.string().min(1).max(200).optional() });
 const requiredPasswordSchema = z.object({ password: z.string().min(1).max(200) });
+const confirmationSchema = z.object({
+  password: z.string().min(1).max(200).optional(),
+  deviceToken: z.string().min(1).max(200).optional(),
+}).refine((value) => Boolean(value.password || value.deviceToken), { message: 'Enter your password or confirm with biometrics' });
 const respondSchema = z.object({
   decision: z.enum(['APPROVE', 'DISPUTE']),
   password: z.string().min(1).max(200),
@@ -28,6 +32,14 @@ const recipientSchema = z.object({
   subjectId: z.string().uuid(),
   memberIds: z.array(z.string().uuid()).max(20),
   password: z.string().min(1).max(200),
+});
+const recipientBatchSchema = z.object({
+  password: z.string().min(1).max(200),
+  items: z.array(z.object({
+    subjectType: z.enum(['DOCUMENT', 'ASSET', 'CONFIDENTIAL']),
+    subjectId: z.string().uuid(),
+    memberIds: z.array(z.string().uuid()).max(20),
+  })).min(1).max(200),
 });
 const requestParams = z.object({ requestId: z.string().uuid() });
 const correctionParams = z.object({ correctionId: z.string().uuid() });
@@ -138,6 +150,16 @@ currentLegacyRouter.put('/verification/recipients', validateBody(recipientSchema
     next(error);
   }
 });
+currentLegacyRouter.put('/verification/recipients/batch', validateBody(recipientBatchSchema), async (req, res, next) => {
+  try {
+    const actorId = requireUserId(req);
+    const family = await familyService.currentFamily(actorId);
+    await replaceRecipientBatch(family.id, actorId, req.body.items, req.body.password);
+    res.status(200).json(await recipientCatalog(family.id, actorId));
+  } catch (error) {
+    next(error);
+  }
+});
 currentLegacyRouter.get('/setup', async (req, res, next) => {
   try {
     const actorId = requireUserId(req);
@@ -174,30 +196,30 @@ currentLegacyRouter.put('/setup/helpers', validateBody(helperSchema), async (req
     next(error);
   }
 });
-currentLegacyRouter.post('/setup/delete', validateBody(requiredPasswordSchema), async (req, res, next) => {
+currentLegacyRouter.post('/setup/delete', validateBody(confirmationSchema), async (req, res, next) => {
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    await deleteLegacyPlan(family.id, actorId, req.body.password);
+    await deleteLegacyPlan(family.id, actorId, req.body);
     res.status(200).json(await readPlanSetup(family.id, actorId));
   } catch (error) {
     next(error);
   }
 });
-currentLegacyRouter.post('/setup/confirm', async (req, res, next) => {
+currentLegacyRouter.post('/setup/confirm', validateBody(confirmationSchema), async (req, res, next) => {
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    res.status(200).json(await confirmPlanSetup(family.id, actorId));
+    res.status(200).json(await confirmPlanSetup(family.id, actorId, req.body));
   } catch (error) {
     next(error);
   }
 });
-currentLegacyRouter.post('/setup/activate', validateBody(requiredPasswordSchema), async (req, res, next) => {
+currentLegacyRouter.post('/setup/activate', validateBody(confirmationSchema), async (req, res, next) => {
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    const setup = await activatePlanSetup(family.id, actorId, req.body.password);
+    const setup = await activatePlanSetup(family.id, actorId, req.body);
     await recordLegacySimulationAudit(family.id, 'PLAN_ACTIVATED', 'Simulated Legacy plan activated. Nothing was shared.');
     res.status(200).json(setup);
   } catch (error) {

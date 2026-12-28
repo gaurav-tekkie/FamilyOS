@@ -94,7 +94,7 @@ describe('household transition and paused plan activation', () => {
   it('keeps a paused plan inactive after save and confirm', async () => {
     const world = await household('Paused');
     await savePlan(world, 'PAUSED');
-    await ok(world.author, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    await ok(world.author, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     const setup = await ok<Setup>(world.author, '/api/v1/legacy-release-rules/setup');
     assert.ok(setup.confirmedAt);
     assert.equal(setup.ruleStatus, 'PAUSED');
@@ -116,7 +116,7 @@ describe('household transition and paused plan activation', () => {
       method: 'POST',
       body: JSON.stringify({ inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: false, status: 'PAUSED' }),
     });
-    await ok(world.author, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    await ok(world.author, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     assert.equal((await call(world.author, '/api/v1/legacy-release-rules/setup/activate', {
       method: 'POST',
       body: JSON.stringify({ password }),
@@ -203,7 +203,7 @@ describe('household transition and paused plan activation', () => {
       body: JSON.stringify({ inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: false, status: 'ACTIVE' }),
     });
     assert.equal(putCreated.status, 'PAUSED');
-    await ok(world.author, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+    await ok(world.author, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
     assert.equal((await prisma.legacyReleaseRule.findUnique({ where: { id: created.id } }))?.status, 'PAUSED');
     assert.equal((await call(world.author, `/api/v1/legacy-release-rules/${created.id}`, {
       method: 'PATCH',
@@ -306,7 +306,7 @@ async function savePlan(world: World, status: 'ACTIVE' | 'PAUSED' = 'ACTIVE'): P
       body: JSON.stringify({ inactivityDays: 10, requiredApprovals: 2, ownerReleaseEnabled: false, status }),
     });
   }
-  await ok(world.author, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST' });
+  await ok(world.author, '/api/v1/legacy-release-rules/setup/confirm', { method: 'POST', body: JSON.stringify({ password }) });
   if (status === 'ACTIVE') await activateLegacyPlan(base, world.author, password);
 }
 
