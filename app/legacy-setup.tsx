@@ -41,6 +41,7 @@ export default function LegacySetupScreen() {
   const returnStepRef = useRef<number | null>(params.returnStep === '7' ? 7 : null);
   const [ready, setReady] = useState(false);
   const [recipientPassword, setRecipientPassword] = useState('');
+  const [leavePrompt, setLeavePrompt] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [biometricReady, setBiometricReady] = useState(false);
   const [biometricName, setBiometricName] = useState('biometrics');
@@ -166,7 +167,9 @@ export default function LegacySetupScreen() {
 
   async function saveForLater() {
     const drafts = listRecipientDrafts();
-    if (drafts.length > 0 && recipientPassword.trim() === '') {
+    const typed = (step === 9 ? confirmPassword : recipientPassword).trim();
+    if (drafts.length > 0 && typed === '') {
+      setLeavePrompt(true);
       setError('Enter your password once to save the recipient choices before leaving.');
       return;
     }
@@ -174,9 +177,11 @@ export default function LegacySetupScreen() {
     setError(null);
     try {
       if (drafts.length > 0) {
-        await legacyApi.saveRecipientBatch({ password: recipientPassword, items: drafts });
+        const confirmation = await confirmationForLegacyAction('Save recipient choices', typed);
+        await legacyApi.saveRecipientBatch({ ...confirmation, items: drafts });
         clearRecipientDrafts();
         setRecipientPassword('');
+        setLeavePrompt(false);
       }
       if (step === 6) await saveCheckIn();
       await persist(returnStepRef.current ?? step);
@@ -190,27 +195,7 @@ export default function LegacySetupScreen() {
   }
 
   async function saveRecipientsAndContinue() {
-    const drafts = listRecipientDrafts();
-    if (drafts.length === 0) {
-      await go(5);
-      return;
-    }
-    if (recipientPassword.trim() === '') {
-      setError('Enter your password once to save recipients for every item.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await legacyApi.saveRecipientBatch({ password: recipientPassword, items: drafts });
-      clearRecipientDrafts();
-      setRecipientPassword('');
-      await go(5);
-    } catch (cause) {
-      setError(authErrorMessage(cause, 'Could not save recipients'));
-    } finally {
-      setBusy(false);
-    }
+    await go(5);
   }
 
   async function saveCheckIn() {
@@ -223,14 +208,22 @@ export default function LegacySetupScreen() {
     setBusy(true);
     setError(null);
     try {
-      const confirmation = await confirmationForLegacyAction('Save your Legacy plan', confirmPassword);
+      const activating = canActivateNow;
+      const confirmation = await confirmationForLegacyAction(activating ? 'Activate your Legacy plan' : 'Save your Legacy plan', confirmPassword);
+      const drafts = listRecipientDrafts();
+      if (drafts.length > 0) {
+        await legacyApi.saveRecipientBatch({ ...confirmation, items: drafts });
+        clearRecipientDrafts();
+        setDraftTick((value) => value + 1);
+      }
       await saveCheckIn();
       await legacyApi.confirmLegacySetup(confirmation);
+      if (activating) await legacyApi.activateLegacySetup(confirmation);
       setConfirmPassword('');
       rememberReturn(null);
       router.replace('/(tabs)/legacy');
     } catch (cause) {
-      setError(authErrorMessage(cause, 'Could not save your Legacy plan'));
+      setError(authErrorMessage(cause, canActivateNow ? 'Could not activate your Legacy plan' : 'Could not save your Legacy plan'));
     } finally {
       setBusy(false);
     }
@@ -276,8 +269,10 @@ export default function LegacySetupScreen() {
     await load();
   }
 
-  const setupRemaining = items.filter((item) => item.recipients.length === 0 && !excluded.some((row) => same(row, item)));
+  const setupRemaining = items.filter((item) => pendingMemberIds(item, draftTick).length === 0 && !excluded.some((row) => same(row, item)));
+  const canActivateNow = selectedHelpers.length >= 2 && setupRemaining.length === 0 && days > 0;
   const people = catalog?.people ?? [];
+  const preparedCount = items.filter((item) => pendingMemberIds(item, draftTick).length > 0).length;
 
   return (
     <View style={styles.screen}>
@@ -346,7 +341,7 @@ export default function LegacySetupScreen() {
           <>
             <Text style={styles.title}>Who Should Receive This Information?</Text>
             <Text style={styles.body}>Choose the people who can access each item after your Legacy plan is verified.</Text>
-            <Text style={styles.body}>Choose recipients for every item, then enter your password once. You do not need to enter it again for each item.</Text>
+            <Text style={styles.body}>Choose recipients for every item. You confirm with your password once, at the end.</Text>
             <Text style={styles.notice}>{"These people won't receive access now. Access begins only after your Legacy plan is verified."}</Text>
             {chosen.length === 0 ? <Text style={styles.body}>No items are selected yet. You can go back and choose them, or continue and add them later.</Text> : null}
             {chosen.map((item) => (
@@ -355,20 +350,6 @@ export default function LegacySetupScreen() {
                 <Text style={styles.body}>{recipientLabel(item, people, draftTick)}</Text>
               </Pressable>
             ))}
-            {listRecipientDrafts().length > 0 ? (
-              <>
-                <Text style={styles.body}>Password</Text>
-                <TextInput
-                  accessibilityLabel="Password to save all recipient choices"
-                  secureTextEntry
-                  value={recipientPassword}
-                  onChangeText={setRecipientPassword}
-                  placeholder="Password"
-                  placeholderTextColor={flow.muted}
-                  style={styles.input}
-                />
-              </>
-            ) : null}
             <Actions busy={busy} primary="Continue" onPrimary={() => void saveRecipientsAndContinue()} back={() => void goBack(3)} later={() => void saveForLater()} />
           </>
         ) : null}
@@ -407,7 +388,7 @@ export default function LegacySetupScreen() {
             <Text style={styles.title}>Everything in One Place</Text>
             <Text style={styles.body}>Take a moment to review your choices before saving.</Text>
             <ReviewLine title="Information Prepared" detail={preparedSummary(chosen)} onPress={() => editFromReview(2)} />
-            <ReviewLine title="People Selected" detail={chosenPeople(chosen, people)} onPress={() => editFromReview(4)} />
+            <ReviewLine title="People Selected" detail={chosenPeople(chosen, people, draftTick)} onPress={() => editFromReview(4)} />
             <ReviewLine title="Trusted Helpers" detail={`${selectedHelpers.length} helper${selectedHelpers.length === 1 ? '' : 's'} selected`} onPress={() => editFromReview(5)} />
             <ReviewLine title="Check-In Preference" detail={`${days} days`} onPress={() => editFromReview(6)} />
             <ReviewLine title="Plan Status" detail={selectedHelpers.length >= 2 ? 'Ready for verification' : 'Prepared Only'} onPress={() => editFromReview(5)} />
@@ -417,7 +398,7 @@ export default function LegacySetupScreen() {
         {ready && step === 8 ? (
           <>
             <Text style={styles.title}>One Last Check</Text>
-            <Text style={styles.body}>{`You've prepared ${items.filter((item) => item.recipients.length > 0).length} of your ${items.length} eligible items.`}</Text>
+            <Text style={styles.body}>{`You've prepared ${preparedCount} of your ${items.length} eligible items.`}</Text>
             {setupRemaining.length === 0 ? (
               <Text style={styles.body}>Every eligible item is either prepared or kept private.</Text>
             ) : (
@@ -448,10 +429,10 @@ export default function LegacySetupScreen() {
         {ready && step === 9 ? (
           <>
             <Text style={styles.title}>Your Legacy Plan Is Ready to Save</Text>
-            <Text style={styles.body}>{chosen.filter((item) => item.recipients.length > 0).length} items prepared. {chosenPeople(chosen, people)}. {selectedHelpers.length} trusted helpers. Check-in after {days} days.</Text>
+            <Text style={styles.body}>{preparedCount} items prepared. {chosenPeople(chosen, people, draftTick)}. {selectedHelpers.length} trusted helpers. Check-in after {days} days.</Text>
             {selectedHelpers.length < 2 ? <Text style={styles.notice}>Prepared Only. Verified release needs two trusted helpers.</Text> : null}
-            <Text style={styles.body}>Your plan will be saved securely. Your information remains protected, and nothing is shared simply because you create this plan.</Text>
-            <Text style={styles.body}>{biometricReady ? `Confirm with ${biometricName}, or enter your password.` : 'Enter your password to save this plan.'}</Text>
+            <Text style={styles.body}>{canActivateNow ? 'Your password is needed once. This saves the plan and turns on plan checks. Nothing is shared now.' : 'Your password is needed once to save this plan. Plan checks stay off until two trusted helpers are chosen and every item is prepared or kept private.'}</Text>
+            <Text style={styles.body}>{biometricReady ? `Confirm with ${biometricName}, or enter your password.` : 'Enter your password.'}</Text>
             <TextInput
               accessibilityLabel="Password to save this Legacy plan"
               secureTextEntry
@@ -461,7 +442,21 @@ export default function LegacySetupScreen() {
               placeholderTextColor={flow.muted}
               style={styles.input}
             />
-            <Actions busy={busy} primary={biometricReady && confirmPassword.trim() === '' ? `Save with ${biometricName}` : 'Save My Legacy Plan'} onPrimary={() => void finish()} secondary="Review My Choices" onSecondary={() => setStep(7)} later={() => void saveForLater()} />
+            <Actions busy={busy} primary={biometricReady && confirmPassword.trim() === '' ? `${canActivateNow ? 'Activate' : 'Save'} with ${biometricName}` : canActivateNow ? 'Activate My Legacy Plan' : 'Save My Legacy Plan'} onPrimary={() => void finish()} secondary="Review My Choices" onSecondary={() => setStep(7)} later={() => void saveForLater()} />
+          </>
+        ) : null}
+        {leavePrompt && listRecipientDrafts().length > 0 && step !== 9 ? (
+          <>
+            <Text style={styles.body}>Enter your password once to save the recipient choices before leaving.</Text>
+            <TextInput
+              accessibilityLabel="Password to save recipient choices"
+              secureTextEntry
+              value={recipientPassword}
+              onChangeText={setRecipientPassword}
+              placeholder="Password"
+              placeholderTextColor={flow.muted}
+              style={styles.input}
+            />
           </>
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -522,8 +517,13 @@ function preparedSummary(items: LegacyCatalogItem[]) {
   return [...counts.entries()].map(([category, count]) => `${count} ${category}`).join(', ');
 }
 
-function chosenPeople(items: LegacyCatalogItem[], people: { memberId: string; name: string }[]) {
-  const names = [...new Set(items.flatMap((item) => item.recipients.map((recipient) => people.find((person) => person.memberId === recipient.memberId)?.name ?? 'Selected person')))];
+function pendingMemberIds(item: LegacyCatalogItem, _draftTick = 0) {
+  const draft = readRecipientDraft(item.subjectType, item.subjectId);
+  return draft ?? item.recipients.map((recipient) => recipient.memberId);
+}
+
+function chosenPeople(items: LegacyCatalogItem[], people: { memberId: string; name: string }[], draftTick = 0) {
+  const names = [...new Set(items.flatMap((item) => pendingMemberIds(item, draftTick).map((memberId) => people.find((person) => person.memberId === memberId)?.name ?? 'Selected person')))];
   return names.length === 0 ? 'No one selected yet' : names.join(', ');
 }
 

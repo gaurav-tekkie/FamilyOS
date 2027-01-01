@@ -164,7 +164,7 @@ export function saveRecipients(input: { subjectType: LegacyCatalogItem['subjectT
   return api<RecipientCatalog>('/legacy-release-rules/verification/recipients', { method: 'PUT', body: input });
 }
 
-export function saveRecipientBatch(input: { password: string; items: { subjectType: LegacyCatalogItem['subjectType']; subjectId: string; memberIds: string[] }[] }): Promise<RecipientCatalog> {
+export function saveRecipientBatch(input: LegacyConfirmation & { items: { subjectType: LegacyCatalogItem['subjectType']; subjectId: string; memberIds: string[] }[] }): Promise<RecipientCatalog> {
   return api<RecipientCatalog>('/legacy-release-rules/verification/recipients/batch', { method: 'PUT', body: input });
 }
 

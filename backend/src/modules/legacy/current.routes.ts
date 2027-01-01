@@ -34,13 +34,14 @@ const recipientSchema = z.object({
   password: z.string().min(1).max(200),
 });
 const recipientBatchSchema = z.object({
-  password: z.string().min(1).max(200),
+  password: z.string().min(1).max(200).optional(),
+  deviceToken: z.string().min(1).max(200).optional(),
   items: z.array(z.object({
     subjectType: z.enum(['DOCUMENT', 'ASSET', 'CONFIDENTIAL']),
     subjectId: z.string().uuid(),
     memberIds: z.array(z.string().uuid()).max(20),
   })).min(1).max(200),
-});
+}).refine((value) => Boolean(value.password || value.deviceToken), { message: 'Enter your password or confirm with biometrics' });
 const requestParams = z.object({ requestId: z.string().uuid() });
 const correctionParams = z.object({ correctionId: z.string().uuid() });
 const selectedItemSchema = z.object({
@@ -154,7 +155,7 @@ currentLegacyRouter.put('/verification/recipients/batch', validateBody(recipient
   try {
     const actorId = requireUserId(req);
     const family = await familyService.currentFamily(actorId);
-    await replaceRecipientBatch(family.id, actorId, req.body.items, req.body.password);
+    await replaceRecipientBatch(family.id, actorId, req.body.items, req.body);
     res.status(200).json(await recipientCatalog(family.id, actorId));
   } catch (error) {
     next(error);

@@ -281,10 +281,10 @@ export async function replaceRecipientBatch(
   familyId: string,
   actorId: string,
   items: { subjectType: LegacySubjectType; subjectId: string; memberIds: string[] }[],
-  password: string | undefined,
+  confirmation: LegacyConfirmation | string | undefined,
 ): Promise<void> {
   await assertPlanAuthor(familyId, actorId);
-  await assertPassword(actorId, password, 'legacy-recipients');
+  await assertLegacyConfirmation(actorId, confirmation, 'legacy-recipients');
   if (items.length === 0) throw new AppError(400, 'Bad Request', 'Choose recipients for at least one item');
   const prepared: { subjectType: LegacySubjectType; subjectId: string; memberIds: string[] }[] = [];
   const roster = await householdRoster(familyId);
