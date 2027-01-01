@@ -19,7 +19,7 @@ import {
 } from '@/lib/auth/biometric';
 import { useAuth } from '@/lib/auth/session';
 import { useProfilePhoto } from '@/lib/auth/use-profile-photo';
-import { pickPhoto, uploadProfilePhoto } from '@/lib/family/photos';
+import { deleteProfilePhoto, pickPhoto, uploadProfilePhoto } from '@/lib/family/photos';
 import type { PickedFile } from '@/lib/documents/types';
 
 type AccountMenuProps = {
@@ -128,6 +128,24 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
       if (picked) setPhoto(picked);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Could not choose a photo.');
+    }
+  }
+
+  async function removePhoto() {
+    setError(null);
+    if (photo) {
+      setPhoto(null);
+      return;
+    }
+    if (!user?.photoUrl) return;
+    setBusy(true);
+    try {
+      await deleteProfilePhoto();
+      replaceUser(await authApi.currentUser());
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Could not remove this photo.');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -318,6 +336,11 @@ export function AccountMenu({ visible, onClose }: AccountMenuProps) {
                   <Text style={styles.choiceDetail}>PNG, JPG, or WEBP, up to 5 MB</Text>
                 </View>
               </Pressable>
+              {preview ? (
+                <Pressable accessibilityRole="button" disabled={busy} onPress={() => void removePhoto()} style={styles.cancel}>
+                  <Text style={styles.cancelLabel}>Remove photo</Text>
+                </Pressable>
+              ) : null}
               <Field label="Name" value={fullName} onChangeText={setFullName} autoCapitalize="words" />
               <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
               {(email.trim() || null) !== (user?.email ?? null) ? (

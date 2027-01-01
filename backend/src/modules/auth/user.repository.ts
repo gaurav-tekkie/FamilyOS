@@ -91,6 +91,15 @@ export class UserRepository {
     });
   }
 
+  async replacePhotoUrl(id: string, previous: string | null, next: string | null): Promise<User | null> {
+    const result = await this.db.user.updateMany({
+      where: { id, photoUrl: previous, isDeleted: false },
+      data: { photoUrl: next, updatedAt: new Date() },
+    });
+    if (result.count !== 1) return null;
+    return this.findActiveById(id);
+  }
+
   setPassword(id: string, passwordHash: string): Promise<User> {
     return this.db.user.update({
       where: { id },

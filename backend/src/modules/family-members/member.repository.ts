@@ -90,6 +90,15 @@ export class MemberRepository {
     });
   }
 
+  async replacePhotoUrl(id: string, previous: string | null, next: string | null): Promise<FamilyMember | null> {
+    const result = await this.db.familyMember.updateMany({
+      where: { id, photoUrl: previous },
+      data: { photoUrl: next, updatedAt: new Date() },
+    });
+    if (result.count !== 1) return null;
+    return this.db.familyMember.findFirst({ where: { id } });
+  }
+
   async destroy(id: string): Promise<void> {
     await this.db.$transaction([
       this.db.emergencyContact.deleteMany({ where: { familyMemberId: id } }),

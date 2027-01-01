@@ -1,9 +1,9 @@
-import { createReadStream } from 'node:fs';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { AppError } from '../../utils/app-error.js';
-import { assertPhoto, photoMimeType, readFolderPhoto, writePhoto } from './photo.storage.js';
+import { sendStoredPhoto } from './photo-response.js';
+import { assertPhoto, photoMimeType, readFolderPhoto, replaceCardPhoto } from './photo.storage.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { rateLimit } from '../../middleware/rate-limit.js';
 import { validateBody, validateParams, validateQuery } from '../../middleware/validate.js';
@@ -42,14 +42,6 @@ function photoUpload(req: import('express').Request, res: import('express').Resp
   });
 }
 
-function sendPhoto(res: import('express').Response, filePath: string, mimeType: string, next: import('express').NextFunction) {
-  res.setHeader('Content-Type', mimeType);
-  res.setHeader('Cache-Control', 'private, no-store');
-  const stream = createReadStream(filePath);
-  stream.on('error', next);
-  stream.pipe(res);
-}
-
 export const currentFamilyRouter = Router();
 
 currentFamilyRouter.use(authenticate);
@@ -78,7 +70,7 @@ currentFamilyRouter.post('/current/card-photo', rateLimit('upload', 30, 15 * 60 
     await familyService.authorizeHouseholdProfile(family.id, requireUserId(req));
     const mimeType = photoMimeType(file);
     if (!mimeType) throw new AppError(400, 'Bad Request', 'Choose a PNG, JPG, or WEBP photo');
-    await writePhoto(`cards/${family.id}`, mimeType, file.buffer);
+    await replaceCardPhoto(family.id, mimeType, file.buffer);
     res.status(204).send();
   } catch (error) {
     next(error);
@@ -93,7 +85,7 @@ currentFamilyRouter.get('/current/card-photo', async (req, res, next) => {
       next(new AppError(404, 'Not Found', 'Family photo not found'));
       return;
     }
-    sendPhoto(res, photo.path, photo.mimeType, next);
+    sendStoredPhoto(res, photo, next);
   } catch (error) {
     next(error);
   }
@@ -176,7 +168,17 @@ currentFamilyRouter.get('/members/:memberId/photo', validateParams(memberIdSchem
   try {
     const family = await familyService.currentFamily(requireUserId(req));
     const photo = await memberService.openPhoto(family.id, req.params.memberId as string, requireUserId(req));
-    sendPhoto(res, photo.path, photo.mimeType, next);
+    sendStoredPhoto(res, photo, next);
+  } catch (error) {
+    next(error);
+  }
+});
+
+currentFamilyRouter.delete('/members/:memberId/photo', validateParams(memberIdSchema), async (req, res, next) => {
+  try {
+    const family = await familyService.currentFamily(requireUserId(req));
+    await memberService.deletePhoto(family.id, req.params.memberId as string, requireUserId(req));
+    res.status(204).send();
   } catch (error) {
     next(error);
   }

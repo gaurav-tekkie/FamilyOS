@@ -8,7 +8,7 @@ import { stitchColors, stitchFontFamily } from '@/constants/stitch';
 import type { PickedFile } from '@/lib/documents/types';
 import { pickPhonebookContact, singleName } from '@/lib/family/phonebook';
 import { MOBILE_MESSAGE, nationalMobile } from '@/lib/phone/national';
-import { pickPhoto } from '@/lib/family/photos';
+import { deleteMemberPhoto, pickPhoto } from '@/lib/family/photos';
 import {
   ACCESS_OPTIONS,
   RELATIONSHIP_LABELS,
@@ -30,20 +30,24 @@ type AddMemberSheetProps = {
   executorRequired?: boolean;
   busy?: boolean;
   error?: string | null;
+  memberId?: string | null;
+  existingPhotoUri?: string | null;
+  hasSavedPhoto?: boolean;
   onClose: () => void;
   onSave: (values: MemberFormValues) => void;
   onPickPhonebook?: () => void;
+  onPhotoRemoved?: (memberId: string) => void;
 };
 
 export function AddMemberSheet(props: AddMemberSheetProps) {
   const seed = props.initial ?? emptyMemberForm();
   const draftKey = props.visible
-    ? [seed.fullName, seed.phone, seed.email, seed.relationshipLabel, seed.dob, seed.access, seed.guardianId ?? '', seed.executorId ?? ''].join('|')
+    ? [props.memberId ?? '', seed.fullName, seed.phone, seed.email, seed.relationshipLabel, seed.dob, seed.access, seed.guardianId ?? '', seed.executorId ?? ''].join('|')
     : 'closed';
   return <AddMemberForm key={draftKey} {...props} />;
 }
 
-function AddMemberForm({ visible, initial, guardians = [], executors = [], executorRequired = false, busy, error, onClose, onSave, onPickPhonebook }: AddMemberSheetProps) {
+function AddMemberForm({ visible, initial, guardians = [], executors = [], executorRequired = false, busy, error, memberId, existingPhotoUri, hasSavedPhoto = false, onClose, onSave, onPickPhonebook, onPhotoRemoved }: AddMemberSheetProps) {
   const insets = useSafeAreaInsets();
   const seed = initial ?? emptyMemberForm();
   const [name, setName] = useState(seed.fullName);
@@ -60,7 +64,11 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
   const [executorsOpen, setExecutorsOpen] = useState(false);
   const [executorError, setExecutorError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<PickedFile | null>(seed.photo);
+  const [savedPhotoUri, setSavedPhotoUri] = useState<string | null>(existingPhotoUri ?? null);
+  const [savedPhoto, setSavedPhoto] = useState(Boolean(hasSavedPhoto || existingPhotoUri));
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const previewUri = photo?.uri ?? savedPhotoUri;
+  const canRemovePhoto = Boolean(previewUri || savedPhoto);
   const [phonebookError, setPhonebookError] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const appointGuardian = needsGuardian({ relationshipLabel: relationship, dob, access });
@@ -96,6 +104,23 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
     }
   }
 
+  async function removePhoto() {
+    setPhotoError(null);
+    if (photo) {
+      setPhoto(null);
+      return;
+    }
+    if (!memberId || !savedPhoto) return;
+    try {
+      await deleteMemberPhoto(memberId);
+      setSavedPhotoUri(null);
+      setSavedPhoto(false);
+      onPhotoRemoved?.(memberId);
+    } catch (cause) {
+      setPhotoError(cause instanceof Error ? cause.message : 'Could not remove this photo');
+    }
+  }
+
   function close() {
     onClose();
   }
@@ -122,8 +147,8 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
           <ScrollView style={styles.formScroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <View style={styles.photoRow}>
               <Pressable accessibilityRole="button" onPress={() => void choosePhoto()} style={styles.photo}>
-                {photo ? (
-                  <Image source={{ uri: photo.uri }} style={styles.photoImage} />
+                {previewUri ? (
+                  <Image source={{ uri: previewUri }} style={styles.photoImage} />
                 ) : (
                   <MaterialSymbol ios="person" android="person" size={32} color={stitchColors.outline} />
                 )}
@@ -134,8 +159,13 @@ function AddMemberForm({ visible, initial, guardians = [], executors = [], execu
               <View style={styles.photoCopy}>
                 <Pressable accessibilityRole="button" onPress={() => void choosePhoto()} style={styles.choose}>
                   <MaterialSymbol ios="camera" android="add_a_photo" size={16} color={stitchColors.secondary} />
-                  <Text style={styles.chooseLabel}>{photo ? 'Change photo' : 'Choose Photo'}</Text>
+                  <Text style={styles.chooseLabel}>{canRemovePhoto ? 'Change photo' : 'Choose Photo'}</Text>
                 </Pressable>
+                {canRemovePhoto ? (
+                  <Pressable accessibilityRole="button" onPress={() => void removePhoto()}>
+                    <Text style={styles.photoNote}>Remove photo</Text>
+                  </Pressable>
+                ) : null}
                 <Text style={styles.photoHint}>PNG, JPG or WEBP up to 5MB</Text>
                 <Text style={styles.photoNote}>Visible to household & verified trustees</Text>
                 {photoError ? <Text style={styles.photoNote}>{photoError}</Text> : null}

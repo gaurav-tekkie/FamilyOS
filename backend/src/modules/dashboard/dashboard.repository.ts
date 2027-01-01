@@ -15,6 +15,7 @@ export class DashboardRepository {
     const storedFile = {
       OR: [
         { AND: [{ storageUrl: { startsWith: 'local:' } }, { fileSizeBytes: { gt: 0 } }] },
+        { AND: [{ storageUrl: { startsWith: 'object:' } }, { fileSizeBytes: { gt: 0 } }] },
         { storageUrl: { startsWith: 'http://' } },
         { storageUrl: { startsWith: 'https://' } },
       ],

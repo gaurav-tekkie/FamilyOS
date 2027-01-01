@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs';
 import type { NextFunction, Request, Response } from 'express';
+import { sendStoredPhoto } from '../families/photo-response.js';
 import { AppError } from '../../utils/app-error.js';
 import { clearRefreshCookie, isTrustedWebClient, readRefreshCookie, setRefreshCookie } from './refresh-cookie.js';
 import { isAllowedOrigin } from '../../middleware/cors.js';
@@ -195,11 +195,16 @@ export class AuthController {
   photo = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const photo = await this.authService.openPhoto(requireUserId(req));
-      res.setHeader('Content-Type', photo.mimeType);
-      res.setHeader('Cache-Control', 'private, max-age=60');
-      const stream = createReadStream(photo.path);
-      stream.on('error', next);
-      stream.pipe(res);
+      sendStoredPhoto(res, photo, next);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deletePhoto = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      await this.authService.deletePhoto(requireUserId(req));
+      res.status(204).send();
     } catch (error) {
       next(error);
     }

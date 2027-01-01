@@ -1,9 +1,8 @@
-import { unlink } from 'node:fs/promises';
-
 import { prisma } from '../../config/prisma.js';
 import { assetRepository } from '../assets/assets.repository.js';
 import { documentRepository } from '../documents/documents.repository.js';
-import { trustedDocumentFilePath, type StoredDocumentRef } from '../documents/trusted-storage.js';
+import { removeStoredUrl } from '../documents/documents.service.js';
+import { type StoredDocumentRef } from '../documents/trusted-storage.js';
 import { memberRepository } from '../family-members/member.repository.js';
 
 const ARCHIVE_DAYS = 15;
@@ -74,8 +73,6 @@ export async function purgeExpiredArchives(now = new Date()): Promise<void> {
 
 async function removeStoredFiles(documents: StoredDocumentRef[]): Promise<void> {
   await Promise.all(documents.map(async (document) => {
-    const full = trustedDocumentFilePath(document);
-    if (!full) return;
-    await unlink(full).catch(() => undefined);
+    await removeStoredUrl(document.storageUrl, document);
   }));
 }

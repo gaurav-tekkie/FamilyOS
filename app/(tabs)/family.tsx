@@ -707,6 +707,18 @@ export default function FamilyScreen() {
         executorRequired={false}
         busy={busy}
         error={formError}
+        memberId={editing?.id ?? null}
+        existingPhotoUri={editing ? photoUris[editing.id] ?? null : null}
+        hasSavedPhoto={Boolean(editing?.photoUrl)}
+        onPhotoRemoved={(memberId) => {
+          setPhotoUris((current) => {
+            const next = { ...current };
+            delete next[memberId];
+            return next;
+          });
+          setRecords((current) => sortMembers(current.map((item) => (item.id === memberId ? { ...item, photoUrl: null } : item))));
+          setEditing((current) => (current && current.id === memberId ? { ...current, photoUrl: null } : current));
+        }}
         onClose={() => {
           setAddOpen(false);
           setEditing(null);

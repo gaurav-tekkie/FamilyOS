@@ -8,7 +8,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export function hasFile(document: { storageUrl?: string | null }): boolean {
   const storageUrl = document.storageUrl ?? '';
-  return storageUrl.startsWith('local:') || /^https?:\/\//i.test(storageUrl);
+  return storageUrl.startsWith('local:') || storageUrl.startsWith('object:') || /^https?:\/\//i.test(storageUrl);
 }
 
 export function needsAttention(document: { storageUrl?: string | null; expiryDate?: string | null }): boolean {

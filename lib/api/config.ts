@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 const configured = process.env.EXPO_PUBLIC_API_URL;
+const productionApp = process.env.EXPO_PUBLIC_APP_ENV === 'production';
 
 function devApiUrl(): string {
   // Web talks to the Metro origin that served the page. metro.config.js then
@@ -19,4 +20,11 @@ function devApiUrl(): string {
   return 'http://localhost:3000/api/v1';
 }
 
-export const apiBaseUrl = configured ?? devApiUrl();
+function productionApiUrl(value: string | undefined): string {
+  if (!value || !value.startsWith('https://')) {
+    throw new Error('Production builds require an HTTPS API URL');
+  }
+  return value;
+}
+
+export const apiBaseUrl = productionApp ? productionApiUrl(configured) : (configured ?? devApiUrl());

@@ -14,7 +14,9 @@ import type { MemberRepository } from '../family-members/member.repository.js';
 import type { FamilyService } from '../families/family.service.js';
 import type { DocumentCreate, DocumentResponse, DocumentUpdate } from './documents.types.js';
 import type { DocumentRepository } from './documents.repository.js';
-import { documentUploadRelativePath, resolveInsideUploadRoot, trustedDocumentFilePath, writableCreateStorageUrl } from './trusted-storage.js';
+import { documentUploadRelativePath, resolveInsideUploadRoot, trustedDocumentFilePath, trustedDocumentRelativePath, writableCreateStorageUrl } from './trusted-storage.js';
+import { objectStore, storageProvider } from './object-storage.js';
+import { assertAllowedVaultFile, sanitizeFileName } from './vault-file.js';
 
 const PENDING_STORAGE = 'pending';
 
@@ -104,21 +106,25 @@ export class DocumentService {
       throw new AppError(403, 'Forbidden', 'You can update records you created or that you can edit');
     }
     const safeName = sanitizeFileName(file.originalname || current.fileName);
+    assertAllowedVaultFile(safeName, file.mimetype, file.size);
     const relative = documentUploadRelativePath(current.familyId, current.id, safeName);
-    const destination = resolveInsideUploadRoot(relative);
-    await mkdir(path.dirname(destination), { recursive: true });
-    await writeFile(destination, file.buffer);
-    await removeStoredFile(current, destination);
-    const uploaded = await this.documents.update(current.id, {
-      storageUrl: `local:${relative}`,
-      originalFileName: safeName,
-      mimeType: file.mimetype || null,
-      fileSizeBytes: BigInt(file.size),
-      uploadedAt: new Date(),
-    });
-    await this.syncAssetFile(current.assetId);
-    const [presented] = await this.present([uploaded]);
-    return presented;
+    const storageUrl = await storeUploadedFile(relative, file.buffer, file.mimetype || 'application/octet-stream');
+    try {
+      const uploaded = await this.documents.update(current.id, {
+        storageUrl,
+        originalFileName: safeName,
+        mimeType: file.mimetype || null,
+        fileSizeBytes: BigInt(file.size),
+        uploadedAt: new Date(),
+      });
+      await removeStoredFile(current, storageUrl);
+      await this.syncAssetFile(current.assetId);
+      const [presented] = await this.present([uploaded]);
+      return presented;
+    } catch (error) {
+      await removeStoredUrl(storageUrl, current);
+      throw error;
+    }
   }
 
   async download(familyId: string, documentId: string, actorId: string): Promise<DocumentDownload> {
@@ -126,7 +132,22 @@ export class DocumentService {
     const document = await this.requireDocument(familyId, documentId, actorId);
     await this.assertReadable(scope, actorId, document);
     if (/^https?:\/\//i.test(document.storageUrl)) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new AppError(404, 'Not Found', 'Document file has not been uploaded');
+      }
       return { kind: 'redirect', url: document.storageUrl };
+    }
+    if (document.storageUrl.startsWith('object:')) {
+      const key = trustedDocumentRelativePath(document);
+      if (!key || !(await objectStore().exists(key))) {
+        throw new AppError(404, 'Not Found', 'Document file has not been uploaded');
+      }
+      return {
+        kind: 'bytes',
+        bytes: await objectStore().get(key),
+        fileName: document.originalFileName || document.fileName,
+        mimeType: document.mimeType || 'application/octet-stream',
+      };
     }
     const filePath = trustedDocumentFilePath(document);
     if (!filePath || !(await fileExists(filePath))) {
@@ -264,8 +285,7 @@ export class DocumentService {
     if (!document) throw new AppError(404, 'Not Found', 'Document not found');
     if (!document.isDeleted) throw new AppError(400, 'Bad Request', 'Archive the document before deleting it');
     this.assertCanDelete(actorId, document);
-    const stored = trustedDocumentFilePath(document);
-    if (stored) await unlink(stored).catch(() => undefined);
+    await removeStoredUrl(document.storageUrl, document);
     try {
       await this.documents.destroy(document.id);
     } catch {
@@ -382,7 +402,8 @@ export class DocumentService {
 
 export type DocumentDownload =
   | { kind: 'redirect'; url: string }
-  | { kind: 'file'; path: string; fileName: string; mimeType: string };
+  | { kind: 'file'; path: string; fileName: string; mimeType: string }
+  | { kind: 'bytes'; bytes: Buffer; fileName: string; mimeType: string };
 
 export const pendingStorageUrl = PENDING_STORAGE;
 
@@ -481,7 +502,7 @@ async function notifyShareChange(
 
 function hasStoredFile(storageUrl: string | null | undefined): boolean {
   const value = storageUrl ?? '';
-  return value.startsWith('local:') || /^https?:\/\//i.test(value);
+  return value.startsWith('local:') || value.startsWith('object:') || /^https?:\/\//i.test(value);
 }
 
 function canReadDocument(
@@ -502,11 +523,6 @@ function canReadDocument(
   });
 }
 
-function sanitizeFileName(name: string): string {
-  const base = path.basename(name).replace(/[^A-Za-z0-9._-]/g, '_');
-  return base && base !== '.' && base !== '..' ? base.slice(0, 180) : 'upload';
-}
-
 async function fileExists(filePath: string): Promise<boolean> {
   try {
     await access(filePath);
@@ -516,10 +532,31 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function removeStoredFile(document: Document, nextPath: string): Promise<void> {
-  const previous = trustedDocumentFilePath(document);
-  if (!previous || previous === nextPath) return;
-  await unlink(previous).catch(() => undefined);
+async function storeUploadedFile(relative: string, bytes: Buffer, contentType: string): Promise<string> {
+  if (storageProvider() === 's3') {
+    await objectStore().put(relative, bytes, contentType);
+    return `object:${relative}`;
+  }
+  const destination = resolveInsideUploadRoot(relative);
+  await mkdir(path.dirname(destination), { recursive: true });
+  await writeFile(destination, bytes);
+  return `local:${relative}`;
+}
+
+async function removeStoredFile(document: Document, nextStorageUrl: string): Promise<void> {
+  if (document.storageUrl === nextStorageUrl) return;
+  await removeStoredUrl(document.storageUrl, document);
+}
+
+export async function removeStoredUrl(storageUrl: string, document: { id: string; familyId: string; originFamilyId?: string | null }): Promise<void> {
+  const ref = { ...document, storageUrl };
+  if (storageUrl.startsWith('object:')) {
+    const key = trustedDocumentRelativePath(ref);
+    if (key) await objectStore().delete(key).catch(() => undefined);
+    return;
+  }
+  const previous = trustedDocumentFilePath(ref);
+  if (previous) await unlink(previous).catch(() => undefined);
 }
 
 function toDocument(document: Document, createdByName: string | null = null, sharedWith: { userId: string; canEdit: boolean }[] = []): DocumentResponse {

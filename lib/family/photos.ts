@@ -39,6 +39,18 @@ export async function uploadProfilePhoto(photo: PickedFile): Promise<{ user: Aut
   return { user, previewUri: prepared.previewUri };
 }
 
+export async function deleteProfilePhoto(): Promise<void> {
+  const response = await authorized('/auth/me/photo', { method: 'DELETE' });
+  if (!response.ok && response.status !== 204) throw await errorFrom(response);
+  invalidatePhoto('/auth/me/photo');
+}
+
+export async function deleteMemberPhoto(id: string): Promise<void> {
+  const response = await authorized(`/families/members/${id}/photo`, { method: 'DELETE' });
+  if (!response.ok && response.status !== 204) throw await errorFrom(response);
+  invalidatePhoto(`/families/members/${id}/photo`);
+}
+
 export async function profilePhotoUri(cacheKey: string): Promise<string | null> {
   return cachedPhoto('/auth/me/photo', `profile-${cacheKey}`);
 }

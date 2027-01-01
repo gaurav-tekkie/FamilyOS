@@ -3,6 +3,7 @@ import type { User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { AppError } from '../../utils/app-error.js';
 import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
+import { commitPhotoChange } from '../families/photo-replace.js';
 import { assertPhoto, readUserPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
 import type {
   AuthResponse,
@@ -342,8 +343,25 @@ export class AuthService {
       throw new AppError(401, 'Unauthorized', 'Invalid token');
     }
     const photoUrl = await writePhoto(`users/${userId}`, mimeType, bytes);
-    const user = await this.users.update(userId, { photoUrl });
+    const user = await commitPhotoChange({
+      previous: existing.photoUrl,
+      next: photoUrl,
+      commit: (previous, next) => this.users.replacePhotoUrl(userId, previous, next),
+    });
     return toAuthUser(user);
+  }
+
+  async deletePhoto(userId: string): Promise<void> {
+    const existing = await this.users.findActiveById(userId);
+    if (!existing) {
+      throw new AppError(401, 'Unauthorized', 'Invalid token');
+    }
+    if (!existing.photoUrl) return;
+    await commitPhotoChange({
+      previous: existing.photoUrl,
+      next: null,
+      commit: (previous, next) => this.users.replacePhotoUrl(userId, previous, next),
+    });
   }
 
   async openPhoto(userId: string): Promise<StoredPhoto> {

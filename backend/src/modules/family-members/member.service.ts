@@ -2,7 +2,8 @@ import type { FamilyMember, FamilyRole } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
 import { MOBILE_MESSAGE, nationalMobile } from '../../utils/phone.js';
-import { assertClientPhotoUrl, assertPhoto, readMemberPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
+import { commitPhotoChange } from '../families/photo-replace.js';
+import { assertClientPhotoUrl, assertPhoto, deleteStoredPhoto, readMemberPhoto, writePhoto, type StoredPhoto } from '../families/photo.storage.js';
 import type { UserRepository } from '../auth/user.repository.js';
 import type { FamilyRepository } from '../families/family.repository.js';
 import type { FamilyService } from '../families/family.service.js';
@@ -128,7 +129,9 @@ export class MemberService {
       data.lastReviewedAt = input.lastReviewedAt === null ? null : new Date(input.lastReviewedAt);
     }
 
+    const previousPhoto = member.photoUrl;
     const saved = await this.present(await this.members.update(member.id, data));
+    if (data.photoUrl === null && previousPhoto) await deleteStoredPhoto(previousPhoto).catch(() => undefined);
     if (data.mobile) await this.joinMatchingAccount(data.mobile);
     await recordActivity({
       familyId: member.familyId,
@@ -150,7 +153,11 @@ export class MemberService {
       throw new AppError(403, 'Forbidden', 'You can update your own profile');
     }
     const photoUrl = await writePhoto(`members/${familyId}/${member.id}`, file.mimetype, file.buffer);
-    const saved = await this.present(await this.members.update(member.id, { photoUrl }));
+    const saved = await this.present(await commitPhotoChange({
+      previous: member.photoUrl,
+      next: photoUrl,
+      commit: (previous, next) => this.members.replacePhotoUrl(member.id, previous, next),
+    }));
     await recordActivity({
       familyId,
       actorId,
@@ -169,6 +176,20 @@ export class MemberService {
     const photo = member ? await readMemberPhoto(member.id, member.photoUrl) : null;
     if (!photo) throw new AppError(404, 'Not Found', 'Member photo not found');
     return photo;
+  }
+
+  async deletePhoto(familyId: string, memberId: string, actorId: string): Promise<void> {
+    const member = await this.requireMember(familyId, memberId);
+    const standing = await this.families.membershipStanding(familyId, actorId);
+    if (member.userId !== actorId && !canManageFamilyTree(standing)) {
+      throw new AppError(403, 'Forbidden', 'You can update your own profile');
+    }
+    if (!member.photoUrl) return;
+    await commitPhotoChange({
+      previous: member.photoUrl,
+      next: null,
+      commit: (previous, next) => this.members.replacePhotoUrl(member.id, previous, next),
+    });
   }
 
   async restore(familyId: string, memberId: string, actorId: string): Promise<FamilyMemberResponse> {

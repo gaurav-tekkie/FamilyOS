@@ -522,7 +522,7 @@ function assetHasFile(assetId: string, documents: { assetId: string | null; stor
 
 function hasStoredFile(storageUrl: string | null | undefined): boolean {
   const value = storageUrl ?? '';
-  return value.startsWith('local:') || /^https?:\/\//i.test(value);
+  return value.startsWith('local:') || value.startsWith('object:') || /^https?:\/\//i.test(value);
 }
 
 function documentNeedsAttention(document: { storageUrl: string; expiryDate: Date | null }): boolean {

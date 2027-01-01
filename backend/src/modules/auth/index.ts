@@ -73,4 +73,5 @@ authRouter.post('/email/verify', authenticate, rateLimit('email-verify', 10, 15 
 authRouter.post('/email/change', authenticate, rateLimit('email-change', 5, 15 * 60 * 1000), validateBody(emailChangeSchema), authController.changeEmail);
 authRouter.post('/me/photo', authenticate, rateLimit('upload', 30, 15 * 60 * 1000), photoUpload, authController.setPhoto);
 authRouter.get('/me/photo', authenticate, authController.photo);
+authRouter.delete('/me/photo', authenticate, authController.deletePhoto);
 authRouter.delete('/me', authenticate, authController.deleteMe);

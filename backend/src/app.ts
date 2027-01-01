@@ -1,6 +1,8 @@
 import express from 'express';
+import { prisma } from './config/prisma.js';
 import { cors } from './middleware/cors.js';
 import { errorHandler } from './middleware/error-handler.js';
+import { requireHttps, securityHeaders } from './middleware/https.js';
 import { aiRouter } from './modules/ai/index.js';
 import { currentAssetsRouter } from './modules/assets/current.routes.js';
 import { assetsRouter } from './modules/assets/index.js';
@@ -32,8 +34,19 @@ if (process.env.TRUST_PROXY === 'true') {
   app.set('trust proxy', 1);
 }
 
+app.use(securityHeaders);
+app.use(requireHttps);
 app.use(cors);
 app.use(express.json());
+
+app.get('/health', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({ ok: true });
+  } catch {
+    res.status(503).json({ ok: false });
+  }
+});
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/dashboard', dashboardRouter);

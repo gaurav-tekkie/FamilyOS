@@ -40,6 +40,12 @@ export class DocumentController {
     }
     res.setHeader('Content-Type', file.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${file.fileName.replace(/"/g, '')}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (file.kind === 'bytes') {
+      res.status(200).send(file.bytes);
+      return;
+    }
     const stream = createReadStream(file.path);
     stream.on('error', next);
     stream.pipe(res);

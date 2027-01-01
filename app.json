@@ -8,12 +8,14 @@
     "scheme": "familyos",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.familyos.app",
+      "buildNumber": "5"
     },
     "android": {
       "package": "com.familyos.app",
       "versionCode": 5,
-      "usesCleartextTraffic": true,
+      "usesCleartextTraffic": false,
       "adaptiveIcon": {
         "backgroundColor": "#0B4D47",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -74,7 +76,7 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": false
           }
         }
       ],

@@ -19,7 +19,7 @@ export function cors(req: Request, res: Response, next: NextFunction): void {
 }
 
 export function isAllowedOrigin(origin: string): boolean {
-  if (LOCAL_ORIGIN.test(origin)) {
+  if (process.env.NODE_ENV !== 'production' && LOCAL_ORIGIN.test(origin)) {
     return true;
   }
   const allowed = process.env.CORS_ORIGIN?.split(',').map((value) => value.trim()) ?? [];

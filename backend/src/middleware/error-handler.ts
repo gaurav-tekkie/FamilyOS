@@ -11,7 +11,7 @@ export function errorHandler(error: unknown, _req: Request, res: Response, _next
     return;
   }
 
-  console.error(error);
+  console.error(error instanceof Error ? error.message : 'Unexpected error');
   res.status(500).json({
     status: 500,
     title: 'Internal Server Error',
