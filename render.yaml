@@ -1,0 +1,62 @@
+# Family OS closed-beta Blueprint.
+# This file defines the backend web service only.
+# Do not add a databases entry until the hosting owner confirms whether
+# familyos-beta-db already exists. A Blueprint database definition can
+# create a new instance or change an existing one.
+# Automatic deploys stay off until the hosting owner enables them.
+
+services:
+  - type: web
+    name: familyos-beta-api
+    runtime: node
+    plan: 0.5c-512mb
+    region: oregon
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
+    preDeployCommand: npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "22.22.0"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: JWT_ACCESS_TTL_SECONDS
+        value: "900"
+      - key: JWT_REFRESH_TTL_SECONDS
+        value: "2592000"
+      - key: DATABASE_CONNECTION_LIMIT
+        value: "5"
+      - key: STORAGE_PROVIDER
+        value: s3
+      - key: STORAGE_FORCE_PATH_STYLE
+        value: "true"
+      - key: STORAGE_SSE
+        value: AES256
+      - key: BREVO_SENDER_NAME
+        value: Family OS
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: STORAGE_BUCKET
+        sync: false
+      - key: STORAGE_REGION
+        sync: false
+      - key: STORAGE_ENDPOINT
+        sync: false
+      - key: STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: STORAGE_SECRET_ACCESS_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false

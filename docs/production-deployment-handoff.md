@@ -2,6 +2,8 @@
 
 This guide is for the person who will host Family OS. The repository is ready for that work. Hosted infrastructure has not been created.
 
+For a Render closed-beta package, including `render.yaml`, service settings, and the unconfirmed `familyos-beta-db` connection steps, see `docs/render-beta-deployment.md`.
+
 Do not copy `familyos` or `familyos_test` into production. Do not enable `LEGACY_SIMULATION` or `LEGACY_RELEASE_AUTOMATION`. Do not put secrets in Git.
 
 ## Responsibilities
